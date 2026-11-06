@@ -186,6 +186,9 @@ def seed_demo_data(session: Session) -> None:
     session.commit()
 
 
+LATEST_SCHEMA_VERSION = 2
+
+
 def _migrate_tables(eng) -> None:
     """Safely adds missing columns to existing SQLite tables during schema upgrades."""
     columns_by_table = {
@@ -210,7 +213,10 @@ def _migrate_tables(eng) -> None:
             ("cloud_user_id", "TEXT DEFAULT NULL"),
             ("cloud_region", "TEXT DEFAULT 'global'"),
         ],
-        "spool": [("is_archived", "BOOLEAN NOT NULL DEFAULT 0")],
+        "spool": [
+            ("is_archived", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("physical_count", "INTEGER NOT NULL DEFAULT 0"),
+        ],
         "printjob": [("cost_filament", "REAL"), ("cost_machine", "REAL"), ("cost_electricity", "REAL"), ("currency", "TEXT NOT NULL DEFAULT 'RUB'"), ("cost_settings_json", "TEXT"), ("slicer_name", "TEXT"), ("layer_height", "REAL"), ("total_layers", "INTEGER"), ("thumbnail_base64", "TEXT"), ("spool_allocations_json", "TEXT"), ("notes", "TEXT DEFAULT NULL"), ("status", "TEXT DEFAULT 'completed'")],
     }
 
@@ -247,9 +253,9 @@ def init_db(engine_instance=None) -> None:
         with eng.connect() as connection:
             tables = {r[0] for r in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
             versions = [r[0] for r in connection.exec_driver_sql("SELECT version FROM schemaversion")] if "schemaversion" in tables else []
-        if any(v > 1 for v in versions):
+        if any(v > LATEST_SCHEMA_VERSION for v in versions):
             raise RuntimeError("Database was created by a newer PrintPilot version")
-        if "printer" in tables and 1 not in versions:
+        if "printer" in tables and LATEST_SCHEMA_VERSION not in versions:
             directory = Path(database_path).parent / "backups"
             directory.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -259,9 +265,10 @@ def init_db(engine_instance=None) -> None:
     _migrate_tables(eng)
     from print_pilot.core.models import SchemaVersion
     with Session(eng) as session:
-        if not session.get(SchemaVersion, 1):
-            session.add(SchemaVersion(version=1))
-            session.commit()
+        for version in range(1, LATEST_SCHEMA_VERSION + 1):
+            if not session.get(SchemaVersion, version):
+                session.add(SchemaVersion(version=version))
+        session.commit()
     if settings.seed_demo_data:
         with Session(eng) as session:
             seed_demo_data(session)

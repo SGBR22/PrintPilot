@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import math
 from typing import Optional, List, Literal
 from sqlmodel import Field, SQLModel
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
 from pydantic import field_validator, model_validator, ConfigDict
 import re
 
@@ -76,6 +77,54 @@ class Spool(SpoolBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     created_at: datetime = Field(default_factory=utc_now)
     is_archived: bool = Field(default=False)
+    # Legacy manual stock remains valid without physical-spool records.
+    physical_count: int = Field(default=0)
+
+
+class PhysicalSpool(SQLModel, table=True):
+    __table_args__ = (
+        CheckConstraint("weight_netto > 0 AND weight_remaining >= 0"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    spool_id: int = Field(foreign_key="spool.id", index=True)
+    tag_uid: Optional[str] = Field(default=None, unique=True, index=True)
+    weight_netto: float = Field(default=1000.0)
+    weight_remaining: float = Field(default=1000.0)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class AmsSpoolBinding(SQLModel, table=True):
+    __table_args__ = (
+        Index("uq_ams_active_slot", "printer_id", "unit_id", "tray_id", unique=True,
+              sqlite_where=text("is_active = 1")),
+        Index("uq_ams_active_physical", "physical_spool_id", unique=True,
+              sqlite_where=text("is_active = 1")),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    printer_id: int = Field(foreign_key="printer.id", index=True)
+    physical_spool_id: int = Field(foreign_key="physicalspool.id", index=True)
+    unit_id: int = Field(default=0)
+    tray_id: int
+    is_active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class AmsPendingSpool(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("printer_id", "unit_id", "tray_id"),
+        CheckConstraint("status IN ('pending', 'later', 'resolved', 'empty')"),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    printer_id: int = Field(foreign_key="printer.id", index=True)
+    unit_id: int = Field(default=0)
+    tray_id: int
+    tray_json: str
+    status: str = Field(default="pending")
+    physical_spool_id: Optional[int] = Field(default=None, foreign_key="physicalspool.id")
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class SpoolCreate(SpoolBase, ValidatedInput):
