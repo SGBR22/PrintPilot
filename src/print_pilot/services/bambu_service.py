@@ -15,6 +15,7 @@ from print_pilot.core.database import engine
 from print_pilot.core.models import Printer
 from print_pilot.services.bambu_client import BambuLiveClient, test_bambu_connection, parse_ams_trays
 from print_pilot.services.bambu_cloud_client import BambuCloudLiveClient, BambuCloudAuth
+from print_pilot.services.ams_sync_service import AmsSyncService
 
 logger = logging.getLogger("print_pilot.bambu_service")
 
@@ -333,6 +334,7 @@ class BambuService:
                         except Exception:
                             pass
 
+                    AmsSyncService.sync_telemetry(sess, printer_id, trays, commit=False)
                     self._ams_cache[printer_id] = trays
                     printer.ams_data = json.dumps(trays, ensure_ascii=False)
 

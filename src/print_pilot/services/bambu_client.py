@@ -135,7 +135,9 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
             else:
                 material = raw_type.upper() if raw_type else "PLA"
                 state = "loaded" if (remain_pct is not None and remain_pct > 0) else ("empty" if remain_pct == 0 else "loaded")
-                actual_remain = remain_pct if (remain_pct is not None and remain_pct >= 0) else 0
+                # Missing/invalid telemetry is unknown, not an empty spool.
+                # Preserve None so inventory sync does not deduct the full balance.
+                actual_remain = remain_pct if (remain_pct is not None and remain_pct >= 0) else None
 
             # Bambu tray_now "255" or "-1" means idle / no tray currently active in printhead
             is_active = (str(active_tray_now) == tray_id) if (active_tray_now is not None and str(active_tray_now) not in ("255", "-1", "")) else False
@@ -154,6 +156,7 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
                 "tray_color": color_hex,
                 "remain": actual_remain,
                 "remain_percent": actual_remain,
+                "tag_uid": None if is_zero_tag else tag_uid,
                 "is_active": is_active,
                 "state": state,
                 "nozzle_temp_min": tray.get("nozzle_temp_min"),
