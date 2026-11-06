@@ -65,3 +65,15 @@ test('untrusted CSS colours and SVG previews are rejected',async()=>{
   assert.equal(safeImage('data:image/svg+xml;base64,PHN2Zz4='),'');
   assert.equal(safeImage('data:image/png;base64,YQ=='),'data:image/png;base64,YQ==');
 });
+
+test('AMS pending form converts percent without inventing unknown weight',async()=>{
+  const {openAmsPendingNewModal}=await load('printers.js');
+  for(const id of ['ams-new-printer-id','ams-new-pending-id','ams-new-slot-title','ams-new-brand','ams-new-material','ams-new-color-name','ams-new-color-hex','ams-new-weight-netto','ams-new-weight-remaining'])fields[id]={value:'',textContent:''};
+  const state={amsSyncByPrinter:{'1':{pending:[{id:2,material:'PLA',color_hex:'#112233',remain_percent:63}]}}};
+  openAmsPendingNewModal(1,2,state);
+  assert.equal(fields['ams-new-weight-netto'].value,1000);
+  assert.equal(fields['ams-new-weight-remaining'].value,630);
+  state.amsSyncByPrinter['1'].pending[0].remain_percent=null;
+  openAmsPendingNewModal(1,2,state);
+  assert.equal(fields['ams-new-weight-remaining'].value,'');
+});

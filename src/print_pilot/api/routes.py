@@ -22,8 +22,10 @@ from print_pilot.core.models import (
     NotificationSettings,
     NotificationSettingsPublic,
     WorkshopSettings, CostEstimate, StockMovement, MaintenanceEvent,
+    AmsPendingSpool, AmsSpoolBinding, PhysicalSpool,
 )
 from print_pilot.services.spool_service import SpoolService
+from print_pilot.services.ams_sync_service import AmsSyncService
 from print_pilot.services.maintenance_service import MaintenanceService
 from print_pilot.services.job_service import JobService
 from print_pilot.services.telemetry_service import (
@@ -707,6 +709,87 @@ def login_and_bind_bambu_cloud_printer(
         )
 
 
+@api_router.get("/printers/{printer_id}/bambu/ams/sync")
+def get_bambu_ams_sync(printer_id: int, session: Session = Depends(get_session)):
+    """Return persisted AMS bindings and spools awaiting user identification."""
+    printer = session.get(Printer, printer_id)
+    if printer is None:
+        raise HTTPException(status_code=404, detail="Printer not found")
+
+    pending_rows = session.exec(select(AmsPendingSpool).where(
+        AmsPendingSpool.printer_id == printer_id,
+        AmsPendingSpool.status == "pending",
+    ).order_by(AmsPendingSpool.created_at, AmsPendingSpool.id)).all()
+    pending = []
+    for row in pending_rows:
+        try:
+            tray = json.loads(row.tray_json)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Invalid pending AMS snapshot #{row.id}") from exc
+        pending.append({
+            "id": row.id,
+            "printer_id": printer_id,
+            "unit_id": row.unit_id,
+            "tray_id": row.tray_id,
+            "slot_label": tray.get("slot_label") or f"A{row.tray_id + 1}",
+            **tray,
+        })
+
+    physical_rows = session.exec(select(PhysicalSpool).join(
+        Spool, PhysicalSpool.spool_id == Spool.id
+    ).where(Spool.is_archived.is_(False)).order_by(PhysicalSpool.id)).all()
+    available = []
+    for physical in physical_rows:
+        catalog = session.get(Spool, physical.spool_id)
+        available.append({
+            "id": physical.id,
+            "spool_id": catalog.id,
+            "brand": catalog.brand,
+            "material": catalog.material,
+            "color_name": catalog.color_name,
+            "color_hex": catalog.color_hex,
+            "rfid_uid": physical.tag_uid,
+            "initial_weight": physical.weight_netto,
+            "remaining_weight": physical.weight_remaining,
+        })
+    return {
+        "printer_id": printer_id,
+        "is_online": printer.is_online,
+        "last_seen": printer.last_seen,
+        "source": "TELEMETRY_P1S",
+        "pending": pending,
+        "available_physical_spools": available,
+    }
+
+
+@api_router.post("/printers/{printer_id}/bambu/ams/pending/{pending_id}")
+def resolve_bambu_ams_pending(
+    printer_id: int,
+    pending_id: int,
+    payload: Dict[str, Any],
+    session: Session = Depends(get_session),
+):
+    pending = session.get(AmsPendingSpool, pending_id)
+    if pending is None or pending.printer_id != printer_id:
+        raise HTTPException(status_code=404, detail="Pending AMS spool not found")
+    try:
+        resolved = AmsSyncService.resolve_pending(
+            session,
+            pending_id,
+            payload.get("action"),
+            attributes=payload.get("attributes"),
+            physical_spool_id=payload.get("physical_spool_id"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "id": resolved.id,
+        "printer_id": resolved.printer_id,
+        "status": resolved.status,
+        "physical_spool_id": resolved.physical_spool_id,
+    }
+
+
 @api_router.get("/printers/{printer_id}/bambu/ams")
 def get_bambu_ams(printer_id: int, session: Session = Depends(get_session)):
     """Retrieves real-time AMS tray telemetry and matching warehouse spools."""
@@ -718,36 +801,36 @@ def get_bambu_ams(printer_id: int, session: Session = Depends(get_session)):
     bs = get_bambu_service()
     trays = bs.get_ams_trays(printer_id, session=session)
 
-    # Correlate with inventory spools
+    # Only persistent physical-spool bindings are authoritative. Matching by
+    # colour/location can silently attribute telemetry to the wrong spool.
     all_spools = session.exec(select(Spool).where(Spool.is_archived == False)).all()
-    spool_map = {s.id: s for s in all_spools}
+    bindings = session.exec(select(AmsSpoolBinding).where(
+        AmsSpoolBinding.printer_id == printer_id,
+        AmsSpoolBinding.is_active.is_(True),
+    )).all()
+    binding_map = {(b.unit_id, b.tray_id): b for b in bindings}
 
     correlated = []
     for tray in trays:
-        slot_label = tray.get("slot_label", "")
-        assigned_id = tray.get("assigned_spool_id")
-        matching_spool = spool_map.get(assigned_id) if assigned_id else None
-
-        # Fallback heuristic if not explicitly assigned
-        if not matching_spool:
-            for s in all_spools:
-                if s.location and slot_label.lower() in s.location.lower():
-                    matching_spool = s
-                    break
-        if not matching_spool:
-            for s in all_spools:
-                if s.material.upper() == tray.get("material", "").upper() and s.color_hex.lower() == tray.get("color_hex", "").lower():
-                    matching_spool = s
-                    break
-
+        unit_id = int(tray.get("unit_id", 0))
+        tray_id = int(tray.get("tray_id", tray.get("id", 0)))
+        binding = binding_map.get((unit_id, tray_id))
+        physical = session.get(PhysicalSpool, binding.physical_spool_id) if binding else None
+        # Backward compatibility for an explicitly saved legacy manual mapping;
+        # never guess a spool from telemetry colour or free-form location.
+        legacy_id = tray.get("assigned_spool_id") if physical is None else None
+        matching_spool = session.get(Spool, physical.spool_id) if physical else (
+            session.get(Spool, legacy_id) if legacy_id else None
+        )
         correlated.append({
             **tray,
-            "assigned_spool_id": assigned_id,
+            "assigned_spool_id": matching_spool.id if matching_spool else None,
+            "physical_spool_id": physical.id if physical else None,
             "matched_spool_id": matching_spool.id if matching_spool else None,
             "matched_spool_brand": matching_spool.brand if matching_spool else None,
             "matched_spool_material": matching_spool.material if matching_spool else None,
             "matched_spool_color_name": matching_spool.color_name if matching_spool else None,
-            "matched_spool_remaining_grams": matching_spool.weight_remaining if matching_spool else None,
+            "matched_spool_remaining_grams": physical.weight_remaining if physical else None,
         })
 
     available_spools = [

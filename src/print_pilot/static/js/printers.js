@@ -1742,8 +1742,14 @@ export function openAmsPendingNewModal(printerId, pendingId, appState) {
   document.getElementById('ams-new-material').value = item.material || '';
   document.getElementById('ams-new-color-name').value = item.color_hex || '';
   document.getElementById('ams-new-color-hex').value = safeColor(item.color_hex);
-  document.getElementById('ams-new-weight-netto').value = 1000;
-  document.getElementById('ams-new-weight-remaining').value = 1000;
+  const netto = Number(item.weight_netto) > 0 ? Number(item.weight_netto) : 1000;
+  const measured = Number.isFinite(Number(item.remain)) && item.remain !== null
+    ? Number(item.remain)
+    : Number.isFinite(Number(item.remain_percent)) && item.remain_percent !== null
+      ? netto * Number(item.remain_percent) / 100
+      : '';
+  document.getElementById('ams-new-weight-netto').value = netto;
+  document.getElementById('ams-new-weight-remaining').value = measured === '' ? '' : Math.round(measured * 100) / 100;
   openModalWithAnimation('modal-ams-pending-new');
 }
 
