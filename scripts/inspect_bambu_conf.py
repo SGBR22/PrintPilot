@@ -21,14 +21,20 @@ except Exception as e:
     data = {}
 
 print("Top level keys:", list(data.keys()))
+
+def summarize(value):
+    if isinstance(value, dict):
+        return f"<object; {len(value)} entries; values redacted>"
+    if isinstance(value, list):
+        return f"<list; {len(value)} items; values redacted>"
+    return "<value present; redacted>"
+
+
 for k in ["access_code", "ams_filament_ids", "devices", "user", "recent_projects", "printers"]:
     if k in data:
-        print(f"Key '{k}':", data[k])
+        print(f"Key '{k}':", summarize(data[k]))
 
 app_data = data.get("app", {})
 cloud_keys = {k: v for k, v in app_data.items() if any(x in k.lower() for x in ["user", "token", "cloud", "account", "login", "region", "dev", "email"])}
-for k, v in cloud_keys.items():
-    # Mask values
-    val_str = str(v)
-    masked = val_str[:4] + "..." + val_str[-4:] if len(val_str) > 10 else "***"
-    print(f"  app.{k} = {masked}")
+if cloud_keys:
+    print(f"Cloud-related app settings: {len(cloud_keys)} present; names and values redacted")

@@ -655,10 +655,10 @@ def test_parse_ams_trays_no_fake_materials_for_empty_slots():
                     {
                         "id": "0",
                         "tray": [
-                            {"id": "0", "tray_type": "PETG", "tray_sub_brands": "PETG Basic", "remain": 39, "tag_uid": "92A8583200000100"},
+                            {"id": "0", "tray_type": "PETG", "tray_sub_brands": "PETG Basic", "remain": 39, "tag_uid": "TEST-RFID-0001"},
                             {"id": "1", "tray_type": "PLA", "tray_sub_brands": "", "remain": -1, "tag_uid": "0000000000000000"},
                             {"id": "2", "tray_type": "PLA", "tray_sub_brands": "", "remain": -1, "tag_uid": "0000000000000000"},
-                            {"id": "3", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "remain": 0, "tag_uid": "B546E0E400000100"},
+                            {"id": "3", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "remain": 0, "tag_uid": "TEST-RFID-0002"},
                         ]
                     }
                 ]

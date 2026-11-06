@@ -25,6 +25,10 @@ credentials*.json
 *_credentials.*
 *_secrets.*
 secrets.*
+*.zip
+*.7z
+*.bak
+*.backup
 
 # Runtime data: SQLite databases (including WAL/SHM), settings, logs and backups
 /data/
