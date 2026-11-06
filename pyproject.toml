@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "print-pilot"
+version = "0.4.2"
+description = "Self-hosted 3D printing workshop cockpit, spool vault, and fleet maintenance tracker"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "PrintPilot Team" }
+]
+dependencies = [
+    "fastapi==0.162.0",
+    "uvicorn[standard]==0.54.0",
+    "sqlmodel==0.0.48",
+    "pydantic==2.14.1",
+    "python-multipart==0.0.32",
+    "pywebview==6.2.1",
+    "paho-mqtt>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.1.1",
+    "httpx==0.28.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+print_pilot = ["static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,55 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "8000"
+    environment:
+      PRINT_PILOT_DATA_DIR: "/app/data"
+      PRINT_PILOT_HOST: "0.0.0.0"
+      PRINT_PILOT_PORT: "8000"
+      PRINT_PILOT_DATABASE_URL: "sqlite:////app/data/print_pilot.db"
+      PRINT_PILOT_SEED_DEMO_DATA: "false"
+      PRINT_PILOT_TRUSTED_PROXY_IPS: "172.31.240.2"
+    volumes:
+      - printpilot_data:/app/data
+    networks:
+      - printpilot
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    env_file:
+      - .env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      printpilot:
+        ipv4_address: 172.31.240.2
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  printpilot:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.240.0/24
+
+volumes:
+  printpilot_data:
+  caddy_data:
+  caddy_config:
