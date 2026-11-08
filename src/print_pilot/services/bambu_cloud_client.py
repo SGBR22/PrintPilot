@@ -519,6 +519,8 @@ class BambuCloudLiveClient:
                 def on_message(c, ud, msg, *args, **kwargs):
                     try:
                         payload = json.loads(msg.payload.decode("utf-8", errors="ignore"))
+                        if getattr(msg, "retain", False) is True or getattr(msg, "dup", False) is True:
+                            return
                         print_block = payload.get("print")
                         if isinstance(print_block, dict):
                             self._messages_count += 1
@@ -591,9 +593,10 @@ class BambuCloudLiveClient:
             if "ams" in self._latest_telemetry:
                 summary["has_ams"] = True
             self._last_parsed_summary = summary
+            telemetry = {**self._latest_telemetry, "_fresh_fields": tuple(data)}
 
         if self.on_telemetry_update:
             try:
-                self.on_telemetry_update(self.printer_id, dict(self._latest_telemetry))
+                self.on_telemetry_update(self.printer_id, telemetry)
             except Exception as exc:
                 logger.error(f"Error in cloud telemetry callback: {exc}")

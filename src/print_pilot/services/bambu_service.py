@@ -5,19 +5,27 @@ supporting both Local TLS MQTT (port 8883) and Bambu Cloud MQTT (us.mqtt.bambula
 Synchronizes hardware readings directly with the SQLite database without faking data.
 """
 
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import logging
+from threading import Lock
 from typing import Any, Dict, List, Optional
 from sqlmodel import Session, select
 
 from print_pilot.core.database import engine
 from print_pilot.core.models import Printer
-from print_pilot.services.bambu_client import BambuLiveClient, test_bambu_connection, parse_ams_trays
+from print_pilot.services.bambu_client import (
+    BambuLiveClient, complete_ams_snapshot, parse_ams_trays, test_bambu_connection,
+)
 from print_pilot.services.bambu_cloud_client import BambuCloudLiveClient, BambuCloudAuth
-from print_pilot.services.ams_sync_service import AmsSyncService
+from print_pilot.services.ams_sync_service import AmsReportResult, AmsSyncService
 
 logger = logging.getLogger("print_pilot.bambu_service")
+
+
+def _ams_slot(tray: dict) -> tuple[int, int]:
+    return int(tray.get("unit_id", 0)), int(tray.get("tray_id", tray.get("id", 0)))
 
 
 class BambuService:
@@ -25,6 +33,9 @@ class BambuService:
         self._clients: Dict[int, BambuLiveClient] = {}
         self._cloud_clients: Dict[int, BambuCloudLiveClient] = {}
         self._ams_cache: Dict[int, List[Dict[str, Any]]] = {}
+        self._gcode_states: Dict[int, str] = {}
+        self._start_snapshots: dict[int, tuple[datetime, list[dict]]] = {}
+        self._telemetry_lock = Lock()
 
     def test_local_connection(
         self,
@@ -157,6 +168,8 @@ class BambuService:
             self._cloud_clients[printer_id].stop()
             del self._cloud_clients[printer_id]
         self._ams_cache.pop(printer_id, None)
+        self._gcode_states.pop(printer_id, None)
+        self._start_snapshots.pop(printer_id, None)
 
     def get_cloud_client(self, printer_id: int) -> Optional[BambuCloudLiveClient]:
         """Returns active Bambu Cloud live client for printer ID if running."""
@@ -269,41 +282,74 @@ class BambuService:
             if not printer:
                 return
 
+            fresh = set(telemetry.get("_fresh_fields", telemetry))
+            ams_raw = telemetry.get("ams") if "ams" in fresh else None
+            if isinstance(ams_raw, dict) and "tray_now" in fresh:
+                ams_raw = {"tray_now": telemetry["tray_now"], **ams_raw}
+            trays = parse_ams_trays(ams_raw)
+            try:
+                previous = {_ams_slot(tray): tray for tray in json.loads(printer.ams_data or "[]")}
+            except (ValueError, TypeError, AttributeError):
+                previous = {}
+            known_units = {unit for unit, _ in previous}
+            complete = complete_ams_snapshot(ams_raw, trays, known_units)
+            slots = Counter(_ams_slot(tray) for tray in trays)
+            tags = Counter(str(tray["tag_uid"]).upper() for tray in trays
+                           if tray.get("tag_uid") and tray.get("state", "loaded") == "loaded")
+            inventory_trays = [
+                {**tray, "rfid_conflict": True}
+                if tags[str(tray.get("tag_uid") or "").upper()] > 1 else tray
+                for tray in trays if slots[_ams_slot(tray)] == 1
+            ]
+            unambiguous = [tray for tray in inventory_trays if not tray.get("rfid_conflict")]
+            complete = complete and len(unambiguous) == len(trays)
+            previous_state = self._gcode_states.get(printer_id)
+            snapshot = self._start_snapshots.get(printer_id)
+            now = datetime.now(timezone.utc)
+            if snapshot and not 0 <= (now - snapshot[0]).total_seconds() <= 30:
+                snapshot = None
+            report_result = AmsReportResult.ACCEPTED
+            if fresh.intersection({"gcode_state", "ams", "tray_now", "use_ams", "task_id", "subtask_id"}):
+                report_result = AmsSyncService.sync_report(
+                    sess, printer_id, telemetry, inventory_trays,
+                    full_snapshot=complete, previous_state=previous_state,
+                    preceding_snapshot=snapshot,
+                )
+            accepted = report_result is AmsReportResult.ACCEPTED
             printer.is_online = True
             printer.last_seen = datetime.now(timezone.utc)
 
-            # State mapping (only update if gcode_state present in update)
-            raw_gcode = telemetry.get("gcode_state")
-            if raw_gcode:
-                gcode_state = str(raw_gcode).upper()
+            gcode_state = None
+            if accepted and "gcode_state" in fresh and telemetry.get("gcode_state"):
+                gcode_state = str(telemetry["gcode_state"]).upper()
                 if gcode_state in {"RUNNING", "PREPARE"}:
                     printer.current_state = "printing"
                 elif gcode_state in {"PAUSE"}:
                     printer.current_state = "paused"
-                elif gcode_state in {"IDLE", "FINISH"}:
+                elif gcode_state in {"IDLE", "FINISH", "CANCELLED", "CANCELED"}:
                     printer.current_state = "standby"
                 elif gcode_state in {"FAILED"}:
                     printer.current_state = "error"
 
             # Temperatures (only update if present)
-            if "nozzle_temper" in telemetry and telemetry["nozzle_temper"] is not None:
+            if "nozzle_temper" in fresh and telemetry["nozzle_temper"] is not None:
                 printer.hotend_temp = float(telemetry["nozzle_temper"])
-            if "nozzle_target_temper" in telemetry and telemetry["nozzle_target_temper"] is not None:
+            if "nozzle_target_temper" in fresh and telemetry["nozzle_target_temper"] is not None:
                 printer.target_hotend_temp = float(telemetry["nozzle_target_temper"])
-            if "bed_temper" in telemetry and telemetry["bed_temper"] is not None:
+            if "bed_temper" in fresh and telemetry["bed_temper"] is not None:
                 printer.bed_temp = float(telemetry["bed_temper"])
-            if "bed_target_temper" in telemetry and telemetry["bed_target_temper"] is not None:
+            if "bed_target_temper" in fresh and telemetry["bed_target_temper"] is not None:
                 printer.target_bed_temp = float(telemetry["bed_target_temper"])
 
             # Progress & job
-            if "mc_percent" in telemetry and telemetry["mc_percent"] is not None:
+            if accepted and "mc_percent" in fresh and telemetry["mc_percent"] is not None:
                 printer.print_progress = float(telemetry["mc_percent"])
             subtask = telemetry.get("subtask_name") or telemetry.get("gcode_file")
-            if subtask:
+            if accepted and subtask and fresh.intersection({"subtask_name", "gcode_file"}):
                 printer.current_job_name = str(subtask)
 
             # Hardware print hours: only update when confirmed non-zero telemetry arrives
-            raw_time = telemetry.get("total_print_time")
+            raw_time = telemetry.get("total_print_time") if "total_print_time" in fresh else None
             if raw_time is not None:
                 try:
                     val = float(raw_time)
@@ -314,40 +360,37 @@ class BambuService:
                 except Exception:
                     pass
 
-            # AMS Data
-            ams_raw = telemetry.get("ams")
-            if ams_raw:
-                ams_data = dict(ams_raw) if isinstance(ams_raw, dict) else ams_raw
-                if isinstance(ams_data, dict) and "tray_now" in telemetry and "tray_now" not in ams_data:
-                    ams_data["tray_now"] = telemetry["tray_now"]
-                trays = parse_ams_trays(ams_data)
-                if trays:
-                    # Preserve any explicit warehouse spool bindings if present
-                    if printer.ams_data:
-                        try:
-                            prev_trays = json.loads(printer.ams_data)
-                            prev_map = {str(t.get("tray_id")): t.get("assigned_spool_id") for t in prev_trays if t.get("assigned_spool_id")}
-                            for t in trays:
-                                tid = str(t.get("tray_id"))
-                                if tid in prev_map:
-                                    t["assigned_spool_id"] = prev_map[tid]
-                        except Exception:
-                            pass
-
-                    AmsSyncService.sync_telemetry(sess, printer_id, trays, commit=False)
-                    self._ams_cache[printer_id] = trays
-                    printer.ams_data = json.dumps(trays, ensure_ascii=False)
+            displayed_trays = None
+            if report_result is not AmsReportResult.REJECTED and unambiguous:
+                current = {} if complete else previous.copy()
+                for tray in unambiguous:
+                    key = _ams_slot(tray)
+                    assigned = previous.get(key, {}).get("assigned_spool_id")
+                    current[key] = {**tray, **({"assigned_spool_id": assigned} if assigned else {})}
+                displayed_trays = [current[key] for key in sorted(current)]
+                printer.ams_data = json.dumps(displayed_trays, ensure_ascii=False)
 
             sess.add(printer)
             sess.commit()
+            if gcode_state:
+                self._gcode_states[printer_id] = gcode_state
+            if accepted and ((gcode_state and gcode_state not in {"IDLE", "PREPARE"}) or "ams" in fresh):
+                self._start_snapshots.pop(printer_id, None)
+            if accepted and complete and (gcode_state or previous_state) in {"IDLE", "PREPARE"}:
+                self._start_snapshots[printer_id] = (datetime.now(timezone.utc), unambiguous)
+            if displayed_trays is not None:
+                self._ams_cache[printer_id] = displayed_trays
 
         try:
-            if session is not None:
-                _process(session)
-            else:
-                with Session(engine) as sess:
-                    _process(sess)
+            with self._telemetry_lock:
+                if session is not None:
+                    _process(session)
+                else:
+                    with Session(engine) as sess:
+                        _process(sess)
         except Exception as e:
+            if session is not None:
+                session.rollback()
             logger.error(f"Error persisting Bambu telemetry for printer #{printer_id}: {e}")
 
 

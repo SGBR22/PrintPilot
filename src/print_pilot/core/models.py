@@ -56,6 +56,7 @@ class ValidatedInput(SQLModel):
 
 class SpoolBase(SQLModel):
     brand: str
+    series: Optional[str] = None
     material: str
     color_name: str
     color_hex: str = "#3b82f6"
@@ -92,6 +93,7 @@ class PhysicalSpool(SQLModel, table=True):
     weight_netto: float = Field(default=1000.0)
     weight_remaining: float = Field(default=1000.0)
     created_at: datetime = Field(default_factory=utc_now)
+    is_archived: bool = Field(default=False, sa_column_kwargs={"server_default": text("0")})
 
 
 class AmsSpoolBinding(SQLModel, table=True):
@@ -127,12 +129,34 @@ class AmsPendingSpool(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class AmsPrintRun(SQLModel, table=True):
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'pending', 'completed', 'cancelled', 'failed')"),
+        Index("uq_ams_running_printer", "printer_id", unique=True,
+              sqlite_where=text("status = 'running'")),
+    )
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    run_key: str = Field(unique=True, index=True)
+    printer_id: Optional[int] = Field(default=None, foreign_key="printer.id", ondelete="SET NULL", index=True)
+    job_name: str
+    started_at: datetime = Field(default_factory=utc_now)
+    finished_at: Optional[datetime] = Field(default=None)
+    confirmed_at: Optional[datetime] = Field(default=None)
+    print_job_id: Optional[int] = Field(default=None, foreign_key="printjob.id", ondelete="SET NULL")
+    status: str = Field(default="running")
+    snapshots_json: str = Field(default="[]")
+    allocations_json: str = Field(default="[]")
+    pending_reason: Optional[str] = Field(default=None)
+
+
 class SpoolCreate(SpoolBase, ValidatedInput):
     pass
 
 
 class SpoolUpdate(ValidatedInput):
     brand: Optional[str] = None
+    series: Optional[str] = None
     material: Optional[str] = None
     color_name: Optional[str] = None
     color_hex: Optional[str] = None
@@ -307,9 +331,20 @@ class MaintenanceTaskUpdate(ValidatedInput):
 
 
 class SpoolAllocation(SQLModel):
-    spool_id: int = Field(gt=0)
+    spool_id: Optional[int] = Field(default=None, gt=0)
     grams_used: float = Field(gt=0)
     slot_index: int = Field(default=0, ge=0)
+    physical_spool_id: Optional[int] = Field(default=None, gt=0)
+    unit_id: Optional[int] = Field(default=None, ge=0)
+    tray_id: Optional[int] = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def require_spool_or_slot(self):
+        has_spool = self.spool_id is not None or self.physical_spool_id is not None
+        has_slot = self.unit_id is not None and self.tray_id is not None
+        if not has_spool and not has_slot:
+            raise ValueError("Provide spool_id, physical_spool_id, or both unit_id and tray_id")
+        return self
 
     @field_validator("grams_used")
     @classmethod
@@ -343,6 +378,7 @@ class PrintJobBase(SQLModel):
 class PrintJob(PrintJobBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     timestamp: datetime = Field(default_factory=utc_now)
+    idempotency_key: Optional[str] = Field(default=None, unique=True, index=True)
 
 
 class PrintJobCreate(ValidatedInput):
@@ -357,6 +393,8 @@ class PrintJobCreate(ValidatedInput):
     total_layers: Optional[int] = Field(default=None, ge=0)
     thumbnail_base64: Optional[str] = None
     spool_allocations: Optional[List[SpoolAllocation]] = None
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=250)
+    status: Literal["completed", "cancelled", "failed"] = "completed"
 
     @field_validator("print_duration_hours", "weight_used_grams")
     @classmethod
@@ -399,6 +437,7 @@ class CostEstimate(ValidatedInput):
 class StockMovement(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     spool_id: int = Field(index=True)
+    physical_spool_id: Optional[int] = Field(default=None, foreign_key="physicalspool.id", index=True)
     job_id: Optional[int] = Field(default=None, index=True)
     kind: str
     delta_grams: float
