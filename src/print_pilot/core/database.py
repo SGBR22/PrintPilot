@@ -1,8 +1,12 @@
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import sqlite3
+
 from sqlmodel import SQLModel, Session, create_engine, select
 from sqlalchemy import event
 from print_pilot.config import settings
-from print_pilot.core.models import Spool, Printer, MaintenanceTask, PrintJob
+from print_pilot.core.models import Spool, Printer, MaintenanceTask, PrintJob, SchemaVersion
 
 
 connect_args = {"check_same_thread": False, "timeout": 15.0}
@@ -186,10 +190,10 @@ def seed_demo_data(session: Session) -> None:
     session.commit()
 
 
-LATEST_SCHEMA_VERSION = 2
+LATEST_SCHEMA_VERSION = 3
 
 
-def _migrate_tables(eng) -> None:
+def _migrate_tables(eng, *, connection=None) -> None:
     """Safely adds missing columns to existing SQLite tables during schema upgrades."""
     columns_by_table = {
         "printer": [
@@ -216,11 +220,38 @@ def _migrate_tables(eng) -> None:
         "spool": [
             ("is_archived", "BOOLEAN NOT NULL DEFAULT 0"),
             ("physical_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("series", "TEXT"),
         ],
-        "printjob": [("cost_filament", "REAL"), ("cost_machine", "REAL"), ("cost_electricity", "REAL"), ("currency", "TEXT NOT NULL DEFAULT 'RUB'"), ("cost_settings_json", "TEXT"), ("slicer_name", "TEXT"), ("layer_height", "REAL"), ("total_layers", "INTEGER"), ("thumbnail_base64", "TEXT"), ("spool_allocations_json", "TEXT"), ("notes", "TEXT DEFAULT NULL"), ("status", "TEXT DEFAULT 'completed'")],
+        "physicalspool": [
+            ("is_archived", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
+        "printjob": [
+            ("cost_filament", "REAL"),
+            ("cost_machine", "REAL"),
+            ("cost_electricity", "REAL"),
+            ("currency", "TEXT NOT NULL DEFAULT 'RUB'"),
+            ("cost_settings_json", "TEXT"),
+            ("slicer_name", "TEXT"),
+            ("layer_height", "REAL"),
+            ("total_layers", "INTEGER"),
+            ("thumbnail_base64", "TEXT"),
+            ("spool_allocations_json", "TEXT"),
+            ("notes", "TEXT DEFAULT NULL"),
+            ("status", "TEXT DEFAULT 'completed'"),
+            ("idempotency_key", "TEXT"),
+        ],
+        "stockmovement": [
+            ("physical_spool_id", "INTEGER REFERENCES physicalspool(id)"),
+        ],
+    }
+    indexes_by_table = {
+        "printjob": "CREATE UNIQUE INDEX IF NOT EXISTS ix_printjob_idempotency_key "
+                    "ON printjob (idempotency_key)",
+        "stockmovement": "CREATE INDEX IF NOT EXISTS ix_stockmovement_physical_spool_id "
+                         "ON stockmovement (physical_spool_id)",
     }
 
-    with eng.begin() as conn:
+    with (eng.begin() if connection is None else nullcontext(connection)) as conn:
         for table_name, columns_to_add in columns_by_table.items():
             existing_cols = {
                 row[1]
@@ -231,44 +262,49 @@ def _migrate_tables(eng) -> None:
             if not existing_cols:
                 continue
 
-            for col_name, col_def in columns_to_add:
-                if col_name not in existing_cols:
-                    try:
+            try:
+                for col_name, col_def in columns_to_add:
+                    if col_name not in existing_cols:
                         conn.exec_driver_sql(
                             f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"
                         )
-                    except Exception as exc:
-                        raise RuntimeError(
-                            f"Database migration failed for {table_name} table: {exc}"
-                        ) from exc
+                if table_name in indexes_by_table:
+                    conn.exec_driver_sql(indexes_by_table[table_name])
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Database migration failed for {table_name} table: {exc}"
+                ) from exc
 
 
 def init_db(engine_instance=None) -> None:
     eng = engine_instance or engine
-    # Preserve a consistent pre-upgrade copy, including SQLite WAL pages.
-    from pathlib import Path
-    import sqlite3
     database_path = eng.url.database
-    if database_path and database_path != ":memory:" and Path(database_path).exists():
-        with eng.connect() as connection:
-            tables = {r[0] for r in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
-            versions = [r[0] for r in connection.exec_driver_sql("SELECT version FROM schemaversion")] if "schemaversion" in tables else []
+    with eng.begin() as connection:
+        # SQLite needs an explicit transaction for transactional DDL and serialized upgrades.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        tables = {r[0] for r in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
+        versions = {r[0] for r in connection.exec_driver_sql("SELECT version FROM schemaversion")} if "schemaversion" in tables else set()
         if any(v > LATEST_SCHEMA_VERSION for v in versions):
             raise RuntimeError("Database was created by a newer PrintPilot version")
-        if "printer" in tables and LATEST_SCHEMA_VERSION not in versions:
+
+        if (database_path and database_path != ":memory:" and Path(database_path).exists()
+                and tables.intersection(SQLModel.metadata.tables)
+                and LATEST_SCHEMA_VERSION not in versions):
+            # Preserve a consistent pre-upgrade copy, including SQLite WAL pages.
             directory = Path(database_path).parent / "backups"
             directory.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            with sqlite3.connect(database_path) as source, sqlite3.connect(directory / f"pre-studio-schema-{stamp}.db") as target:
+            backup_path = directory / f"pre-studio-schema-{stamp}.db"
+            with closing(sqlite3.connect(database_path)) as source, closing(sqlite3.connect(backup_path)) as target:
                 source.backup(target)
-    SQLModel.metadata.create_all(eng)
-    _migrate_tables(eng)
-    from print_pilot.core.models import SchemaVersion
-    with Session(eng) as session:
-        for version in range(1, LATEST_SCHEMA_VERSION + 1):
-            if not session.get(SchemaVersion, version):
-                session.add(SchemaVersion(version=version))
-        session.commit()
+
+        SQLModel.metadata.create_all(connection)
+        _migrate_tables(eng, connection=connection)
+        with Session(connection) as session:
+            for version in range(1, LATEST_SCHEMA_VERSION + 1):
+                if version not in versions:
+                    session.add(SchemaVersion(version=version))
+            session.commit()
     if settings.seed_demo_data:
         with Session(eng) as session:
             seed_demo_data(session)

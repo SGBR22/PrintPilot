@@ -46,6 +46,16 @@ def is_safe_local_host(host: str) -> bool:
     return False
 
 
+def _hex_mask(value: Any) -> Optional[int]:
+    if type(value) is int:
+        return value if value >= 0 else None
+    try:
+        mask = int(str(value), 16)
+        return mask if mask >= 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
 def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
     """Decodes Bambu AMS tray telemetry into standardized PrintPilot AMS slot objects.
     Safely unwraps full MQTT payloads, print blocks, ams blocks, and pre-parsed lists.
@@ -56,6 +66,7 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
         return trays
 
     # If already a list of parsed tray objects
+    ams_val = None
     if isinstance(ams_raw, list):
         if ams_raw and isinstance(ams_raw[0], dict) and ("slot_name" in ams_raw[0] or "slot_label" in ams_raw[0]):
             return ams_raw
@@ -95,49 +106,68 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
     else:
         return trays
 
+    tray_mask = _hex_mask(ams_val.get("tray_exist_bits")) if isinstance(ams_val, dict) else None
     for ams_unit in ams_units:
-        unit_id = str(ams_unit.get("id", "0"))
+        unit_id = str(ams_unit.get("id", "0" if ams_unit is ams_val else ""))
+        if not unit_id.isascii() or not unit_id.isdecimal() or len(unit_id) > 2 or int(unit_id) > 25:
+            continue
         unit_trays = ams_unit.get("tray") or []
+        if not isinstance(unit_trays, list):
+            continue
         for tray in unit_trays:
             if not isinstance(tray, dict):
                 continue
-            tray_id = str(tray.get("id", "0"))
-            slot_index = int(tray_id) if tray_id.isdigit() else 0
+            tray_id = str(tray.get("id", ""))
+            if not tray_id.isascii() or not tray_id.isdecimal() or len(tray_id) > 2:
+                continue
+            slot_index = int(tray_id)
             slot_label = f"A{slot_index + 1}" if unit_id in ("0", "") else f"{chr(65 + int(unit_id))}{slot_index + 1}"
 
             # Bambu RGBA color hex (e.g. '00AE42FF' -> '#00AE42')
             raw_color = str(tray.get("tray_color", "") or "").strip("#")
-            if len(raw_color) >= 6:
+            color_observed = len(raw_color) >= 6 and all(
+                char in "0123456789abcdefABCDEF" for char in raw_color[:6]
+            )
+            if color_observed:
                 color_hex = f"#{raw_color[:6].lower()}"
             else:
                 color_hex = "#71717a"
 
             raw_type = str(tray.get("tray_type") or "").strip()
             sub_brand = str(tray.get("tray_sub_brands") or "").strip()
-            tag_uid = str(tray.get("tag_uid") or "").strip()
+            raw_tag_uid = tray.get("tag_uid")
+            # RFID UIDs must arrive as text. Stringifying a JSON number can
+            # turn an imprecise/malformed value into a seemingly valid UID.
+            tag_uid = raw_tag_uid.strip() if isinstance(raw_tag_uid, str) else ""
 
             remain_pct = tray.get("remain")
             if remain_pct is not None:
                 try:
-                    remain_pct = int(remain_pct)
-                except (ValueError, TypeError):
+                    remain_pct = None if isinstance(remain_pct, bool) else float(remain_pct)
+                except (ValueError, TypeError, OverflowError):
                     remain_pct = None
 
             # Detect whether slot is genuinely empty vs loaded with spool
             # Bambu P1S firmware sets remain to -1 for empty/unrecognized slots and tag_uid to '0000000000000000'
             is_zero_tag = (not tag_uid) or tag_uid == "0" or set(tag_uid) == {"0"}
-            is_empty = (remain_pct is None or remain_pct < 0) and is_zero_tag and (not sub_brand)
+            occupied = None
+            if tray_mask is not None and slot_index < 4:
+                occupied = bool(tray_mask & (1 << (int(unit_id) * 4 + slot_index)))
+            is_empty = occupied is False or (
+                occupied is None and (remain_pct is None or remain_pct < 0)
+                and is_zero_tag and not sub_brand
+            )
 
             if is_empty:
                 material = ""
                 state = "empty"
                 actual_remain = None
             else:
-                material = raw_type.upper() if raw_type else "PLA"
-                state = "loaded" if (remain_pct is not None and remain_pct > 0) else ("empty" if remain_pct == 0 else "loaded")
+                material = raw_type.upper()
+                state = "loaded"
                 # Missing/invalid telemetry is unknown, not an empty spool.
                 # Preserve None so inventory sync does not deduct the full balance.
-                actual_remain = remain_pct if (remain_pct is not None and remain_pct >= 0) else None
+                actual_remain = remain_pct if remain_pct is not None and 0 <= remain_pct <= 100 else None
 
             # Bambu tray_now "255" or "-1" means idle / no tray currently active in printhead
             is_active = (str(active_tray_now) == tray_id) if (active_tray_now is not None and str(active_tray_now) not in ("255", "-1", "")) else False
@@ -153,10 +183,15 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
                 "sub_brand": sub_brand,
                 "tray_sub_brands": sub_brand,
                 "color_hex": color_hex,
+                "color_observed": color_observed,
                 "tray_color": color_hex,
                 "remain": actual_remain,
                 "remain_percent": actual_remain,
                 "tag_uid": None if is_zero_tag else tag_uid,
+                "identity_observed": "tag_uid" in tray or bool(raw_type or sub_brand),
+                "occupancy_confirmed": occupied is not None or (
+                    remain_pct == -1 and "tag_uid" in tray and is_zero_tag and not raw_type and not sub_brand
+                ),
                 "is_active": is_active,
                 "state": state,
                 "nozzle_temp_min": tray.get("nozzle_temp_min"),
@@ -164,6 +199,28 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
             })
 
     return trays
+
+
+def complete_ams_snapshot(ams_raw: Any, trays: list[dict], known_units: set[int]) -> bool:
+    """A partial tray list cannot prove that all loaded AMS slots were measured."""
+    if not isinstance(ams_raw, dict) or not trays:
+        return False
+    unit_mask = _hex_mask(ams_raw.get("ams_exist_bits"))
+    observed = {(int(tray["unit_id"]), int(tray["tray_id"])) for tray in trays}
+    units = {unit for unit, _ in observed}
+    occupied = _hex_mask(ams_raw.get("tray_exist_bits"))
+    covered = sum(1 << (unit * 4 + slot) for unit, slot in observed if 0 <= slot < 4)
+    if occupied is not None and occupied & ~covered:
+        return False
+    if unit_mask is None:
+        expected_units = known_units or units
+    else:
+        expected_units = {index for index in range(26) if unit_mask & (1 << index)}
+        if unit_mask >> 26:
+            return False
+    return len(observed) == len(trays) and bool(expected_units) and observed == {
+        (unit, tray) for unit in expected_units for tray in range(4)
+    }
 
 
 def test_bambu_connection(
@@ -399,6 +456,8 @@ class BambuLiveClient:
 
                 def on_message(c, ud, msg, *args, **kwargs):
                     try:
+                        if getattr(msg, "retain", False) is True or getattr(msg, "dup", False) is True:
+                            return
                         payload = json.loads(msg.payload.decode("utf-8", errors="ignore"))
                         print_block = payload.get("print")
                         if isinstance(print_block, dict):
@@ -451,9 +510,10 @@ class BambuLiveClient:
             # Merge incremental data
             self._latest_telemetry.update(data)
             self._latest_telemetry["last_seen"] = datetime.now(timezone.utc).isoformat()
+            telemetry = {**self._latest_telemetry, "_fresh_fields": tuple(data)}
 
         if self.on_telemetry_update:
             try:
-                self.on_telemetry_update(self.printer_id, dict(self._latest_telemetry))
+                self.on_telemetry_update(self.printer_id, telemetry)
             except Exception as e:
                 logger.error(f"Error in on_telemetry_update callback: {e}")

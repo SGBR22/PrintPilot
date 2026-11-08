@@ -8,12 +8,19 @@ from sqlalchemy import insert, delete
 from print_pilot.config import DATA_DIR
 from print_pilot.core.models import (Spool, Printer, MaintenanceTask, PrintJob, StockMovement,
     MaintenanceEvent, SchemaVersion, SpoolCreate, PrinterCreate, MaintenanceTaskCreate,
-    NotificationSettings, WorkshopSettings)
+    NotificationSettings, WorkshopSettings, PhysicalSpool, AmsSpoolBinding,
+    AmsPendingSpool, AmsPrintRun)
 from print_pilot.services import notification_service as notifications
 from print_pilot.services import settings_service as preferences
 
 MODELS = {m.__tablename__: m for m in (Spool, Printer, MaintenanceTask, PrintJob,
+    PhysicalSpool, AmsSpoolBinding, AmsPendingSpool, AmsPrintRun,
     StockMovement, MaintenanceEvent, SchemaVersion)}
+LEGACY_REQUIRED_TABLES = {
+    Spool.__tablename__, Printer.__tablename__, MaintenanceTask.__tablename__,
+    PrintJob.__tablename__, StockMovement.__tablename__,
+    MaintenanceEvent.__tablename__, SchemaVersion.__tablename__,
+}
 MAX_BACKUP_BYTES = 128 * 1024 * 1024
 BACKUP_DIR = DATA_DIR / "backups"
 
@@ -46,14 +53,17 @@ def validate_snapshot(raw: bytes):
     value = json.loads(raw)
     if value.get("format") != "printpilot" or value.get("version") != 1:
         raise ValueError("Unsupported backup format/version")
-    if set(value.get("tables", {})) != set(MODELS):
+    supplied_tables = set(value.get("tables", {}))
+    if not LEGACY_REQUIRED_TABLES.issubset(supplied_tables) or supplied_tables - set(MODELS):
         raise ValueError("Incomplete backup tables")
     workshop = WorkshopSettings.model_validate(value["workshop"])
     notification = NotificationSettings.model_validate(value["notifications"])
     rows = {}
     for name, model in MODELS.items():
         rows[name] = []
-        for row in value["tables"][name]:
+        # Missing tables are provisionally empty until the schema version is
+        # validated below. Only backups from earlier schemas may omit them.
+        for row in value["tables"].get(name, []):
             record = model.model_validate(row)
             if record.model_dump().get("id") is None and name != "schemaversion":
                 raise ValueError("Backup record missing id")
@@ -73,8 +83,16 @@ def validate_snapshot(raw: bytes):
                 if isinstance(item, datetime) and item.tzinfo is None:
                     normalized[key] = item.replace(tzinfo=timezone.utc)
             rows[name].append(normalized)
-    if [r["version"] for r in rows["schemaversion"]] != [1]:
+    schema_versions = [r["version"] for r in rows["schemaversion"]]
+    schema_version = max(schema_versions, default=0)
+    # SchemaVersion records are cumulative: fresh schema-v3 snapshots contain
+    # [1, 2, 3], while older backups may contain only the versions known then.
+    if (not schema_versions
+            or schema_version > 3
+            or schema_versions != list(range(1, schema_version + 1))):
         raise ValueError("Unsupported database schema version")
+    if schema_version >= 3 and supplied_tables != set(MODELS):
+        raise ValueError("Incomplete backup tables for database schema version 3")
     # Exercise all constraints before touching persistent data.
     staging = create_engine("sqlite:///:memory:")
     try:
