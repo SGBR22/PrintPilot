@@ -2,7 +2,7 @@ import math
 from typing import List, Optional, Dict, Any
 from sqlalchemy import update, func
 from sqlmodel import Session, select
-from print_pilot.core.models import Spool, SpoolCreate, SpoolUpdate, StockMovement
+from print_pilot.core.models import PhysicalSpool, Spool, SpoolCreate, SpoolUpdate, StockMovement
 
 
 class SpoolService:
@@ -46,6 +46,15 @@ class SpoolService:
             return None
         update_data = data.model_dump(exclude_unset=True)
         SpoolCreate.model_validate({**spool.model_dump(), **update_data})
+        weights = {key: update_data[key] for key in ('weight_netto', 'weight_remaining') if key in update_data}
+        if weights:
+            physical = session.exec(select(PhysicalSpool).where(PhysicalSpool.spool_id == spool_id)).all()
+            if len(physical) > 1:
+                raise ValueError('Вес нескольких физических катушек нужно менять по отдельности')
+            if physical:
+                for key, value in weights.items():
+                    setattr(physical[0], key, value)
+                session.add(physical[0])
         old_weight = spool.weight_remaining
         for key, value in update_data.items():
             setattr(spool, key, value)

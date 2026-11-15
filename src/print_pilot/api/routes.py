@@ -3,8 +3,15 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status, BackgroundTasks
+from fastapi.responses import Response
 from sqlmodel import Session, select
 
+from print_pilot.services.printer_insights import (
+    camera_info,
+    fetch_bed_mesh,
+    fetch_camera_snapshot,
+    get_temperature_history,
+)
 from print_pilot.core.database import get_session
 from print_pilot.core.models import (
     Spool,
@@ -22,8 +29,10 @@ from print_pilot.core.models import (
     NotificationSettings,
     NotificationSettingsPublic,
     WorkshopSettings, CostEstimate, StockMovement, MaintenanceEvent,
+    AmsPendingSpool, AmsSpoolBinding, PhysicalSpool,
 )
 from print_pilot.services.spool_service import SpoolService
+from print_pilot.services.ams_sync_service import AmsSyncService
 from print_pilot.services.maintenance_service import MaintenanceService
 from print_pilot.services.job_service import JobService
 from print_pilot.services.telemetry_service import (
@@ -239,7 +248,10 @@ def delete_printer(printer_id: int, session: Session = Depends(get_session)):
     for task in tasks:
         session.delete(task)
 
-    # 3. Delete printer
+    for model in (AmsPendingSpool, AmsSpoolBinding):
+        for row in session.exec(select(model).where(model.printer_id == printer_id)).all():
+            session.delete(row)
+    session.flush()
     session.delete(printer)
     session.commit()
     return {"status": "deleted", "id": printer_id}
@@ -254,6 +266,81 @@ def sync_printer(printer_id: int, session: Session = Depends(get_session)):
         return sync_printer_telemetry(session, printer)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _get_printer_or_404(session: Session, printer_id: int) -> Printer:
+    printer = session.get(Printer, printer_id)
+    if not printer:
+        raise HTTPException(status_code=404, detail="Printer not found")
+    return printer
+
+
+@api_router.get("/printers/{printer_id}/bed-mesh")
+def get_printer_bed_mesh(printer_id: int, session: Session = Depends(get_session)):
+    """Live bed height map (Klipper only). Unsupported printers get available=false."""
+    printer = _get_printer_or_404(session, printer_id)
+    try:
+        return fetch_bed_mesh(printer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Bed mesh fetch failed for printer %s: %s", printer_id, exc)
+        raise HTTPException(status_code=502, detail="Принтер не ответил на запрос карты стола") from exc
+
+
+@api_router.get("/printers/{printer_id}/temperature-history")
+def get_printer_temperature_history(printer_id: int, session: Session = Depends(get_session)):
+    _get_printer_or_404(session, printer_id)
+    return get_temperature_history(printer_id)
+
+
+@api_router.get("/printers/{printer_id}/camera")
+def get_printer_camera(printer_id: int, session: Session = Depends(get_session)):
+    return camera_info(_get_printer_or_404(session, printer_id))
+
+
+@api_router.get("/printers/{printer_id}/camera/snapshot")
+def get_printer_camera_snapshot(printer_id: int, session: Session = Depends(get_session)):
+    printer = _get_printer_or_404(session, printer_id)
+    try:
+        body, content_type = fetch_camera_snapshot(printer)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Camera snapshot failed for printer %s: %s", printer_id, exc)
+        raise HTTPException(status_code=502, detail="Камера не ответила") from exc
+    return Response(content=body, media_type=content_type, headers={"Cache-Control": "no-store"})
+
+
+def _require_bambu(printer: Printer) -> None:
+    if (printer.connection_type or "").lower() not in ("bambu_local", "bambu", "bambu_cloud"):
+        raise HTTPException(status_code=400, detail="Эта панель доступна только для принтеров Bambu Lab")
+
+
+@api_router.get("/printers/{printer_id}/bambu/dashboard")
+def get_bambu_dashboard(printer_id: int, session: Session = Depends(get_session)):
+    """Decoded live MQTT telemetry of a Bambu printer (temperatures, fans, AMS, firmware, network)."""
+    printer = _get_printer_or_404(session, printer_id)
+    _require_bambu(printer)
+    from print_pilot.services.bambu_decoder import build_dashboard
+    from print_pilot.services.bambu_service import get_bambu_service
+
+    snapshot = get_bambu_service().get_live_snapshot(printer_id)
+    return build_dashboard(printer_id, snapshot["print"], snapshot["info"], snapshot["connected"])
+
+
+@api_router.get("/printers/{printer_id}/bambu/raw")
+def get_bambu_raw(printer_id: int, session: Session = Depends(get_session)):
+    """Every field the printer reported over MQTT, flattened; secret-looking keys are masked."""
+    printer = _get_printer_or_404(session, printer_id)
+    _require_bambu(printer)
+    from print_pilot.services.bambu_decoder import build_raw_view
+    from print_pilot.services.bambu_service import get_bambu_service
+
+    snapshot = get_bambu_service().get_live_snapshot(printer_id)
+    return {"printer_id": printer_id, "connected": snapshot["connected"], **build_raw_view(snapshot["print"], snapshot["info"])}
 
 
 @api_router.post("/printers/{printer_id}/test-connection")
@@ -423,17 +510,6 @@ def connect_bambu_printer(
         printer.print_progress = float(test_res["print_progress"])
     if test_res.get("current_job_name"):
         printer.current_job_name = str(test_res["current_job_name"])
-
-    # Update hardware print hours if reported
-    raw_time = test_res.get("total_print_time")
-    if raw_time is not None:
-        try:
-            val = float(raw_time)
-            hrs = (val / 3600.0) if val > 10000 else (val if val > 500 else val / 60.0)
-            if hrs > 0:
-                printer.total_print_hours = round(hrs, 1)
-        except Exception:
-            pass
 
     # Save AMS trays
     if test_res.get("ams_trays"):
@@ -707,6 +783,104 @@ def login_and_bind_bambu_cloud_printer(
         )
 
 
+@api_router.get("/printers/{printer_id}/bambu/ams/sync")
+def get_bambu_ams_sync(printer_id: int, session: Session = Depends(get_session)):
+    """Return persisted AMS bindings and spools awaiting user identification."""
+    printer = session.get(Printer, printer_id)
+    if printer is None:
+        raise HTTPException(status_code=404, detail="Printer not found")
+
+    pending_rows = session.exec(select(AmsPendingSpool).where(
+        AmsPendingSpool.printer_id == printer_id,
+        AmsPendingSpool.status == "pending",
+    ).order_by(AmsPendingSpool.created_at, AmsPendingSpool.id)).all()
+    pending = []
+    for row in pending_rows:
+        try:
+            tray = json.loads(row.tray_json)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Invalid pending AMS snapshot #{row.id}") from exc
+        pending.append({
+            "id": row.id,
+            "printer_id": printer_id,
+            "unit_id": row.unit_id,
+            "tray_id": row.tray_id,
+            "slot_label": tray.get("slot_label") or f"A{row.tray_id + 1}",
+            **tray,
+        })
+
+    bindings = session.exec(select(AmsSpoolBinding, PhysicalSpool).join(
+        PhysicalSpool, AmsSpoolBinding.physical_spool_id == PhysicalSpool.id
+    ).where(AmsSpoolBinding.printer_id == printer_id, AmsSpoolBinding.is_active.is_(True))).all()
+    physical_rows = session.exec(select(PhysicalSpool).join(
+        Spool, PhysicalSpool.spool_id == Spool.id
+    ).where(Spool.is_archived.is_(False)).order_by(PhysicalSpool.id)).all()
+    available = []
+    for physical in physical_rows:
+        catalog = session.get(Spool, physical.spool_id)
+        available.append({
+            "id": physical.id,
+            "spool_id": catalog.id,
+            "brand": catalog.brand,
+            "material": catalog.material,
+            "color_name": catalog.color_name,
+            "color_hex": catalog.color_hex,
+            "rfid_uid": physical.tag_uid,
+            "initial_weight": physical.weight_netto,
+            "remaining_weight": physical.weight_remaining,
+        })
+    represented = select(PhysicalSpool.spool_id)
+    for catalog in session.exec(select(Spool).where(Spool.is_archived.is_(False), Spool.id.not_in(represented))).all():
+        available.append({
+            "id": -catalog.id,
+            "spool_id": catalog.id,
+            "brand": catalog.brand,
+            "material": catalog.material,
+            "color_name": catalog.color_name,
+            "color_hex": catalog.color_hex,
+            "initial_weight": catalog.weight_netto,
+            "remaining_weight": catalog.weight_remaining,
+        })
+    return {
+        "printer_id": printer_id,
+        "is_online": printer.is_online,
+        "last_seen": printer.last_seen,
+        "source": "TELEMETRY_P1S",
+        "pending": pending,
+        "bindings": {f"{binding.unit_id}:{binding.tray_id}": spool.spool_id for binding, spool in bindings},
+        "available_physical_spools": available,
+    }
+
+
+@api_router.post("/printers/{printer_id}/bambu/ams/pending/{pending_id}")
+def resolve_bambu_ams_pending(
+    printer_id: int,
+    pending_id: int,
+    payload: Dict[str, Any],
+    session: Session = Depends(get_session),
+):
+    pending = session.get(AmsPendingSpool, pending_id)
+    if pending is None or pending.printer_id != printer_id:
+        raise HTTPException(status_code=404, detail="Pending AMS spool not found")
+    try:
+        resolved = AmsSyncService.resolve_pending(
+            session,
+            pending_id,
+            payload.get("action"),
+            attributes=payload.get("attributes"),
+            physical_spool_id=payload.get("physical_spool_id"),
+            gross_weight=payload.get("gross_weight"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "id": resolved.id,
+        "printer_id": resolved.printer_id,
+        "status": resolved.status,
+        "physical_spool_id": resolved.physical_spool_id,
+    }
+
+
 @api_router.get("/printers/{printer_id}/bambu/ams")
 def get_bambu_ams(printer_id: int, session: Session = Depends(get_session)):
     """Retrieves real-time AMS tray telemetry and matching warehouse spools."""
@@ -718,36 +892,36 @@ def get_bambu_ams(printer_id: int, session: Session = Depends(get_session)):
     bs = get_bambu_service()
     trays = bs.get_ams_trays(printer_id, session=session)
 
-    # Correlate with inventory spools
+    # Only persistent physical-spool bindings are authoritative. Matching by
+    # colour/location can silently attribute telemetry to the wrong spool.
     all_spools = session.exec(select(Spool).where(Spool.is_archived == False)).all()
-    spool_map = {s.id: s for s in all_spools}
+    bindings = session.exec(select(AmsSpoolBinding).where(
+        AmsSpoolBinding.printer_id == printer_id,
+        AmsSpoolBinding.is_active.is_(True),
+    )).all()
+    binding_map = {(b.unit_id, b.tray_id): b for b in bindings}
 
     correlated = []
     for tray in trays:
-        slot_label = tray.get("slot_label", "")
-        assigned_id = tray.get("assigned_spool_id")
-        matching_spool = spool_map.get(assigned_id) if assigned_id else None
-
-        # Fallback heuristic if not explicitly assigned
-        if not matching_spool:
-            for s in all_spools:
-                if s.location and slot_label.lower() in s.location.lower():
-                    matching_spool = s
-                    break
-        if not matching_spool:
-            for s in all_spools:
-                if s.material.upper() == tray.get("material", "").upper() and s.color_hex.lower() == tray.get("color_hex", "").lower():
-                    matching_spool = s
-                    break
-
+        unit_id = int(tray.get("unit_id", 0))
+        tray_id = int(tray.get("tray_id", tray.get("id", 0)))
+        binding = binding_map.get((unit_id, tray_id))
+        physical = session.get(PhysicalSpool, binding.physical_spool_id) if binding else None
+        # Backward compatibility for an explicitly saved legacy manual mapping;
+        # never guess a spool from telemetry colour or free-form location.
+        legacy_id = tray.get("assigned_spool_id") if physical is None else None
+        matching_spool = session.get(Spool, physical.spool_id) if physical else (
+            session.get(Spool, legacy_id) if legacy_id else None
+        )
         correlated.append({
             **tray,
-            "assigned_spool_id": assigned_id,
+            "assigned_spool_id": matching_spool.id if matching_spool else None,
+            "physical_spool_id": physical.id if physical else None,
             "matched_spool_id": matching_spool.id if matching_spool else None,
             "matched_spool_brand": matching_spool.brand if matching_spool else None,
             "matched_spool_material": matching_spool.material if matching_spool else None,
             "matched_spool_color_name": matching_spool.color_name if matching_spool else None,
-            "matched_spool_remaining_grams": matching_spool.weight_remaining if matching_spool else None,
+            "matched_spool_remaining_grams": physical.weight_remaining if physical else None,
         })
 
     available_spools = [
@@ -974,11 +1148,13 @@ def log_print_job(
     background_tasks: BackgroundTasks,
     job_in: PrintJobCreate,
     machine_hourly_rate: Optional[float] = Query(None, ge=0.0, allow_inf_nan=False),
+    bambu_job_id: Optional[int] = Query(None, gt=0),
     session: Session = Depends(get_session),
 ):
     try:
         job = JobService.log_job(
-            session=session, job_in=job_in, machine_hourly_rate=machine_hourly_rate, electricity=True
+            session=session, job_in=job_in, machine_hourly_rate=machine_hourly_rate, electricity=True,
+            bambu_job_id=bambu_job_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -997,10 +1173,62 @@ def get_print_job(job_id: int, session: Session = Depends(get_session)):
 
 
 # --- Slicer Preflight & File Inspection ---
+@api_router.get("/jobs/{job_id}/bambu-preflight", response_model=SlicerPreflightResult)
+def read_bambu_job_preflight(job_id: int, session: Session = Depends(get_session)):
+    from print_pilot.core.models import AmsSpoolBinding, PhysicalSpool
+    from print_pilot.services.bambu_file import read_reported_print
+    from print_pilot.services.bambu_service import get_bambu_service
+
+    job = session.get(PrintJob, job_id)
+    if not job or job.status != "bambu_pending":
+        raise HTTPException(404, "Ожидающее учёта задание не найдено")
+    printer = session.get(Printer, job.printer_id)
+    if not printer or printer.connection_type not in {"bambu", "bambu_local"} or not printer.ip_address or not printer.api_key:
+        raise HTTPException(409, "Для чтения файла необходим локальный адрес и Access Code принтера")
+
+    service = get_bambu_service()
+    telemetry = service.get_local_telemetry(printer.id)
+    task_id = str(telemetry.get("subtask_id") or "").strip()
+    filename = telemetry.get("gcode_file")
+    if job.notes != f"bambu:subtask:{task_id}" or not isinstance(filename, str):
+        raise HTTPException(409, "Принтер больше не сообщает файл этого задания")
+    plate = telemetry.get("param")
+    plate_path = plate if isinstance(plate, str) and plate.startswith("Metadata/") and plate.endswith(".gcode") else None
+    try:
+        result = read_reported_print(
+            printer.ip_address, printer.api_key, filename,
+            plate_path, MAX_SLICER_UPLOAD_BYTES,
+        )
+    except Exception:
+        raise HTTPException(409, "Не удалось прочитать нарезанный файл с принтера") from None
+    current = service.get_local_telemetry(printer.id)
+    if str(current.get("subtask_id") or "").strip() != task_id or current.get("gcode_file") != filename:
+        raise HTTPException(409, "Во время загрузки принтер сменил задание")
+    if result.consumption_unknown or not result.print_time_seconds:
+        raise HTTPException(409, "В файле отсутствуют время или расход")
+    mapping = telemetry.get("ams_mapping")
+    if isinstance(mapping, list):
+        bindings = session.exec(select(AmsSpoolBinding).where(
+            AmsSpoolBinding.printer_id == printer.id, AmsSpoolBinding.is_active.is_(True),
+        )).all()
+        by_tray = {binding.unit_id * 4 + binding.tray_id: binding for binding in bindings}
+        for filament in result.filaments:
+            if not 0 <= filament.slot_index < len(mapping):
+                continue
+            tray = mapping[filament.slot_index]
+            binding = by_tray.get(tray) if type(tray) is int else None
+            physical = session.get(PhysicalSpool, binding.physical_spool_id) if binding else None
+            spool = session.get(Spool, physical.spool_id) if physical else None
+            if spool and not spool.is_archived and spool.material.casefold() == filament.material_type.casefold():
+                filament.matched_spool_id = spool.id
+    return result
+
+
 @api_router.post("/preflight/parse", response_model=SlicerPreflightResult)
 @api_router.post("/slicer/parse-file", response_model=SlicerPreflightResult)
 async def parse_slicer_preflight(
     file: UploadFile = File(...),
+    single_plate: bool = Query(False),
     session: Session = Depends(get_session),
 ):
     try:
@@ -1012,7 +1240,12 @@ async def parse_slicer_preflight(
             )
         filename = (file.filename or "").lower()
         if filename.endswith(".3mf") or ".gcode.3mf" in filename:
-            result = Fast3MFParser.parse(content)
+            if single_plate:
+                from io import BytesIO
+                from print_pilot.services.bambu_file import parse_print_plate
+                result = parse_print_plate(BytesIO(content), None, MAX_SLICER_UPLOAD_BYTES)
+            else:
+                result = Fast3MFParser.parse(content)
         else:
             result = FastGCodeParser.parse(content)
 

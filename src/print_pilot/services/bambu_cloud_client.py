@@ -364,6 +364,7 @@ class BambuCloudLiveClient:
         self._is_connected = False
         self._auth_failed = False
         self._latest_telemetry: Dict[str, Any] = {}
+        self._latest_info: Dict[str, Any] = {}
         self._lock = threading.Lock()
 
         # Safe diagnostic tracking (NO tokens / passwords recorded)
@@ -390,6 +391,11 @@ class BambuCloudLiveClient:
     def get_latest_telemetry(self) -> Dict[str, Any]:
         with self._lock:
             return dict(self._latest_telemetry)
+
+    def get_latest_info(self) -> Dict[str, Any]:
+        """Last `get_version` reply (module firmware / hardware versions)."""
+        with self._lock:
+            return dict(self._latest_info)
 
     def wait_for_telemetry(self, timeout: float = 2.0) -> bool:
         """Blocks until first live telemetry packet arrives, or timeout expires."""
@@ -497,6 +503,10 @@ class BambuCloudLiveClient:
                             f"device/{self.serial_number}/request",
                             json.dumps({"pushing": {"sequence_id": "1", "command": "pushall"}}),
                         )
+                        c.publish(
+                            f"device/{self.serial_number}/request",
+                            json.dumps({"info": {"sequence_id": "2", "command": "get_version"}}),
+                        )
                     else:
                         self._is_connected = False
                         self._connected_event.clear()
@@ -519,6 +529,10 @@ class BambuCloudLiveClient:
                 def on_message(c, ud, msg, *args, **kwargs):
                     try:
                         payload = json.loads(msg.payload.decode("utf-8", errors="ignore"))
+                        info_block = payload.get("info")
+                        if isinstance(info_block, dict) and "module" in info_block:
+                            with self._lock:
+                                self._latest_info = info_block
                         print_block = payload.get("print")
                         if isinstance(print_block, dict):
                             self._messages_count += 1

@@ -132,7 +132,8 @@ def test_parse_ams_empty_or_offline_payload():
 
 
 @patch("print_pilot.services.bambu_client.mqtt.Client")
-def test_bambu_connection_probe_success(mock_mqtt_cls):
+@patch("print_pilot.services.bambu_client._bambu_tls_context")
+def test_bambu_connection_probe_success(mock_tls_context, mock_mqtt_cls):
     """Verify test_bambu_connection synchronous probe handshake."""
     mock_instance = MagicMock()
     mock_mqtt_cls.return_value = mock_instance
@@ -172,6 +173,17 @@ def test_bambu_connection_probe_success(mock_mqtt_cls):
         timeout=1.0,
     )
     assert res.get("success") is True
+    mock_tls_context.assert_called_once_with("01P00A123456789")
+    mock_instance.tls_set_context.assert_called_once_with(mock_tls_context.return_value)
+
+
+@patch("print_pilot.services.bambu_client.mqtt.Client")
+def test_bambu_probe_requires_trusted_certificate(mock_mqtt_cls, monkeypatch):
+    monkeypatch.delenv("PRINT_PILOT_BAMBU_CERT_DIR", raising=False)
+    result = test_bambu_connection("192.168.1.55", "12345678", "01P00A123456789")
+    assert not result["success"]
+    assert "PRINT_PILOT_BAMBU_CERT_DIR" in result["error"]
+    mock_mqtt_cls.assert_not_called()
 
 
 def test_api_bambu_test_connection_endpoint(client, session):

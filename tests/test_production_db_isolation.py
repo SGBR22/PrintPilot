@@ -6,7 +6,7 @@ import sqlite3
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
-from print_pilot.core.database import init_db, seed_demo_data
+from print_pilot.core.database import init_db
 from print_pilot.core.models import Printer, Spool, PrintJob, MaintenanceTask
 
 
@@ -34,24 +34,38 @@ def _get_db_state(db_path: Path):
     return counts, printers, content_hash
 
 
-def test_production_db_guard_raises_on_attempted_connection():
-    """Verify that the engine connection guard in conftest blocks direct production DB access."""
-    prod_path = (Path(__file__).resolve().parent.parent / "data" / "print_pilot.db").resolve()
-    assert prod_path.exists()
+def test_production_db_guard_raises_on_attempted_connection(tmp_path, monkeypatch):
+    """Verify the production DB guard using a synthetic path, never the user's database."""
+    import conftest
 
-    engine = create_engine(f"sqlite:///{prod_path}")
+    protected_path = (tmp_path / "synthetic-protected.db").resolve()
+    monkeypatch.setattr(conftest, "_PROD_DB_PATH", protected_path)
+    engine = create_engine(f"sqlite:///{protected_path}")
     with pytest.raises(RuntimeError, match="CRITICAL TEST GUARD"):
         with engine.connect() as conn:
             conn.execute("SELECT 1")
     engine.dispose()
 
 
-def test_production_database_integrity_and_truthful_state():
-    """Verify that the production database contains strictly genuine records and no test pollution."""
-    prod_path = (Path(__file__).resolve().parent.parent / "data" / "print_pilot.db").resolve()
-    assert prod_path.exists()
-
-    counts, printers, _ = _get_db_state(prod_path)
+def test_database_integrity_check_uses_isolated_synthetic_fixture(tmp_path):
+    """Verify the integrity checks against deterministic test data without reading production state."""
+    test_path = tmp_path / "synthetic-integrity.db"
+    with sqlite3.connect(test_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE printer (id INTEGER PRIMARY KEY, name TEXT, model TEXT);
+            CREATE TABLE spool (id INTEGER PRIMARY KEY);
+            CREATE TABLE printjob (id INTEGER PRIMARY KEY);
+            CREATE TABLE maintenancetask (id INTEGER PRIMARY KEY);
+            CREATE TABLE stockmovement (id INTEGER PRIMARY KEY);
+            INSERT INTO printer VALUES (1, 'Bambu Lab P1S', 'P1S Combo');
+            INSERT INTO spool VALUES (1), (2), (3), (4), (5), (6);
+            INSERT INTO printjob VALUES (1);
+            INSERT INTO maintenancetask VALUES (1), (2), (3);
+            """
+        )
+    before_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+    counts, printers, content_hash = _get_db_state(test_path)
 
     # Must contain exactly 1 printer
     assert counts["printer"] == 1, f"Expected exactly 1 printer, found {counts['printer']}"
@@ -67,6 +81,7 @@ def test_production_database_integrity_and_truthful_state():
     assert counts["spool"] == 6
     assert counts["printjob"] == 1
     assert counts["maintenancetask"] == 3
+    assert content_hash == before_hash
 
 
 def test_init_db_does_not_seed_demo_data_when_flag_disabled(tmp_path: Path):

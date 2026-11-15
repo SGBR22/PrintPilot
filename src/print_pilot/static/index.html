@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0b1220">
+  <meta name="theme-color" content="#000000">
   <title>PrintPilot Studio v0.4.2 — Инженерный кокпит 3D-печати</title>
-  
+
   <script>
     (function() {
       var saved = localStorage.getItem('printpilot_theme');
@@ -16,11 +16,12 @@
   </script>
   <link rel="stylesheet" href="/static/css/tailwind.css">
   <link rel="stylesheet" href="/static/css/cockpit.css">
+  <link rel="stylesheet" href="/static/css/workshop.css?v=5">
   <script src="/static/vendor/lucide.min.js" defer></script>
   <script src="/static/vendor/anime.min.js" defer></script>
   <script src="/static/vendor/chart.umd.js" defer></script>
 
-  <script type="module" src="/static/js/app.js"></script>
+  <script type="module" src="/static/js/app.js?v=2"></script>
 </head>
 
 <body class="bg-[var(--bg-base)] text-[var(--text-main)] font-sans antialiased h-screen w-screen overflow-hidden flex bg-dot-grid">
@@ -274,7 +275,7 @@
       <!-- ============================================================= -->
       <section id="tab-content-spools" class="tab-content hidden space-y-6">
         <div class="studio-dashboard-header">
-          <div><div class="studio-eyebrow">Material library / Live inventory</div><h1>Материалы.</h1><p>Цвет, запас и готовность каждой катушки — в одном рабочем пространстве.</p></div>
+          <div><h1>Материалы</h1><p>Цвет, запас и готовность каждой катушки — в одном рабочем пространстве.</p></div>
         </div>
 
         <!-- Embedded Spool Vault Analytics Banner -->
@@ -329,7 +330,7 @@
               <div class="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                 <div class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-subtle)]">Оценка склада</div>
                 <div id="vault-stat-total-value" class="text-2xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-numbers">0 ₽</div>
-                <div class="text-[11px] text-[var(--text-muted)] mt-0.5">по стоимости за кг</div>
+                <div class="text-[11px] text-[var(--text-muted)] mt-0.5">Остаток пластика, кг × цена за кг</div>
               </div>
 
               <div class="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -384,7 +385,7 @@
       <!-- SECTION 2: FLEET HUB (PARK & MAINTENANCE WITH KPI HEADER)     -->
       <!-- ============================================================= -->
       <section id="tab-content-printers" class="tab-content hidden space-y-8">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Fleet / Telemetry / AMS</div><h1>Производство.</h1><p>Состояние оборудования и материалов AMS в реальном времени.</p></div></div>
+        <div class="studio-dashboard-header"><div><h1>Принтеры</h1><p>Состояние оборудования и материалов AMS в реальном времени.</p></div></div>
 
         <!-- Fleet Analytics Header Banner -->
         <div class="spotlight-card p-5 border border-[var(--border-color)] space-y-4">
@@ -483,16 +484,16 @@
       <!-- SECTION 3: PRINT OPS (INTERACTIVE 3MF PREVIEW & LOGGING)      -->
       <!-- ============================================================= -->
       <section id="tab-content-ops" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Print operations / Preflight</div><h1>Новая печать.</h1><p>От файла слайсера до точной себестоимости и списания материала.</p></div></div>
+        <div class="studio-dashboard-header"><div><h1>Новая печать</h1><p>От файла слайсера до точной себестоимости и списания материала.</p></div></div>
 
         <!-- Interactive 3MF Preview Card (Dynamic Container) -->
         <div id="ops-3mf-preview-card" class="hidden"></div>
 
         <!-- Top Dropzone & Logger Split Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="print-workspace">
 
           <!-- Job Logger & Fast Dropzone (5 cols) -->
-          <div class="lg:col-span-5 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm space-y-4">
+          <div class="print-preparation lg:col-span-5 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm space-y-4">
 
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
               <div class="flex items-center gap-3">
@@ -500,14 +501,18 @@
                   <i data-lucide="calculator" class="w-4 h-4"></i>
                 </div>
                 <div>
-                  <h3 class="text-sm font-semibold tracking-tight text-[var(--text-main)]">Калькулятор и запись печати</h3>
+                  <h3 class="text-sm font-semibold tracking-tight text-[var(--text-main)]">Подготовка задания</h3>
                   <p class="text-[11px] text-[var(--text-muted)]">Расчет себестоимости и списание пластика</p>
                 </div>
               </div>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[var(--bg-card)] text-cyan-600 dark:text-cyan-400 border border-[var(--border-color)]">AUTO-CALC</span>
+
             </div>
 
             <!-- Page Level Preflight Drag & Drop Area -->
+            <div id="bambu-accounting-target" hidden>
+              <span id="bambu-accounting-name"></span>
+              <button id="bambu-accounting-cancel" type="button" class="secondary-button">Отвязать</button>
+            </div>
             <div id="ops-dropzone" class="dropzone-idle p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2 group">
               <input type="file" id="ops-file-input" accept=".gcode,.3mf,.gcode.3mf" class="hidden">
 
@@ -527,7 +532,7 @@
               </div>
             </div>
 
-            <form id="print-job-form" onsubmit="window.handleLogPrintJob(event)" class="space-y-3.5">
+            <form id="print-job-form" onsubmit="window.handleLogPrintJob(event)" class="print-job-fields space-y-3.5">
 
               <div>
                 <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Название модели / задания</label>
@@ -549,19 +554,19 @@
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Время (ч)</label>
-                  <input type="number" id="job-hours" step="0.1" min="0.1" value="2.5" required oninput="window.recalculateCostLive()" class="w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-[var(--accent-primary)]">
+                  <input type="number" id="job-hours" step="any" min="0" value="2.5" required oninput="window.recalculateCostLive()" class="w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-[var(--accent-primary)]">
                 </div>
 
                 <div>
                   <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Расход (г)</label>
-                  <input type="number" id="job-grams" step="1" min="1" value="65" required oninput="window.recalculateCostLive()" class="w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-[var(--accent-primary)]">
+                  <input type="number" id="job-grams" step="any" min="0" value="65" required oninput="window.recalculateCostLive()" class="w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-[var(--accent-primary)]">
                 </div>
               </div>
 
               <!-- Live Impact Preview Box -->
               <div class="p-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] space-y-2 text-xs">
                 <div class="text-[10px] font-semibold text-[var(--text-subtle)] uppercase tracking-wider font-mono flex items-center justify-between">
-                  <span class="flex items-center gap-1.5"><i data-lucide="zap" class="w-3.5 h-3.5 text-cyan-500"></i>Impact Preview (До &rarr; После)</span>
+                  <span class="flex items-center gap-1.5"><i data-lucide="zap" class="w-3.5 h-3.5 text-cyan-500"></i>Расчёт и остатки после печати</span>
                   <span id="preview-sufficiency-status" class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">OK</span>
                 </div>
 
@@ -612,7 +617,7 @@
           </div>
 
           <!-- Print Jobs History (7 cols) -->
-          <div class="lg:col-span-7 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm flex flex-col">
+          <div class="print-journal lg:col-span-7 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm flex flex-col">
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-4">
               <div class="flex items-center gap-3">
                 <div class="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-500 flex items-center justify-center shrink-0">
@@ -656,7 +661,7 @@
       <!-- SECTION 4: HISTORY (WORKSPACE)                                -->
       <!-- ============================================================= -->
       <section id="tab-content-history" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Workspace / Audit trail</div><h1>История.</h1><p>Каждое движение материала и обслуживание оборудования.</p></div></div>
+        <div class="studio-dashboard-header"><div><h1>История</h1><p>Каждое движение материала и обслуживание оборудования.</p></div></div>
         <p id="history-status" class="section-description" role="status"></p>
 
         <div class="data-panel">
@@ -705,8 +710,8 @@
       <!-- SECTION 5: SETTINGS (WORKSPACE)                               -->
       <!-- ============================================================= -->
       <section id="tab-content-settings" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Studio / Preferences</div><h1>Настройки.</h1><p>Экономика производства, данные и резервное копирование.</p></div></div>
-        <div class="settings-grid">
+        <div class="studio-dashboard-header"><div><h1>Настройки</h1><p>Экономика производства, данные и резервное копирование.</p></div></div>
+        <div class="settings-grid preferences-layout">
           <div class="data-panel settings-panel">
             <h2><i data-lucide="calculator" class="w-4 h-4 inline-block align-[-2px] mr-1.5 text-emerald-500"></i>Стоимость печати</h2>
             <p id="preferences-status" class="section-description" role="status"></p>
@@ -748,7 +753,7 @@
   <!-- Modal 1: 3-Step Spool Wizard (Добавить катушку) -->
   <div id="modal-add-spool" aria-hidden="true" class="cockpit-modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div class="cockpit-modal-card rounded-2xl max-w-lg w-full p-6 relative max-h-[92vh] overflow-y-auto">
-      
+
       <button type="button" aria-label="Закрыть диалог" onclick="window.closeModal('modal-add-spool')" class="absolute right-4 top-4 text-[var(--text-muted)] hover:text-[var(--text-main)]">
         <i data-lucide="x" class="w-5 h-5"></i>
       </button>
@@ -767,7 +772,7 @@
       </div>
 
       <form id="form-add-spool" onsubmit="window.handleSaveSpool(event)" class="space-y-4">
-        
+
         <!-- STEP 1: Vendor & Material Preset -->
         <div id="spool-wizard-step-1" class="space-y-4">
           <div>
@@ -888,7 +893,7 @@
         <!-- STEP 3: Cost, Storage & Summary -->
         <div id="spool-wizard-step-3" class="hidden space-y-4">
           <div>
-            <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Стоимость за 1 кг (₽)</label>
+            <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Закупочная цена за 1 кг пластика</label>
             <input type="number" id="spool-input-price" value="2300" min="0" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers">
           </div>
 
@@ -949,7 +954,7 @@
   <!-- Modal 2: Add Printer Wizard (3-Step with Test Connection) -->
   <div id="modal-add-printer" aria-hidden="true" class="cockpit-modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div class="cockpit-modal-card rounded-2xl max-w-lg w-full p-6 relative max-h-[92vh] overflow-y-auto">
-      
+
       <button type="button" aria-label="Закрыть диалог" onclick="window.closeModal('modal-add-printer')" class="absolute right-4 top-4 text-[var(--text-muted)] hover:text-[var(--text-main)]">
         <i data-lucide="x" class="w-5 h-5"></i>
       </button>
@@ -968,7 +973,7 @@
       </div>
 
       <form id="form-add-printer" onsubmit="window.handleSaveNewPrinter(event)" class="space-y-4">
-        
+
         <!-- STEP 1: Model Preset -->
         <div id="printer-wizard-step-1" class="space-y-4">
           <div>
@@ -1110,6 +1115,20 @@
   </div>
 
   <!-- Modal 3: Safe Delete Printer Confirmation -->
+  <div id="modal-printer-details" aria-hidden="true" class="cockpit-modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="cockpit-modal-card rounded-2xl max-w-5xl w-full p-6 relative max-h-[90vh] overflow-y-auto" role="dialog" aria-labelledby="printer-details-title">
+      <button type="button" aria-label="Закрыть диалог" onclick="window.closeModal('modal-printer-details')" class="absolute right-4 top-4 text-[var(--text-muted)] hover:text-[var(--text-main)]">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <div class="mb-4">
+        <h3 id="printer-details-title" class="text-base font-bold text-[var(--text-main)]">Принтер</h3>
+        <p id="printer-details-subtitle" class="text-xs text-[var(--text-muted)] font-mono"></p>
+      </div>
+      <div id="printer-details-tabs" role="tablist" class="flex flex-wrap gap-2 mb-4"></div>
+      <div id="printer-details-body"></div>
+    </div>
+  </div>
+
   <div id="modal-delete-printer" aria-hidden="true" class="cockpit-modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div class="cockpit-modal-card rounded-2xl max-w-md w-full p-6 relative">
       <div class="flex items-center gap-3 mb-4">
@@ -1167,7 +1186,7 @@
 
       <form id="form-weigh-spool" onsubmit="window.handleSaveWeigh(event)" class="space-y-3">
         <input type="hidden" id="weigh-spool-id">
-        
+
         <div>
           <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Фактический вес на весах (БРУТТО с катушкой)</label>
           <div class="relative">
@@ -1364,8 +1383,8 @@
 
         <div id="conn-hours-group">
           <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Фактическая наработка станка (часы)</label>
-          <input type="number" step="0.1" min="0" id="conn-printer-hours" placeholder="140.0" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono focus:outline-none focus:border-cyan-500">
-          <p class="text-[10px] text-[var(--text-muted)] mt-0.5">Фактические часы наработки станка для расчета регламентов ТО.</p>
+          <input type="number" step="any" min="0" id="conn-printer-hours" placeholder="140.0" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono focus:outline-none focus:border-cyan-500">
+          <p class="text-[10px] text-[var(--text-muted)] mt-0.5">Для Bambu время новых печатей добавляется по телеметрии. Начальные часы можно сверить с экраном принтера.</p>
         </div>
 
         <div id="conn-test-result" class="hidden"></div>
@@ -1441,7 +1460,7 @@
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div><label class="block text-xs font-semibold mb-1">Начальный вес, г</label><input id="ams-new-weight-netto" type="number" min="1" step="1" value="1000" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500"></div>
-          <div><label class="block text-xs font-semibold mb-1">Текущий остаток, г</label><input id="ams-new-weight-remaining" type="number" min="0" step="1" value="1000" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500"></div>
+          <div><label for="ams-new-weight-remaining" class="block text-xs font-semibold mb-1">Вес с катушкой, г</label><input id="ams-new-weight-remaining" aria-describedby="ams-new-tare" type="number" min="0" step="1" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500"><p id="ams-new-tare" class="text-xs text-[var(--text-muted)]"></p></div>
         </div>
         <div class="pt-3 border-t border-[var(--border-color)] flex justify-end gap-2"><button type="button" onclick="window.closeModal('modal-ams-pending-new')" class="px-3.5 py-1.5 text-xs text-[var(--text-muted)]">Отмена</button><button type="submit" class="btn-spring px-4 py-1.5 rounded-xl text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white">Создать катушку</button></div>
       </form>
@@ -1500,7 +1519,7 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Наработка (моточасы)</label>
-            <input type="number" id="edit-printer-hours" step="0.1" min="0" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono text-center font-bold text-cyan-600 dark:text-cyan-400 focus:outline-none focus:border-cyan-500">
+            <input type="number" id="edit-printer-hours" step="any" min="0" required class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono text-center font-bold text-cyan-600 dark:text-cyan-400 focus:outline-none focus:border-cyan-500">
           </div>
         </div>
 
@@ -1575,11 +1594,11 @@
       </div>
 
       <form id="modal-print-job-form" onsubmit="window.handleModalLogPrintJob(event)" class="space-y-4">
-        
+
         <!-- Dropzone inside Modal -->
         <div id="modal-dropzone" class="dropzone-idle p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2 group">
           <input type="file" id="modal-file-input" accept=".gcode,.3mf,.gcode.3mf" class="hidden">
-          
+
           <div id="modal-dropzone-idle-content" class="flex flex-col items-center gap-1.5 pointer-events-none">
             <div class="w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center transition-transform group-hover:scale-105">
               <i data-lucide="file-up" class="w-4 h-4"></i>
@@ -1654,12 +1673,12 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Время (ч)</label>
-            <input type="number" id="modal-job-hours" step="0.1" min="0.1" value="2.5" required oninput="window.recalcModalLivePreview()" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-cyan-500">
+            <input type="number" id="modal-job-hours" step="any" min="0" value="2.5" required oninput="window.recalcModalLivePreview()" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-cyan-500">
           </div>
 
           <div>
             <label class="block text-xs font-semibold text-[var(--text-main)] mb-1">Расход (г)</label>
-            <input type="number" id="modal-job-grams" step="1" min="1" value="65" required oninput="window.recalcModalLivePreview()" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-cyan-500">
+            <input type="number" id="modal-job-grams" step="any" min="0" value="65" required oninput="window.recalcModalLivePreview()" class="w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] font-mono tabular-numbers focus:outline-none focus:border-cyan-500">
           </div>
         </div>
 

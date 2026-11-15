@@ -61,6 +61,7 @@ class JobService:
         job_in: PrintJobCreate,
         machine_hourly_rate: Optional[float] = None,
         electricity: bool = True,
+        bambu_job_id: Optional[int] = None,
     ):
         allocations = job_in.spool_allocations or ([SpoolAllocation(spool_id=job_in.spool_id, grams_used=job_in.weight_used_grams)] if job_in.spool_id else [])
         if not allocations:
@@ -75,6 +76,18 @@ class JobService:
         for a in allocations:
             usage[a.spool_id] = usage.get(a.spool_id, 0) + a.grams_used
         try:
+            hours_to_add = job_in.print_duration_hours
+            if bambu_job_id is not None:
+                claimed = session.execute(update(PrintJob).where(
+                    PrintJob.id == bambu_job_id,
+                    PrintJob.printer_id == job_in.printer_id,
+                    PrintJob.status == "bambu_pending",
+                ).values(status="completed").returning(PrintJob.print_duration_hours))
+                tracked_hours = claimed.scalar_one_or_none()
+                if tracked_hours is None:
+                    raise ValueError("Задание недоступно для списания или уже учтено")
+                if tracked_hours > 0:
+                    hours_to_add = 0
             # Conditional updates prevent concurrent jobs from overspending stock.
             for spool_id, grams in sorted(usage.items()):
                 result = session.execute(update(Spool).where(Spool.id == spool_id,
@@ -84,15 +97,21 @@ class JobService:
                 if result.rowcount != 1:
                     raise ValueError(f"Insufficient filament on spool {spool_id}")
             result = session.execute(update(Printer).where(Printer.id == job_in.printer_id).values(
-                total_print_hours=func.round(Printer.total_print_hours + job_in.print_duration_hours, 2)),
+                total_print_hours=func.round(Printer.total_print_hours + hours_to_add, 4)),
                 execution_options={"synchronize_session": False})
             if result.rowcount != 1:
                 raise ValueError("Printer not found")
             primary_spool_id = job_in.spool_id or allocations[0].spool_id
-            job = PrintJob(**job_in.model_dump(exclude={"spool_allocations", "cost_total", "spool_id"}),
+            values = dict(**job_in.model_dump(exclude={"spool_allocations", "cost_total", "spool_id"}),
                 spool_id=primary_spool_id, **{k: v for k, v in costs.items() if k != "rates"},
                 cost_settings_json=json.dumps(costs["rates"]),
                 spool_allocations_json=json.dumps([a.model_dump() for a in allocations]))
+            if bambu_job_id is None:
+                job = PrintJob(**values)
+            else:
+                job = session.get(PrintJob, bambu_job_id)
+                values.pop("job_name")
+                job.sqlmodel_update(values)
             session.add(job)
             session.flush()
             session.expire_all()

@@ -8,6 +8,8 @@ Bambu Cloud and Bambu Handy continue operating simultaneously.
 from datetime import datetime, timezone
 import json
 import logging
+import os
+from pathlib import Path
 import re
 import socket
 import ssl
@@ -126,16 +128,18 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
             # Detect whether slot is genuinely empty vs loaded with spool
             # Bambu P1S firmware sets remain to -1 for empty/unrecognized slots and tag_uid to '0000000000000000'
             is_zero_tag = (not tag_uid) or tag_uid == "0" or set(tag_uid) == {"0"}
-            is_empty = (remain_pct is None or remain_pct < 0) and is_zero_tag and (not sub_brand)
+            is_empty = (remain_pct is None or remain_pct < 0) and is_zero_tag and not (sub_brand or raw_type)
 
             if is_empty:
                 material = ""
                 state = "empty"
                 actual_remain = None
             else:
-                material = raw_type.upper() if raw_type else "PLA"
-                state = "loaded" if (remain_pct is not None and remain_pct > 0) else ("empty" if remain_pct == 0 else "loaded")
-                actual_remain = remain_pct if (remain_pct is not None and remain_pct >= 0) else 0
+                material = raw_type.upper()
+                state = "loaded"
+                # Missing/invalid telemetry is unknown, not an empty spool.
+                # Preserve None so inventory sync does not deduct the full balance.
+                actual_remain = remain_pct if (remain_pct is not None and remain_pct >= 0) else None
 
             # Bambu tray_now "255" or "-1" means idle / no tray currently active in printhead
             is_active = (str(active_tray_now) == tray_id) if (active_tray_now is not None and str(active_tray_now) not in ("255", "-1", "")) else False
@@ -154,6 +158,7 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
                 "tray_color": color_hex,
                 "remain": actual_remain,
                 "remain_percent": actual_remain,
+                "tag_uid": None if is_zero_tag else tag_uid,
                 "is_active": is_active,
                 "state": state,
                 "nozzle_temp_min": tray.get("nozzle_temp_min"),
@@ -161,6 +166,22 @@ def parse_ams_trays(ams_raw: Any) -> List[Dict[str, Any]]:
             })
 
     return trays
+
+
+def _bambu_tls_context(serial: str) -> ssl.SSLContext:
+    if not re.fullmatch(r"[A-Z0-9]+", serial):
+        raise ValueError("Invalid Bambu serial number")
+    directory = os.getenv("PRINT_PILOT_BAMBU_CERT_DIR")
+    if not directory:
+        raise ValueError("Set PRINT_PILOT_BAMBU_CERT_DIR to the folder with trusted printer certificates")
+    certificate = Path(directory) / f"{serial}.pem"
+    if not certificate.is_file():
+        raise ValueError(f"Missing trusted printer certificate: {serial}.pem")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False  # The trusted printer certificate is selected by serial, not IP.
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    context.load_verify_locations(cafile=str(certificate))
+    return context
 
 
 def test_bambu_connection(
@@ -197,9 +218,10 @@ def test_bambu_connection(
     received_data: Dict[str, Any] = {}
     error_msg: List[str] = []
 
-    ssl_ctx = ssl.create_default_context()
-    ssl_ctx.check_hostname = False
-    ssl_ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ssl_ctx = _bambu_tls_context(serial)
+    except (OSError, ValueError) as exc:
+        return {"success": False, "error": str(exc)}
 
     client_id = f"printpilot_test_{int(time.time())}"
     if hasattr(mqtt, "CallbackAPIVersion"):
@@ -264,7 +286,6 @@ def test_bambu_connection(
         bed_target = received_data.get("bed_target_temper")
         progress = received_data.get("mc_percent")
         job_name = received_data.get("subtask_name") or received_data.get("gcode_file")
-        total_print_time = received_data.get("total_print_time")
 
         # Parse AMS
         ams_raw = received_data.get("ams") or {}
@@ -281,7 +302,6 @@ def test_bambu_connection(
             "target_bed_temp": bed_target,
             "print_progress": progress,
             "current_job_name": job_name,
-            "total_print_time": total_print_time,
             "ams_trays": trays,
             "wifi_signal": received_data.get("wifi_signal"),
         }
@@ -323,6 +343,7 @@ class BambuLiveClient:
         self._client: Optional[Any] = None
         self._is_connected = False
         self._latest_telemetry: Dict[str, Any] = {}
+        self._latest_info: Dict[str, Any] = {}
         self._lock = threading.Lock()
 
     @property
@@ -332,6 +353,11 @@ class BambuLiveClient:
     def get_latest_telemetry(self) -> Dict[str, Any]:
         with self._lock:
             return dict(self._latest_telemetry)
+
+    def get_latest_info(self) -> Dict[str, Any]:
+        """Last `get_version` reply (module firmware / hardware versions)."""
+        with self._lock:
+            return dict(self._latest_info)
 
     def start(self):
         if not PAHO_AVAILABLE or not is_safe_local_host(self.ip_address):
@@ -361,9 +387,7 @@ class BambuLiveClient:
         while not self._stop_event.is_set():
             try:
                 self._connected_event.clear()
-                ssl_ctx = ssl.create_default_context()
-                ssl_ctx.check_hostname = False
-                ssl_ctx.verify_mode = ssl.CERT_NONE
+                ssl_ctx = _bambu_tls_context(self.serial_number)
 
                 if hasattr(mqtt, "CallbackAPIVersion"):
                     client = mqtt.Client(
@@ -386,6 +410,7 @@ class BambuLiveClient:
                         self._connected_event.set()
                         c.subscribe(f"device/{self.serial_number}/report")
                         c.publish(f"device/{self.serial_number}/request", json.dumps({"pushing": {"sequence_id": "1", "command": "pushall"}}))
+                        c.publish(f"device/{self.serial_number}/request", json.dumps({"info": {"sequence_id": "2", "command": "get_version"}}))
                     else:
                         self._is_connected = False
                         self._connected_event.clear()
@@ -397,6 +422,10 @@ class BambuLiveClient:
                 def on_message(c, ud, msg, *args, **kwargs):
                     try:
                         payload = json.loads(msg.payload.decode("utf-8", errors="ignore"))
+                        info_block = payload.get("info")
+                        if isinstance(info_block, dict) and "module" in info_block:
+                            with self._lock:
+                                self._latest_info = info_block
                         print_block = payload.get("print")
                         if isinstance(print_block, dict):
                             self._handle_print_report(print_block)

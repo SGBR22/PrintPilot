@@ -12,14 +12,49 @@ from typing import Any, Dict, List, Optional
 from sqlmodel import Session, select
 
 from print_pilot.core.database import engine
-from print_pilot.core.models import Printer
+from print_pilot.core.models import Printer, PrintJob
 from print_pilot.services.bambu_client import BambuLiveClient, test_bambu_connection, parse_ams_trays
 from print_pilot.services.bambu_cloud_client import BambuCloudLiveClient, BambuCloudAuth
+from print_pilot.services.ams_sync_service import AmsSyncService
 
 logger = logging.getLogger("print_pilot.bambu_service")
 
 
 class BambuService:
+    @staticmethod
+    def _track_print(session: Session, printer: Printer, telemetry: Dict[str, Any]):
+        task_id = str(telemetry.get("subtask_id") or "").strip()
+        status = {
+            "PREPARE": "bambu_printing", "RUNNING": "bambu_printing",
+            "PAUSE": "bambu_paused", "FINISH": "bambu_pending",
+            "FAILED": "bambu_failed",
+        }.get(str(telemetry.get("gcode_state") or "").upper())
+        if not status or task_id in {"", "0", "-1"} or len(task_id) > 128:
+            return
+
+        marker = f"bambu:subtask:{task_id}"
+        job = session.exec(select(PrintJob).where(
+            PrintJob.printer_id == printer.id, PrintJob.notes == marker,
+        )).first()
+        if job:
+            if job.status in {"bambu_printing", "bambu_paused"}:
+                if status == "bambu_pending":
+                    # shortcut: elapsed telemetry time includes pauses, replace it when firmware exposes measured duration.
+                    started = job.timestamp.replace(tzinfo=timezone.utc)
+                    elapsed = (printer.last_seen - started).total_seconds()
+                    job.print_duration_hours = max(0.0, round(elapsed / 3600, 4))
+                    printer.total_print_hours = round(printer.total_print_hours + job.print_duration_hours, 4)
+                job.status = status
+                session.add(job)
+            return
+
+        name = telemetry.get("subtask_name") or telemetry.get("gcode_file")
+        if name and status in {"bambu_printing", "bambu_paused"}:
+            session.add(PrintJob(
+                printer_id=printer.id, job_name=str(name), notes=marker, status=status,
+                print_duration_hours=0, weight_used_grams=0,
+            ))
+
     def __init__(self):
         self._clients: Dict[int, BambuLiveClient] = {}
         self._cloud_clients: Dict[int, BambuCloudLiveClient] = {}
@@ -161,6 +196,21 @@ class BambuService:
         """Returns active Bambu Cloud live client for printer ID if running."""
         return self._cloud_clients.get(printer_id)
 
+    def get_local_telemetry(self, printer_id: int) -> Dict[str, Any]:
+        client = self._clients.get(printer_id)
+        return client.get_latest_telemetry() if client else {}
+
+    def get_live_snapshot(self, printer_id: int) -> Dict[str, Any]:
+        """Raw MQTT `print` and `info` blocks from whichever live client runs (local or cloud)."""
+        client = self._clients.get(printer_id) or self._cloud_clients.get(printer_id)
+        if not client:
+            return {"print": {}, "info": {}, "connected": False}
+        return {
+            "print": client.get_latest_telemetry(),
+            "info": client.get_latest_info(),
+            "connected": bool(client.is_connected),
+        }
+
     def get_cloud_status(self, printer_id: int, session: Optional[Session] = None) -> Dict[str, Any]:
         """Returns structured status of Bambu Cloud connection and authentication for a printer."""
         def _build(p: Optional[Printer]) -> Dict[str, Any]:
@@ -301,18 +351,6 @@ class BambuService:
             if subtask:
                 printer.current_job_name = str(subtask)
 
-            # Hardware print hours: only update when confirmed non-zero telemetry arrives
-            raw_time = telemetry.get("total_print_time")
-            if raw_time is not None:
-                try:
-                    val = float(raw_time)
-                    if val > 0:
-                        hrs = val / 3600.0 if val > 10000 else (val if val > 500 else val / 60.0)
-                        if hrs > 0:
-                            printer.total_print_hours = round(hrs, 1)
-                except Exception:
-                    pass
-
             # AMS Data
             ams_raw = telemetry.get("ams")
             if ams_raw:
@@ -322,21 +360,32 @@ class BambuService:
                 trays = parse_ams_trays(ams_data)
                 if trays:
                     # Preserve any explicit warehouse spool bindings if present
+                    prev_map = {}
                     if printer.ams_data:
                         try:
                             prev_trays = json.loads(printer.ams_data)
-                            prev_map = {str(t.get("tray_id")): t.get("assigned_spool_id") for t in prev_trays if t.get("assigned_spool_id")}
+                            prev_map = {(str(t.get("unit_id", 0)), str(t.get("tray_id"))): t for t in prev_trays}
                             for t in trays:
-                                tid = str(t.get("tray_id"))
-                                if tid in prev_map:
-                                    t["assigned_spool_id"] = prev_map[tid]
-                        except Exception:
-                            pass
+                                key = (str(t.get("unit_id", 0)), str(t.get("tray_id")))
+                                previous = prev_map.get(key, {})
+                                if t.get("state") != "empty" and all(t.get(field) == previous.get(field) for field in ("material", "color_hex", "tag_uid")):
+                                    if previous.get("assigned_spool_id"):
+                                        t["assigned_spool_id"] = previous["assigned_spool_id"]
+                        except (ValueError, TypeError, AttributeError):
+                            prev_map = {}
 
+                    AmsSyncService.sync_telemetry(
+                        sess, printer_id, [t for t in trays if t.get("material") or t.get("state") == "empty"], commit=False
+                    )
+                    prev_map.update({(str(t.get("unit_id", 0)), str(t.get("tray_id"))): t for t in trays})
+                    trays = list(prev_map.values())
                     self._ams_cache[printer_id] = trays
                     printer.ams_data = json.dumps(trays, ensure_ascii=False)
 
             sess.add(printer)
+            # Serialize the job lookup and insert with the telemetry write.
+            sess.flush()
+            self._track_print(sess, printer, telemetry)
             sess.commit()
 
         try:
@@ -346,6 +395,8 @@ class BambuService:
                 with Session(engine) as sess:
                     _process(sess)
         except Exception as e:
+            if session is not None:
+                session.rollback()
             logger.error(f"Error persisting Bambu telemetry for printer #{printer_id}: {e}")
 
 

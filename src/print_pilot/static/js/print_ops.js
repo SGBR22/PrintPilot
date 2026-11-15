@@ -9,6 +9,7 @@ import { apiJson, jsonRequest, escapeHtml, safeColor, safeImage, mutation } from
 import { showToast, closeModalWithAnimation, animateDelta } from './kokonut_ui.js';
 
 let currentPreflightData = null;
+let bambuAccountingJob = null;
 let currentAllocatedSlots = [];
 
 /**
@@ -126,6 +127,7 @@ export function initPreflightDropzone(dropzoneEl, fileInputEl, appState) {
  * Handles uploaded .gcode or .3mf file with reliable backend endpoint /api/v1/slicer/parse-file
  */
 export async function handlePreflightFile(file, appState) {
+  const accountingJob = bambuAccountingJob;
   const idleContent = document.getElementById('modal-dropzone-idle-content') || document.getElementById('ops-dropzone-idle-content');
   const loadingEl = document.getElementById('modal-dropzone-loading') || document.getElementById('ops-dropzone-loading');
 
@@ -141,11 +143,11 @@ export async function handlePreflightFile(file, appState) {
     // 1. Try backend parse endpoint (/api/v1/slicer/parse-file then /api/v1/preflight/parse)
     if (!appState.isMockMode) {
       try {
-        let res = await fetch('/api/v1/slicer/parse-file', {
+        let res = await fetch(accountingJob ? '/api/v1/slicer/parse-file?single_plate=true' : '/api/v1/slicer/parse-file', {
           method: 'POST',
           body: formData
         });
-        if (!res.ok) {
+        if (!res.ok && !accountingJob) {
           res = await fetch('/api/v1/preflight/parse', {
             method: 'POST',
             body: formData
@@ -158,6 +160,7 @@ export async function handlePreflightFile(file, appState) {
           throw new Error(errBody.detail || `HTTP ${res.status}`);
         }
       } catch (netErr) {
+        if (accountingJob) throw netErr;
         if (file.name.toLowerCase().endsWith('.3mf') || file.name.includes('.gcode.3mf')) {
           console.warn('Backend 3MF parser failed:', netErr);
           showToast('Ошибка анализа 3MF', 'Не удалось извлечь метаданные архива 3MF. Заполните параметры вручную.', 'warning');
@@ -172,7 +175,7 @@ export async function handlePreflightFile(file, appState) {
       parsedData = await parseFileClientSideFallback(file);
     }
 
-    if (parsedData) {
+    if (parsedData && accountingJob === bambuAccountingJob) {
       applyParsedPreflightData(file.name, parsedData, appState);
     }
   } catch (err) {
@@ -271,7 +274,7 @@ async function parseFileClientSideFallback(file) {
 /**
  * Applies parsed metadata to interactive 3MF preview card, modal inputs, and multi-material slots
  */
-export function applyParsedPreflightData(filename, data, appState) {
+export function applyParsedPreflightData(filename, data, appState, fromPrinter = false) {
   currentPreflightData = data;
 
   const slicerTitle = data.slicer_name || (data.slicer ? `${data.slicer} ${data.slicer_version || ''}`.trim() : 'OrcaSlicer 2.1');
@@ -281,12 +284,12 @@ export function applyParsedPreflightData(filename, data, appState) {
 
   let hoursVal = 0;
   if (data.print_time_seconds) {
-    hoursVal = parseFloat((data.print_time_seconds / 3600).toFixed(1));
+    hoursVal = Number((data.print_time_seconds / 3600).toFixed(4));
   } else if (data.print_duration_hours !== undefined) {
-    hoursVal = parseFloat(Number(data.print_duration_hours).toFixed(1));
+    hoursVal = Number(data.print_duration_hours);
   }
 
-  const gramsVal = Math.round(data.total_filament_grams ?? data.total_weight_grams ?? data.weight_used_grams ?? 0);
+  const gramsVal = Number(data.total_filament_grams ?? data.total_weight_grams ?? data.weight_used_grams ?? 0);
   const printerProfile = data.printer_model || data.printer_profile;
 
   // Update Modal inputs if present
@@ -312,6 +315,7 @@ export function applyParsedPreflightData(filename, data, appState) {
       if (select) select.value = String(matchedPrinters[0].id);
     }
   }
+  if (bambuAccountingJob) document.getElementById('job-printer-select').value = bambuAccountingJob.printer_id;
 
   // Update Page inputs if present
   const pageTitleInput = document.getElementById('job-title');
@@ -336,7 +340,7 @@ export function applyParsedPreflightData(filename, data, appState) {
     const usedGrams = Number(s.used_grams ?? s.weight_grams ?? gramsVal);
 
     // Auto-match warehouse spool
-    const matched = s.matched_spool_id 
+    const matched = bambuAccountingJob && !fromPrinter ? null : s.matched_spool_id
       ? (appState.spools || []).find(sp => sp.id == s.matched_spool_id)
       : (Object.hasOwn(s, "matched_spool_id") ? null : findBestMatchingSpool(appState.spools, colorHex, matType));
 
@@ -348,7 +352,7 @@ export function applyParsedPreflightData(filename, data, appState) {
       weight_grams: usedGrams,
       selected_spool_id: matched ? matched.id : null
     };
-  });
+  }).filter(slot => slot.weight_grams > 0);
 
   // Render Interactive 3MF Preview Card in Ops view
   renderInteractive3MFCard(cleanName, slicerTitle, hoursVal, gramsVal, data.layer_height || 0.20, data.thumbnail_base64, appState);
@@ -502,7 +506,8 @@ export async function quickSpend3mfSlots(appState, onUpdate) {
       weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0),spool_allocations:allocations,
       slicer_name:currentPreflightData?.slicer_name || null,layer_height:currentPreflightData?.layer_height || null};
     try{
-      await apiJson('/api/v1/jobs',jsonRequest('POST',payload));
+      const url = bambuAccountingJob ? `/api/v1/jobs?bambu_job_id=${bambuAccountingJob.id}` : '/api/v1/jobs';
+      await apiJson(url,jsonRequest('POST',payload));
       clear3MFPreview();clearModalFile(appState);
       if(onUpdate)await onUpdate();
       showToast('Расход сохранён','Остатки и наработка обновлены.','success');
@@ -514,6 +519,9 @@ export async function quickSpend3mfSlots(appState, onUpdate) {
  * Clears the 3MF preview card
  */
 export function clear3MFPreview() {
+  bambuAccountingJob = null;
+  const target = document.getElementById('bambu-accounting-target');
+  if (target) target.hidden = true;
   currentPreflightData = null;
   currentAllocatedSlots = [];
   const card = document.getElementById('ops-3mf-preview-card');
@@ -747,14 +755,15 @@ export function recalcModalLivePreview(appState) {
 /**
  * Submits Job Record from form
  */
-export async function submitJobRecord(title, printerId, spoolId, hours, grams, wearRate, appState, onBatchSync) {
+export async function submitJobRecord(title, printerId, spoolId, hours, grams, wearRate, appState, onBatchSync, fromOps = false) {
     return mutation('log-job', async () => {
       const allocations = currentAllocatedSlots.length ? currentAllocatedSlots.map(s=>({spool_id:Number(s.selected_spool_id),slot_index:s.slot_index,grams_used:s.weight_grams})) : [{spool_id:Number(spoolId),grams_used:grams}];
       const payload = {printer_id:Number(printerId), job_name:title, print_duration_hours:hours,
         weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0), spool_allocations:allocations,
         slicer_name:currentPreflightData?.slicer_name || null, layer_height:currentPreflightData?.layer_height || null};
       try {
-        await apiJson('/api/v1/jobs', jsonRequest('POST',payload));
+        const url = fromOps && bambuAccountingJob ? `/api/v1/jobs?bambu_job_id=${bambuAccountingJob.id}` : '/api/v1/jobs';
+        await apiJson(url, jsonRequest('POST',payload));
         clearModalFile(appState); clear3MFPreview(); closeModalWithAnimation('modal-log-job');
         showToast('Печать сохранена', 'Остатки, наработка и стоимость обновлены.', 'success');
         if (onBatchSync) await onBatchSync();
@@ -775,6 +784,12 @@ export function renderJobsTable(appState) {
   if (countBadge) countBadge.textContent = `${jobsList.length} записей`;
 
   tbody.innerHTML = jobsList.map(job => {
+    const bambuStatus = new Map([
+      ['bambu_printing', 'Печать'],
+      ['bambu_paused', 'Пауза'],
+      ['bambu_pending', 'Завершено · расход на уточнении'],
+      ['bambu_failed', 'Ошибка · расход на уточнении']
+    ]).get(job.status);
     const printer = (appState.printers || []).find(p => p.id === job.printer_id);
     const spool = (appState.spools || []).find(s => s.id === job.spool_id);
     const printerName = printer ? printer.name : `Принтер #${job.printer_id}`;
@@ -784,7 +799,7 @@ export function renderJobsTable(appState) {
     return `
       <tr class="studio-job-row job-row hover:bg-[var(--bg-card-hover)] transition-colors" data-job-id="${job.id ?? ''}">
         <td class="job-cell job-cell-title">
-          <span class="job-status-mark" aria-hidden="true"><i data-lucide="check"></i></span>
+          ${bambuStatus ? '' : '<span class="job-status-mark" aria-hidden="true"><i data-lucide="check"></i></span>'}
           <span class="job-title text-[var(--text-main)]" title="${escapeHtml(job.job_name)}">${escapeHtml(job.job_name)}</span>
         </td>
         <td class="job-cell job-cell-printer"><i data-lucide="printer"></i><span title="${escapeHtml(printerName)}">${escapeHtml(printerName)}</span></td>
@@ -794,15 +809,46 @@ export function renderJobsTable(appState) {
         </td>
         <td class="job-cell job-cell-material">
           <span class="job-material-color" style="background-color: ${safeColor(spoolColor)}"></span>
-          <span class="job-material-name" title="${escapeHtml(spoolName)}">${escapeHtml(spoolName)}</span>
+          <span class="job-material-name" title="${escapeHtml(spoolName)}">${bambuStatus ? '—' : escapeHtml(spoolName)}</span>
         </td>
-        <td class="job-cell job-cell-number job-duration"><strong>${job.print_duration_hours}</strong><span>ч</span></td>
-        <td class="job-cell job-cell-number job-weight"><strong>${job.weight_used_grams}</strong><span>г</span></td>
-        <td class="job-cell job-cell-number job-cost">${escapeHtml(new Intl.NumberFormat('ru-RU',{style:'currency',currency:job.currency || 'RUB'}).format(job.cost_total || 0))}</td>
-        <td class="job-cell job-cell-state"><span class="job-status job-status-done"><span></span>Завершено</span></td>
+        <td class="job-cell job-cell-number job-duration">${bambuStatus ? '—' : `<strong>${job.print_duration_hours}</strong><span>ч</span>`}</td>
+        <td class="job-cell job-cell-number job-weight">${bambuStatus ? '—' : `<strong>${job.weight_used_grams}</strong><span>г</span>`}</td>
+        <td class="job-cell job-cell-number job-cost">${bambuStatus ? '—' : escapeHtml(new Intl.NumberFormat('ru-RU',{style:'currency',currency:job.currency || 'RUB'}).format(job.cost_total || 0))}</td>
+        <td class="job-cell job-cell-state"><span class="job-status ${bambuStatus ? '' : 'job-status-done'}"><span></span>${bambuStatus || 'Завершено'}</span>
+          ${job.status === 'bambu_pending' ? `<button type="button" class="secondary-button" data-account-bambu="${Number(job.id)}">Учесть расход</button>` : ''}
+        </td>
       </tr>
     `;
   }).join('');
+  for (const button of tbody.querySelectorAll('[data-account-bambu]')) {
+    button.onclick = async () => {
+      clear3MFPreview();
+      const job = jobsList.find(row => row.id === Number(button.dataset.accountBambu));
+      if (!job) return;
+      bambuAccountingJob = job;
+      document.getElementById('bambu-accounting-target').hidden = false;
+      document.getElementById('bambu-accounting-name').textContent = `Учёт расхода: ${job.job_name}`;
+      document.getElementById('bambu-accounting-cancel').onclick = clear3MFPreview;
+      document.getElementById('job-title').value = job.job_name;
+      document.getElementById('job-printer-select').value = job.printer_id;
+      document.getElementById('job-hours').value = '';
+      document.getElementById('job-grams').value = '';
+      const fileInput = document.getElementById('ops-file-input');
+      fileInput.value = '';
+      document.getElementById('bambu-accounting-name').textContent = `Читаем файл с принтера: ${job.job_name}`;
+      try {
+        const data = await apiJson(`/api/v1/jobs/${job.id}/bambu-preflight`);
+        if (bambuAccountingJob !== job || currentPreflightData) return;
+        applyParsedPreflightData(job.job_name, data, appState, true);
+        document.getElementById('bambu-accounting-name').textContent = `Проверьте расход и назначьте катушки: ${job.job_name}`;
+      } catch (error) {
+        if (bambuAccountingJob !== job) return;
+        document.getElementById('bambu-accounting-name').textContent = `Загрузите нарезанный файл или введите расход: ${job.job_name}`;
+        showToast('Файл с принтера недоступен', error.message, 'warning');
+      }
+      document.getElementById('bambu-accounting-target').scrollIntoView({block: 'nearest'});
+    };
+  }
   if (window.lucide) window.lucide.createIcons();
 }
 

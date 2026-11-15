@@ -17,7 +17,7 @@ export function renderDashboard(appState) {
   const totalWeightKg = (totalWeightGrams / 1000).toFixed(2);
   const totalValuation = Math.round(spools.reduce((acc, s) => {
     const rem = parseFloat(s.weight_remaining !== undefined ? s.weight_remaining : (s.weight_netto || 1000)) || 0;
-    return acc + ((rem / 1000) * (parseFloat(s.price_per_kg) || 0));
+    return acc + ((rem / 1000) * (parseFloat(s.cost_per_kg) || 0));
   }, 0));
   const lowStockSpools = spools.filter(s => (s.weight_remaining !== undefined ? s.weight_remaining : (s.weight_netto || 1000)) < 150);
   const overdueMaint = maintenance.filter(m => m.status === 'OVERDUE');
@@ -36,18 +36,15 @@ export function renderDashboard(appState) {
     </article>`;
 
   container.innerHTML = `
-    <header class="studio-dashboard-header">
-      <div>
-        <div class="studio-eyebrow">PRINTPILOT / ОПЕРАЦИОННЫЙ ЦЕНТР</div>
-        <h2 class="studio-title">Производство под контролем</h2>
+    <header class="studio-dashboard-header workshop-opening">
+      <div class="workshop-opening-copy">
+        <h1 class="studio-title">Обзор мастерской</h1>
         <p class="studio-subtitle">${printingPrinters ? `${printingPrinters} активных заданий` : 'Активных заданий нет'} · ${onlinePrinters} из ${totalPrinters} станков на связи</p>
       </div>
-      <div class="studio-header-actions">
-        <button onclick="window.switchTab('printers')" class="studio-action-secondary"><i data-lucide="cpu"></i>Парк станков</button>
-        <button onclick="window.switchTab('ops')" class="studio-action-primary"><i data-lucide="plus"></i>Новая печать <span>[N]</span></button>
-      </div>
+      <button onclick="window.switchTab('ops')" class="studio-action-primary workshop-opening-action">Проверить файл печати <i data-lucide="chevron-right" aria-hidden="true"></i></button>
     </header>
 
+<nav class="workshop-shelf-track" aria-label="Быстрый переход"><button type="button" class="workshop-tile" onclick="window.switchTab('printers')">Принтеры</button><button type="button" class="workshop-tile" onclick="window.switchTab('spools')">Материалы</button><button type="button" class="workshop-tile" onclick="window.switchTab('ops')">Печать</button><button type="button" class="workshop-tile" onclick="window.switchTab('history')">История</button><button type="button" class="workshop-tile" onclick="window.switchTab('settings')">Настройки</button></nav>
     <section class="studio-command-grid">
       <div class="hero-primary">
         ${primaryPrinter ? renderHeroPrinter(primaryPrinter, maintenance) : `
@@ -61,21 +58,22 @@ export function renderDashboard(appState) {
         ${metric('СТАНКИ НА СВЯЗИ', onlinePrinters, `/ ${totalPrinters}`, printingPrinters ? `${printingPrinters} печатают` : 'Парк свободен', 'cpu')}
         ${metric('НАРАБОТКА', totalHours.toFixed(1), 'ч', 'Суммарно по парку', 'clock')}
         ${metric('МАТЕРИАЛЫ', totalWeightKg, 'кг', `${spools.length} активных катушек`, 'disc', 'metric-positive')}
-        ${metric('ОЦЕНКА СКЛАДА', totalValuation.toLocaleString('ru-RU'), curr, 'По закупочной цене', 'wallet')}
+        ${metric('ОЦЕНКА СКЛАДА', totalValuation.toLocaleString('ru-RU'), curr, 'Остаток пластика, кг × цена за кг', 'wallet')}
         ${metric('НИЗКИЙ ОСТАТОК', lowStockSpools.length, 'кат.', lowStockSpools.length ? 'Менее 150 г' : 'Запасы в норме', 'alert-circle', lowStockSpools.length ? 'metric-warning' : '')}
         ${metric('ЗДОРОВЬЕ ТО', healthPercent, '%', overdueMaint.length ? `${overdueMaint.length} просрочено` : 'Критичных задач нет', 'shield-check', overdueMaint.length ? 'metric-warning' : 'metric-positive')}
       </div>
     </section>
 
+
     ${secondaryPrinters.length ? `
       <section class="studio-section studio-fleet-strip">
-        <div class="studio-section-heading"><div><span class="studio-eyebrow">FLEET</span><h3>Остальные станки</h3></div><button onclick="window.switchTab('printers')" class="studio-text-action">Все станки<i data-lucide="arrow-right"></i></button></div>
+        <div class="studio-section-heading"><div><h3>Остальные станки</h3></div><button onclick="window.switchTab('printers')" class="studio-text-action">Все станки<i data-lucide="arrow-right"></i></button></div>
         <div class="studio-compact-fleet">${secondaryPrinters.map(p => renderDashboardPrinterCard(p, maintenance)).join('')}</div>
       </section>` : ''}
 
     <section class="studio-operations-grid">
       <article class="studio-panel studio-inventory-panel">
-        <div class="studio-section-heading"><div><span class="studio-eyebrow">MATERIALS</span><h3>Контроль остатков</h3></div><button onclick="window.switchTab('spools')" class="studio-text-action">Склад<i data-lucide="arrow-right"></i></button></div>
+        <div class="studio-section-heading"><div><h3>Контроль остатков</h3></div><button onclick="window.switchTab('spools')" class="studio-text-action">Склад<i data-lucide="arrow-right"></i></button></div>
         ${lowStockSpools.length === 0 ? `
           <div class="studio-empty"><i data-lucide="check-circle-2"></i><p>Все катушки имеют запас более 150 г.</p></div>` : `
           <div class="studio-list">${lowStockSpools.slice(0, 5).map(s => {
@@ -91,7 +89,7 @@ export function renderDashboard(appState) {
       </article>
 
       <article class="studio-panel studio-maintenance-panel">
-        <div class="studio-section-heading"><div><span class="studio-eyebrow">MAINTENANCE</span><h3>Регламентные работы</h3></div><button onclick="window.switchTab('printers')" class="studio-text-action">График ТО<i data-lucide="arrow-right"></i></button></div>
+        <div class="studio-section-heading"><div><h3>Регламентные работы</h3></div><button onclick="window.switchTab('printers')" class="studio-text-action">График ТО<i data-lucide="arrow-right"></i></button></div>
         ${maintenance.length === 0 ? `<div class="studio-empty"><i data-lucide="check-circle"></i><p>Добавьте регламенты обслуживания для принтеров.</p></div>` : `
           <div class="studio-list">${[...maintenance].sort((a, b) => ({ OVERDUE: 0, SOON: 1, OK: 2 }[a.status] ?? 3) - ({ OVERDUE: 0, SOON: 1, OK: 2 }[b.status] ?? 3)).slice(0, 5).map(m => {
             const printer = printers.find(p => p.id === m.printer_id);
@@ -106,7 +104,7 @@ export function renderDashboard(appState) {
     </section>
 
     <section class="studio-panel studio-jobs-panel">
-      <div class="studio-section-heading"><div><span class="studio-eyebrow">HISTORY</span><h3>Последние задания</h3></div><button onclick="window.switchTab('ops')" class="studio-text-action">Вся история<i data-lucide="arrow-right"></i></button></div>
+      <div class="studio-section-heading"><div><h3>Последние задания</h3></div><button onclick="window.switchTab('ops')" class="studio-text-action">Вся история<i data-lucide="arrow-right"></i></button></div>
       ${jobs.length === 0 ? `<div class="studio-empty"><i data-lucide="inbox"></i><p>Зафиксируйте первую печать через раздел «Печать».</p></div>` : `
         <div class="table-scroll"><table class="studio-jobs-table"><thead><tr><th>Модель / задание</th><th>Принтер</th><th>Материал</th><th>Время</th><th>Масса</th><th>Стоимость</th><th>Статус</th></tr></thead><tbody>
           ${jobs.slice(0, 5).map(j => {

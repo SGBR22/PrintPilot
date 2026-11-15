@@ -363,4 +363,8 @@ def sync_printer_telemetry(session: Session, printer: Printer) -> Printer:
     session.add(printer)
     session.commit()
     session.refresh(printer)
+    # Local import: printer_insights depends on this module.
+    from print_pilot.services.printer_insights import record_temperatures
+
+    record_temperatures(printer)
     return printer

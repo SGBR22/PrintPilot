@@ -23,6 +23,7 @@ import {
   calcNetFromGrossLive,
   handleSaveWeigh,
   openAddSpoolModal,
+  openEditSpoolModal,
   goToSpoolWizardStep,
   nextSpoolWizardStep,
   prevSpoolWizardStep,
@@ -77,6 +78,7 @@ import {
   submitAmsPendingNew,
   submitAmsPendingExisting
 } from './printers.js';
+import { openPrinterDetails, selectPrinterDetailsTab, closePrinterDetails } from './printer_details.js';
 
 import {
   initGlobalHotkeys,
@@ -92,7 +94,7 @@ import {
   renderJobsTable
 } from './print_ops.js';
 
-import { renderDashboard } from './dashboard.js';
+import { renderDashboard } from './dashboard.js?v=2';
 
 // Central Application State
 export const AppState = {
@@ -239,7 +241,9 @@ export function switchTab(tabId) {
   } else if (tabId === 'printers') {
     renderPrintersFleet(AppState);
     renderMaintenanceGrid(AppState);
-    if (previousTab !== 'printers') void syncBambuAmsPending(AppState);
+    if (previousTab !== 'printers') void syncBambuAmsPending(AppState, () => {
+      if (AppState.activeTab === 'printers') renderPrintersFleet(AppState);
+    });
   } else if (tabId === 'ops') {
     renderJobsTable(AppState);
     recalculateCostLive(AppState);
@@ -332,7 +336,7 @@ export async function syncAllData(silent = false) {
         return !!printer.ip_address;
       }
       if (conn === 'bambu_cloud') {
-        return !!(printer.serial_number && printer.api_key);
+        return !!(printer.serial_number && printer.cloud_user_id);
       }
       return false;
     });
@@ -351,6 +355,7 @@ export async function syncAllData(silent = false) {
     // Printer sync writes telemetry to the backend; reload DB-backed views only
     // after those calls finish so the UI reflects the new server state.
     if (configuredPrinters.length) results = await loadResources();
+    if (AppState.activeTab === 'printers') await syncBambuAmsPending(AppState);
 
     const failedData = results.filter(result => !result.ok);
     const failedTelemetry = telemetryResults.filter(result => !result.ok);
@@ -537,6 +542,7 @@ window.clearPreflight = () => {
 
 // Spool Modal & Wizard Bindings
 window.openAddSpoolModal = openAddSpoolModal;
+window.openEditSpoolModal = id => openEditSpoolModal(id, AppState);
 window.goToSpoolWizardStep = goToSpoolWizardStep;
 window.nextSpoolWizardStep = nextSpoolWizardStep;
 window.prevSpoolWizardStep = prevSpoolWizardStep;
@@ -645,7 +651,7 @@ window.handleLogPrintJob = async (e) => {
   const grams = Number(document.getElementById('job-grams').value);
   const wearRate = parseFloat(document.getElementById('rate-wear')?.value) || 25.0;
 
-  const saved = await submitJobRecord(title, printerId, spoolId, hours, grams, wearRate, AppState, () => syncAllData(true));
+  const saved = await submitJobRecord(title, printerId, spoolId, hours, grams, wearRate, AppState, () => syncAllData(true), true);
   if(saved)document.getElementById('job-title').value = '';
 };
 
@@ -829,7 +835,11 @@ window.saveNotificationSettings = async (e) => {
   }
 };
 
+window.openPrinterDetails = (id) => openPrinterDetails(id, AppState);
+window.selectPrinterDetailsTab = (tab) => selectPrinterDetailsTab(tab, AppState);
+
 window.closeModal = (id) => {
+  if (id === 'modal-printer-details') closePrinterDetails();
   closeModalWithAnimation(id);
   if (id === 'modal-notification-settings' && notificationReturnFocus instanceof HTMLElement) {
     notificationReturnFocus.focus();

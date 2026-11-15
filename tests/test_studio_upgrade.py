@@ -149,7 +149,7 @@ def test_concurrent_jobs_cannot_overdraw(tmp_path, monkeypatch):
 
 def test_legacy_database_upgrade_is_backed_up(tmp_path):
     import sqlite3
-    from print_pilot.core.database import init_db
+    from print_pilot.core.database import LATEST_SCHEMA_VERSION, init_db
     db = tmp_path / 'legacy.db'
     with sqlite3.connect(db) as connection:
         connection.execute('CREATE TABLE printer (id INTEGER PRIMARY KEY, name TEXT, model TEXT, kinematics TEXT, nozzle_diameter REAL, nozzle_material TEXT, total_print_hours REAL, created_at TIMESTAMP)')
@@ -159,6 +159,8 @@ def test_legacy_database_upgrade_is_backed_up(tmp_path):
     with Session(engine) as session:
         assert session.get(Printer,1).total_print_hours == 123
         assert session.get(SchemaVersion,1)
+        assert session.get(SchemaVersion,LATEST_SCHEMA_VERSION)
+        assert session.exec(select(Spool).where(Spool.id == 1)).first() is None
     assert len(list((tmp_path/'backups').glob('pre-studio-schema-*.db'))) == 1
     init_db(engine)
     assert len(list((tmp_path/'backups').glob('pre-studio-schema-*.db'))) == 1
@@ -166,11 +168,49 @@ def test_legacy_database_upgrade_is_backed_up(tmp_path):
 
 
 def test_future_schema_is_not_downgraded(tmp_path):
-    from print_pilot.core.database import init_db
+    from print_pilot.core.database import LATEST_SCHEMA_VERSION, init_db
     engine=create_engine(f'sqlite:///{tmp_path / "future.db"}')
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add(SchemaVersion(version=2));session.commit()
+        session.add(SchemaVersion(version=LATEST_SCHEMA_VERSION + 1));session.commit()
     with pytest.raises(RuntimeError,match='newer'):
         init_db(engine)
+    engine.dispose()
+
+
+def test_v1_spool_data_survives_ams_schema_upgrade(tmp_path):
+    import sqlite3
+    from print_pilot.core.database import LATEST_SCHEMA_VERSION, init_db
+    from print_pilot.core.models import AmsPendingSpool, AmsSpoolBinding, PhysicalSpool
+
+    db = tmp_path / "v1-ams-upgrade.db"
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "CREATE TABLE spool (id INTEGER PRIMARY KEY, brand TEXT NOT NULL, material TEXT NOT NULL, "
+            "color_name TEXT NOT NULL, color_hex TEXT NOT NULL, diameter FLOAT NOT NULL DEFAULT 1.75, "
+            "weight_netto FLOAT NOT NULL DEFAULT 1000, spool_tare FLOAT NOT NULL DEFAULT 200, "
+            "weight_remaining FLOAT NOT NULL DEFAULT 1000, cost_per_kg FLOAT NOT NULL DEFAULT 0, "
+            "nozzle_temp_min INTEGER NOT NULL DEFAULT 0, nozzle_temp_max INTEGER NOT NULL DEFAULT 0, "
+                "bed_temp INTEGER NOT NULL DEFAULT 0, dry_temp INTEGER DEFAULT 50, dry_hours INTEGER DEFAULT 6, "
+                "location TEXT DEFAULT 'Drybox 1', notes TEXT DEFAULT NULL, created_at DATETIME NOT NULL, "
+                "is_archived BOOLEAN NOT NULL DEFAULT 0)"
+        )
+        connection.execute(
+            "INSERT INTO spool (id, brand, material, color_name, color_hex, weight_remaining, created_at) "
+            "VALUES (17, 'Existing', 'PLA', 'Blue', '#112233', 643.5, '2026-01-01 00:00:00')"
+        )
+        connection.execute("CREATE TABLE schemaversion (version INTEGER PRIMARY KEY, applied_at DATETIME)")
+        connection.execute("INSERT INTO schemaversion (version) VALUES (1)")
+
+    engine = create_engine(f"sqlite:///{db}")
+    init_db(engine)
+    with Session(engine) as session:
+        spool = session.get(Spool, 17)
+        assert spool is not None
+        assert spool.weight_remaining == pytest.approx(643.5)
+        assert spool.physical_count == 0
+        assert session.get(SchemaVersion, LATEST_SCHEMA_VERSION) is not None
+        assert session.exec(select(PhysicalSpool)).all() == []
+        assert session.exec(select(AmsSpoolBinding)).all() == []
+        assert session.exec(select(AmsPendingSpool)).all() == []
     engine.dispose()

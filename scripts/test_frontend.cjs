@@ -15,6 +15,29 @@ beforeEach(()=>{
   globalThis.document={getElementById:id=>fields[id]||null};globalThis.window={};
 });
 
+test('preflight preserves short print time and fractional filament weight',async()=>{
+  const {applyParsedPreflightData}=await load('print_ops.js');
+  for (const id of ['job-hours','job-grams','modal-job-hours','modal-job-grams']) fields[id]={};
+  applyParsedPreflightData('test.gcode',{
+    print_time_seconds:90,
+    total_filament_grams:0.25
+  },{printers:[],spools:[]});
+  assert.equal(fields['job-hours'].value,0.025);
+  assert.equal(fields['modal-job-hours'].value,0.025);
+  assert.equal(fields['job-grams'].value,0.25);
+  assert.equal(fields['modal-job-grams'].value,0.25);
+});
+
+test('dashboard opens print checks and links every workshop section',async()=>{
+  const {renderDashboard}=await load('dashboard.js');
+  const dashboard=fields['dashboard-container']={innerHTML:''};
+  renderDashboard({printers:[],spools:[],jobs:[],maintenance:[]});
+  assert.match(dashboard.innerHTML,/switchTab\('ops'\).*workshop-opening-action/);
+  for (const tab of ['printers','spools','ops','history','settings']) {
+    assert.ok(dashboard.innerHTML.includes(`class="workshop-tile" onclick="window.switchTab('${tab}')"`));
+  }
+});
+
 test('maintenance failure keeps status and never shows success',async()=>{
   const {executeCompleteMaintenance}=await load('printers.js');
   const state={printers:[{id:1,total_print_hours:100}],maintenance:[{id:1,printer_id:1,status:'OVERDUE'}]};
@@ -64,4 +87,16 @@ test('untrusted CSS colours and SVG previews are rejected',async()=>{
   assert.equal(safeColor('red; background:url(x)'),'#8b8b95');
   assert.equal(safeImage('data:image/svg+xml;base64,PHN2Zz4='),'');
   assert.equal(safeImage('data:image/png;base64,YQ=='),'data:image/png;base64,YQ==');
+});
+
+test('AMS pending form converts percent without inventing unknown weight',async()=>{
+  const {openAmsPendingNewModal}=await load('printers.js');
+  for(const id of ['ams-new-printer-id','ams-new-pending-id','ams-new-slot-title','ams-new-brand','ams-new-material','ams-new-color-name','ams-new-color-hex','ams-new-weight-netto','ams-new-weight-remaining','ams-new-tare'])fields[id]={value:'',textContent:''};
+  const state={amsSyncByPrinter:{'1':{pending:[{id:2,material:'PLA',color_hex:'#112233',remain_percent:63}]}}};
+  openAmsPendingNewModal(1,2,state);
+  assert.equal(fields['ams-new-weight-netto'].value,1000);
+  assert.equal(fields['ams-new-weight-remaining'].value,850);
+  state.amsSyncByPrinter['1'].pending[0].remain_percent=null;
+  openAmsPendingNewModal(1,2,state);
+  assert.equal(fields['ams-new-weight-remaining'].value,'');
 });

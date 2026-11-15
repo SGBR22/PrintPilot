@@ -603,6 +603,32 @@ def test_sync_printer_telemetry_bambu_cloud_does_not_force_offline(session):
         bs.stop_printer(p.id)
 
 
+def test_bambu_service_records_each_observed_print_once(session):
+    from datetime import timedelta
+    from sqlmodel import select
+    from print_pilot.core.models import PrintJob, Printer
+    from print_pilot.services.bambu_service import BambuService
+
+    printer = Printer(name="Test P1S", model="P1S")
+    session.add(printer)
+    session.commit()
+    printer_id = printer.id
+    for run in ("101", "102"):
+        for state in ("RUNNING", "RUNNING", "PAUSE", "RUNNING", "FINISH", "FINISH", "RUNNING"):
+            if state == "PAUSE":
+                job = session.exec(select(PrintJob).where(PrintJob.notes == f"bambu:subtask:{run}")).one()
+                job.timestamp -= timedelta(hours=1)
+                session.commit()
+            BambuService()._on_telemetry_received(printer_id, {
+                "subtask_id": run, "subtask_name": "same.3mf", "gcode_state": state,
+            }, session=session)
+    jobs = session.exec(select(PrintJob).where(PrintJob.printer_id == printer_id)).all()
+    assert len(jobs) == 2
+    assert all(job.status == "bambu_pending" and job.spool_id is None for job in jobs)
+    assert [job.print_duration_hours for job in jobs] == [1, 1]
+    assert session.get(Printer, printer_id).total_print_hours == 2
+
+
 def test_bambu_service_ams_tray_now_mapped_correctly(session):
     """Verify live AMS telemetry passes tray_now to parse_ams_trays to set is_active on the current tray."""
     p = Printer(
@@ -693,8 +719,7 @@ def test_parse_ams_trays_no_fake_materials_for_empty_slots():
     assert trays[3]["remain"] == 0
 
 
-def test_bambu_telemetry_preserves_manual_hours_when_time_missing(session):
-    """Verify manual 140 print hours is not overwritten when telemetry lacks total_print_time."""
+def test_bambu_telemetry_preserves_manual_hours_with_unverified_time(session):
     p = Printer(
         name="Bambu Lab P1S",
         model="P1S Combo",
@@ -713,6 +738,7 @@ def test_bambu_telemetry_preserves_manual_hours_when_time_missing(session):
         "nozzle_temper": 215.0,
         "bed_temper": 60.0,
         "gcode_state": "RUNNING",
+        "total_print_time": 600,
     }
     try:
         bs._on_telemetry_received(p.id, telemetry, session=session)

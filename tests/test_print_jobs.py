@@ -2,7 +2,7 @@ import pytest
 from sqlmodel import Session
 from fastapi.testclient import TestClient
 
-from print_pilot.core.models import PrintJobCreate
+from print_pilot.core.models import PrintJob, PrintJobCreate
 from print_pilot.services.job_service import JobService
 from print_pilot.services.maintenance_service import MaintenanceService
 
@@ -38,6 +38,40 @@ def test_job_service_logging_and_side_effects(session: Session, seed_data):
     # Check printer runtime
     session.refresh(printer)
     assert printer.total_print_hours == round(initial_printer_hours + 2.5, 2)
+
+
+@pytest.mark.parametrize("tracked_hours", [0, 0.75])
+def test_bambu_accounting_updates_detected_job_once_and_rolls_back_on_overdraw(session, seed_data, tracked_hours):
+    printer, spool = seed_data["printer"], seed_data["spool"]
+    initial_hours = printer.total_print_hours
+    initial_weight = spool.weight_remaining
+    detected = PrintJob(
+        printer_id=printer.id, job_name="Observed print", notes="bambu:subtask:123",
+        status="bambu_pending", print_duration_hours=tracked_hours, weight_used_grams=0,
+    )
+    session.add(detected)
+    session.commit()
+    detected_id = detected.id
+    payload = PrintJobCreate(
+        printer_id=printer.id, spool_id=spool.id, job_name="Filename in slicer",
+        print_duration_hours=1, weight_used_grams=initial_weight + 1,
+    )
+    with pytest.raises(ValueError, match="Insufficient filament"):
+        JobService.log_job(session, payload, bambu_job_id=detected_id)
+    session.refresh(detected)
+    assert detected.status == "bambu_pending"
+
+    payload.weight_used_grams = 12.5
+    result = JobService.log_job(session, payload, bambu_job_id=detected_id)
+    assert result.id == detected_id and result.status == "completed"
+    assert result.job_name == "Observed print" and result.notes == "bambu:subtask:123"
+    assert result.cost_total > 0
+    with pytest.raises(ValueError, match="уже учтено"):
+        JobService.log_job(session, payload, bambu_job_id=detected_id)
+    session.refresh(spool)
+    assert spool.weight_remaining == initial_weight - 12.5
+    session.refresh(printer)
+    assert printer.total_print_hours == initial_hours + (0 if tracked_hours else 1)
 
 
 def test_job_triggers_maintenance_recalculation(session: Session, seed_data):

@@ -1003,7 +1003,7 @@ class Fast3MFParser:
                     result.slicer_version = fallback_res.slicer_version
                 if result.print_time_seconds == 0:
                     result.print_time_seconds = fallback_res.print_time_seconds
-                if not result.filaments:
+                if not any(slot.used_grams > 0 for slot in result.filaments) and fallback_res.filaments:
                     result.filaments = fallback_res.filaments
                 if result.total_filament_grams == 0:
                     result.total_filament_grams = fallback_res.total_filament_grams

@@ -497,6 +497,7 @@ export function renderSpoolGrid(appState) {
                       Вернуть
                     </button>
                   ` : `
+                    <button type="button" onclick="window.openEditSpoolModal(${Number(s.id)})" class="secondary-button">Редактировать</button>
                     <button onclick="window.openWeighModal('${s.id}')" class="secondary-button !min-h-[28px] !py-0.5 !px-2 text-[11px] flex items-center gap-1" title="Уточнить вес нетто">
                       <i data-lucide="scale" class="w-3 h-3 text-emerald-500"></i>
                       <span>Взвесить</span>
@@ -588,6 +589,7 @@ export function renderSpoolGrid(appState) {
                 <i data-lucide="archive-restore" class="w-4 h-4"></i><span>Вернуть на склад</span>
               </button>
             ` : `
+              <button type="button" onclick="window.openEditSpoolModal(${Number(s.id)})" class="spool-action btn-spring">Редактировать</button>
               <button onclick="window.openWeighModal('${s.id}')" class="spool-action spool-action-primary btn-spring">
                 <i data-lucide="scale" class="w-4 h-4"></i><span>Обновить остаток</span>
               </button>
@@ -679,7 +681,37 @@ export async function handleSaveWeigh(e, appState, onUpdate) {
 /**
  * 3-Step Spool Creation Wizard
  */
+let editingSpool = null;
+const spoolEditFields = {
+  brand: 'brand', material: 'material', color_name: 'color-name', color_hex: 'color-hex',
+  weight_netto: 'initial-weight', spool_tare: 'tare-weight', cost_per_kg: 'price',
+  nozzle_temp_min: 'temp-nozzle-min', nozzle_temp_max: 'temp-nozzle-max',
+  bed_temp: 'temp-bed', dry_temp: 'dry-temp', dry_hours: 'dry-hours'
+};
+
+export function openEditSpoolModal(id, appState) {
+  const spool = appState.spools.find(item => Number(item.id) === Number(id));
+  if (!spool) return;
+  openAddSpoolModal();
+  editingSpool = spool;
+  const material = document.getElementById('spool-input-material');
+  if (![...material.options].some(option => option.value === spool.material)) {
+    material.add(new Option(spool.material, spool.material));
+  }
+  for (const [key, field] of Object.entries(spoolEditFields)) {
+    document.getElementById(`spool-input-${field}`).value = spool[key] ?? '';
+  }
+  document.getElementById('spool-input-color-hex-text').value = spool.color_hex;
+  document.getElementById('spool-input-current-weight').value = spool.weight_remaining;
+  document.getElementById('spool-vendor-preset-select').disabled = true;
+  document.getElementById('spool-wizard-submit-btn').textContent = 'Сохранить изменения';
+}
+
 export function openAddSpoolModal() {
+  editingSpool = null;
+  document.getElementById('form-add-spool').reset();
+  document.getElementById('spool-vendor-preset-select').disabled = false;
+  document.getElementById('spool-wizard-submit-btn').textContent = 'Добавить катушку';
   goToSpoolWizardStep(1);
   renderColorChips();
   applyVendorPreset('bambu', 'PLA');
@@ -758,6 +790,7 @@ export function handleVendorSelect(vendorKey) {
 }
 
 export function handleMaterialSelect(mat) {
+  if (editingSpool) return;
   const vendorSelect = document.getElementById('spool-vendor-preset-select');
   const vendorKey = vendorSelect ? vendorSelect.value : 'bambu';
   applyVendorPreset(vendorKey, mat);
@@ -825,6 +858,26 @@ export function selectColorChip(hex, name) {
  */
 export async function handleSaveSpool(e, appState, onUpdate) {
   if (e && e.preventDefault) e.preventDefault();
+  if (editingSpool) {
+    const original = editingSpool;
+    const changes = {};
+    for (const [key, field] of Object.entries({...spoolEditFields, weight_remaining: 'current-weight'})) {
+      const raw = document.getElementById(`spool-input-${field}`).value.trim();
+      const value = ['brand', 'material', 'color_name', 'color_hex'].includes(key) ? raw : (raw === '' ? null : Number(raw));
+      if (value !== (original[key] ?? null)) changes[key] = value;
+    }
+    return mutation(`edit-spool-${original.id}`, async () => {
+      try {
+        const saved = await apiJson(`/api/v1/spools/${original.id}`, jsonRequest('PATCH', changes));
+        appState.spools = appState.spools.map(item => item.id === original.id ? saved : item);
+        closeModalWithAnimation('modal-add-spool');
+        showToast('Изменения сохранены', saved.brand + ' ' + saved.material, 'success');
+        if (onUpdate) await onUpdate();
+      } catch (error) {
+        showToast('Не удалось сохранить изменения', error.message, 'error');
+      }
+    });
+  }
   const initialWeight = parseFloat(document.getElementById('spool-input-initial-weight').value) || 1000;
   const currentWeight = Number(document.getElementById('spool-input-current-weight').value);
   const tareWeight = parseFloat(document.getElementById('spool-input-tare-weight').value) || 220;

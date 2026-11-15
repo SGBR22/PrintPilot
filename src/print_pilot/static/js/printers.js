@@ -268,6 +268,7 @@ export function renderPrinterCard(p, appState) {
       // Map slots by index 0..3 (A1..A4) to guarantee all 4 slots always appear in order
       const slotMap = {};
       rawTrays.forEach(tray => {
+        if (Number(tray.unit_id ?? 0) !== 0) return;
         let idx = -1;
         if (tray.tray_id != null && String(tray.tray_id).trim() !== '') {
           idx = parseInt(tray.tray_id, 10);
@@ -297,35 +298,43 @@ export function renderPrinterCard(p, appState) {
         };
       });
 
+      slots.push(...rawTrays.filter(tray => Number(tray.unit_id ?? 0) > 0));
       const allSpools = appState.spools || [];
       const traysGrid = slots.map(tray => {
         const slotName = escapeHtml(tray.slot_name || tray.slot_label || `A${(tray.id || 0) + 1}`);
-        const isEmpty = tray.state === 'empty' || (!tray.material && !tray.tray_type && tray.remain == null);
-        const rawColor = tray.tray_color || '#71717a';
-        const colorHex = rawColor.startsWith('#') ? rawColor.slice(0, 7) : '#' + rawColor.slice(0, 6);
+        const isEmpty = tray.state === 'empty' || (!tray.state && !tray.material && !tray.tray_type && tray.remain == null);
+        const colorHex = safeColor(tray.tray_color);
         const trayType = isEmpty ? '—' : escapeHtml(tray.tray_type || tray.material || '—');
-        const remainText = isEmpty ? 'Пусто' : tray.remain != null && tray.remain >= 0 ? `${tray.remain}%` : '—';
+        const remainPercent = tray.remain_percent ?? tray.remain;
+        const remainText = isEmpty ? 'Пусто' : Number.isFinite(remainPercent) && remainPercent >= 0 ? `${remainPercent}%` : '—';
         const isActive = !!tray.is_active;
 
-        const assignedId = tray.assigned_spool_id || tray.matched_spool_id;
+        const trayIdStr = String(tray.tray_id ?? tray.id ?? 0);
+        const sync = appState.amsSyncByPrinter?.[p.id];
+        const assignedId = sync?.bindings?.[`${Number(tray.unit_id ?? 0)}:${Number(trayIdStr)}`]
+          || tray.assigned_spool_id || tray.matched_spool_id;
         let matchedSpool = assignedId ? allSpools.find(s => s.id === assignedId) : null;
         if (!matchedSpool && slotName) {
           matchedSpool = allSpools.find(s => s.location && s.location.toLowerCase().includes(slotName.toLowerCase()));
         }
         const spoolLabel = matchedSpool ? `${matchedSpool.brand} ${matchedSpool.material}` : null;
-        const trayIdStr = String(tray.tray_id != null ? tray.tray_id : (tray.id != null ? tray.id : 0));
+        const pending = !isEmpty && sync?.pending?.find(item =>
+          Number(item.unit_id) === Number(tray.unit_id ?? 0) && Number(item.tray_id) === Number(trayIdStr));
 
         return `
-          <div onclick="window.openAmsAssignModal(${p.id}, '${trayIdStr}', '${slotName}', ${matchedSpool ? matchedSpool.id : 'null'})"
+          <div ${pending || Number(tray.unit_id ?? 0) !== 0 ? '' : `onclick="window.openAmsAssignModal(${Number(p.id)}, '${Number(trayIdStr)}', this.querySelector('[data-ams-slot]').textContent, ${matchedSpool ? Number(matchedSpool.id) : 'null'})"`}
                class="ams-slot-card p-1.5 text-center relative rounded-lg border cursor-pointer hover:border-cyan-500 transition-colors ${
             isActive ? 'border-emerald-500/50 bg-emerald-500/5 shadow-sm' : (isEmpty ? 'border-dashed border-[var(--border-color)] bg-[var(--bg-surface)]' : 'border-[var(--border-color)] bg-[var(--bg-surface)]')
           }" title="Нажмите для привязки катушки склада к слоту ${slotName}">
             ${isActive ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>' : ''}
             <div class="w-3 h-3 rounded-full mx-auto mb-1 border ${isEmpty ? 'border-zinc-500/40 bg-zinc-700/50' : 'border-black/20'}" style="${isEmpty ? '' : `background-color: ${colorHex}`}"></div>
-            <div class="text-[10px] font-mono font-bold text-[var(--text-main)]">${slotName}</div>
+            <div data-ams-slot class="text-[10px] font-mono font-bold text-[var(--text-main)]">${slotName}</div>
             <div class="text-[9px] text-[var(--text-muted)] font-mono truncate" title="${escapeHtml(tray.tray_sub_brands || trayType)}">${trayType}</div>
             <div class="text-[8px] font-mono ${isActive ? 'text-emerald-500 font-bold' : (isEmpty ? 'text-zinc-500' : 'text-zinc-400')}">${remainText}</div>
-            ${spoolLabel ? `
+            ${pending ? `
+              <button type="button" class="text-[10px] text-cyan-600 dark:text-cyan-400" onclick="window.openAmsPendingNewModal(${Number(p.id)}, ${Number(pending.id)})">Добавить в хранилище</button>
+              <button type="button" class="text-[10px] text-cyan-600 dark:text-cyan-400" onclick="window.openAmsPendingExistingModal(${Number(p.id)}, ${Number(pending.id)})">Привязать существующую</button>
+            ` : spoolLabel ? `
               <div class="mt-0.5 text-[8px] font-mono text-cyan-600 dark:text-cyan-400 truncate border-t border-[var(--border-color)]/50 pt-0.5" title="Привязана: ${escapeHtml(spoolLabel)}">
                 ${escapeHtml(spoolLabel)}
               </div>
@@ -438,6 +447,12 @@ export function renderPrinterCard(p, appState) {
 
       <!-- Action Footer: Configure Connection, Edit, Sync, and Delete -->
       <div class="flex items-center gap-2 pt-3 border-t border-[var(--border-color)] mt-2">
+        <button onclick="window.openPrinterDetails('${p.id}')"
+                class="btn-spring flex items-center justify-center p-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-card-hover)] border border-[var(--border-color)] text-[var(--text-main)] hover:text-cyan-500 transition-colors"
+                title="Детали: карта стола, температуры, AMS, камера" aria-label="Детали принтера">
+          <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+        </button>
+
         <button onclick="window.configurePrinterConnectionModal('${p.id}')"
                 class="btn-spring flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-card-hover)] border border-[var(--border-color)] text-[var(--text-main)] transition-colors"
                 title="Настроить подключение Moonraker / OctoPrint">
@@ -494,7 +509,7 @@ export function renderAmsPendingPanel(appState) {
           <i data-lucide="scan-line" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-[var(--text-main)]">Новые катушки AMS без RFID</h3>
+          <h3 class="text-sm font-semibold text-[var(--text-main)]">Новые катушки AMS</h3>
           <p class="text-[11px] text-[var(--text-muted)]">Подтвердите обнаруженные материалы для точного учёта остатков</p>
         </div>
       </div>
@@ -970,7 +985,7 @@ export function configurePrinterConnectionModal(printerId, appState) {
   if (serialInput) serialInput.value = p.serial_number || '';
 
   const hoursInput = document.getElementById('conn-printer-hours');
-  if (hoursInput) hoursInput.value = p.total_print_hours != null ? p.total_print_hours : '';
+  if (hoursInput) hoursInput.defaultValue = hoursInput.value = p.total_print_hours ?? '';
 
   const isCloud = connType === 'bambu_cloud';
   const isLocalBambu = connType === 'bambu_local' || connType === 'bambu';
@@ -1427,6 +1442,7 @@ export async function savePrinterConnection(e, appState, onUpdate) {
     : document.getElementById('conn-printer-api-key').value.trim();
   const serial = document.getElementById('conn-printer-serial')?.value.trim();
   const hoursInput = document.getElementById('conn-printer-hours');
+  const hoursChanged = hoursInput && hoursInput.value !== '' && hoursInput.value !== hoursInput.defaultValue;
   const defaultPort = (type === 'bambu_local' || type === 'bambu') ? 8883 : (type === 'octoprint' ? 80 : 7125);
   const region = document.getElementById('conn-cloud-region')?.value || 'global';
   const accountId = document.getElementById('conn-cloud-user-id')?.value.trim();
@@ -1447,7 +1463,7 @@ export async function savePrinterConnection(e, appState, onUpdate) {
         const target = appState.printers.find(p => String(p.id) === String(id));
         if (target && saved.printer) Object.assign(target, saved.printer);
         
-        if (hoursInput && hoursInput.value !== '') {
+        if (hoursChanged) {
           await apiJson('/api/v1/printers/'+id, jsonRequest('PATCH', { total_print_hours: Number(hoursInput.value) }));
         }
 
@@ -1464,7 +1480,7 @@ export async function savePrinterConnection(e, appState, onUpdate) {
       };
       if (key) patch.api_key = key; // Blank input preserves server secret
       if (serial !== undefined) patch.serial_number = serial;
-      if (hoursInput && hoursInput.value !== '') {
+      if (hoursChanged) {
         patch.total_print_hours = Number(hoursInput.value);
       }
 
@@ -1548,7 +1564,7 @@ export function openEditPrinterModal(printerId, appState) {
   if (nameInput) nameInput.value = p.name;
   if (modelInput) modelInput.value = p.model || '';
   if (nozzleInput) nozzleInput.value = p.nozzle_diameter || 0.4;
-  if (hoursInput) hoursInput.value = p.total_print_hours != null ? p.total_print_hours : 0;
+  if (hoursInput) hoursInput.defaultValue = hoursInput.value = p.total_print_hours ?? 0;
 
   openModalWithAnimation('modal-edit-printer');
 }
@@ -1566,14 +1582,16 @@ export async function handleSaveEditPrinter(e, appState, onUpdate) {
   const name = document.getElementById('edit-printer-name')?.value.trim();
   const model = document.getElementById('edit-printer-model')?.value.trim();
   const nozzle = parseFloat(document.getElementById('edit-printer-nozzle')?.value) || 0.4;
-  const hours = parseFloat(document.getElementById('edit-printer-hours')?.value) || 0.0;
+  const hoursInput = document.getElementById('edit-printer-hours');
 
   const patchData = {
     name: name,
     model: model,
-    nozzle_diameter: nozzle,
-    total_print_hours: hours
+    nozzle_diameter: nozzle
   };
+  if (hoursInput && hoursInput.value !== '' && hoursInput.value !== hoursInput.defaultValue) {
+    patchData.total_print_hours = Number(hoursInput.value);
+  }
 
   return mutation('printer-'+id, async () => {
     try {
@@ -1742,8 +1760,18 @@ export function openAmsPendingNewModal(printerId, pendingId, appState) {
   document.getElementById('ams-new-material').value = item.material || '';
   document.getElementById('ams-new-color-name').value = item.color_hex || '';
   document.getElementById('ams-new-color-hex').value = safeColor(item.color_hex);
-  document.getElementById('ams-new-weight-netto').value = 1000;
-  document.getElementById('ams-new-weight-remaining').value = 1000;
+  const netto = Number(item.weight_netto) > 0 ? Number(item.weight_netto) : 1000;
+  const measured = Number.isFinite(Number(item.remain)) && item.remain !== null
+    ? Number(item.remain)
+    : Number.isFinite(Number(item.remain_percent)) && item.remain_percent !== null
+      ? netto * Number(item.remain_percent) / 100
+      : '';
+  document.getElementById('ams-new-weight-netto').value = netto;
+  const tare = item.tag_uid ? 237 : 220;
+  document.getElementById('ams-new-tare').textContent = `Вес пустой катушки: ${tare} г`;
+  const grossInput = document.getElementById('ams-new-weight-remaining');
+  grossInput.min = tare;
+  grossInput.value = measured === '' ? '' : Math.round(measured + tare);
   openModalWithAnimation('modal-ams-pending-new');
 }
 
@@ -1789,13 +1817,13 @@ export function submitAmsPendingNew(e, appState, onUpdate) {
   const pendingId = document.getElementById('ams-new-pending-id').value;
   return resolveAmsPending(appState, printerId, pendingId, {
     action: 'new',
+    gross_weight: Number(document.getElementById('ams-new-weight-remaining').value),
     attributes: {
       brand: document.getElementById('ams-new-brand').value.trim(),
       material: document.getElementById('ams-new-material').value.trim(),
       color_name: document.getElementById('ams-new-color-name').value.trim(),
       color_hex: document.getElementById('ams-new-color-hex').value,
-      weight_netto: Number(document.getElementById('ams-new-weight-netto').value),
-      weight_remaining: Number(document.getElementById('ams-new-weight-remaining').value)
+      weight_netto: Number(document.getElementById('ams-new-weight-netto').value)
     }
   }, onUpdate);
 }

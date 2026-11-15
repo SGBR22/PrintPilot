@@ -294,3 +294,44 @@ def test_partial_deduction_on_cancelled_print(session: Session):
 
     # 40% of 2.0 hours = 0.8 hours added to printer
     assert printer.total_print_hours == 50.8
+def test_bambu_ftps_reads_only_the_reported_plate(monkeypatch):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from print_pilot.services import bambu_file
+
+    content = BytesIO()
+    with ZipFile(content, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", ";TIME:30\n;filament used [g] = 2")
+        archive.writestr("Metadata/plate_2.gcode", ";TIME:90\n;filament used [g] = 4")
+
+    class FakeFTPS:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exception):
+            pass
+
+        def connect(self, host):
+            assert host == "192.168.1.20"
+
+        def login(self, user, access_code):
+            assert (user, access_code) == ("bblp", "test-code")
+
+        def prot_p(self):
+            pass
+
+        def retrbinary(self, command, receive):
+            assert command == "RETR /test.gcode.3mf"
+            receive(content.getvalue())
+
+    monkeypatch.setattr(bambu_file, "BambuFTPS", FakeFTPS)
+    result = bambu_file.read_reported_print(
+        "192.168.1.20", "test-code", "test.gcode.3mf", "Metadata/plate_2.gcode", 4096,
+    )
+    assert result.print_time_seconds == 90
+    assert result.total_filament_grams == 4
+    with pytest.raises(ValueError, match="одной напечатанной пластиной"):
+        bambu_file.parse_print_plate(content, None, 4096)
