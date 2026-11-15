@@ -5,7 +5,7 @@
     "build": "npm run build:css && npm run copy:vendor",
     "build:css": "tailwindcss -c tailwind.config.cjs -i src/print_pilot/static/css/tailwind.input.css -o src/print_pilot/static/css/tailwind.css --minify",
     "copy:vendor": "node scripts/copy_frontend_vendor.cjs",
-    "test": "node --test scripts/test_frontend.cjs"
+    "test": "node --test tests/frontend/test_frontend.cjs"
   },
   "devDependencies": {
     "animejs": "3.2.2",

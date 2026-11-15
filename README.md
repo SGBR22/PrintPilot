@@ -48,7 +48,7 @@ npm test
 
 ## Документация
 
-- [Техническое руководство](DOCUMENTATION.md)
+- [Техническое руководство](docs/DOCUMENTATION.md)
 - [Изменения Studio, проверка и ограничения](docs/STUDIO_UPDATE.md)
 - [Направления развития](docs/ROADMAP.md)
 

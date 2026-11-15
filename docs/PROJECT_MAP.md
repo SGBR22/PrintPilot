@@ -57,6 +57,7 @@ print-pilot/
 ├── Dockerfile / docker-compose.yml    # Контейнеризация для автономных серверов
 ├── docs/                              # Документация проекта
 │   ├── PROJECT_MAP.md                 # Актуальная архитектурная карта (этот файл)
+│   ├── DOCUMENTATION.md               # Техническое руководство
 │   ├── adr/                           # Архитектурные решения (ADR)
 │   └── reports/                       # Отчёты по этапам разработки и аудита
 │       ├── AUDIT_REPORT.md            # Отчёт комплексного аудита v0.4.0
@@ -71,9 +72,8 @@ print-pilot/
 │   ├── print_pilot.db                 # Основная база данных SQLite (WAL)
 │   └── notifications.json             # Настройки каналов оповещений
 ├── backups/                           # Резервные копии БД и снимков версий
-├── scripts/                           # Утилиты верификации и сборки
-│   ├── verify_stage2_ui.py            # Headless Edge CDP тест интерфейса
-│   ├── test_frontend.cjs              # Тесты фронтенд-логики (Node.js)
+├── scripts/                           # Утилиты сборки и установки
+│   ├── create_desktop_shortcut.ps1    # Ярлык на рабочем столе
 │   └── copy_frontend_vendor.cjs       # Синхронизация vendor-библиотек
 ├── src/                               # Исходный код приложения
 │   └── print_pilot/
@@ -110,14 +110,13 @@ print-pilot/
 │           │   ├── print_ops.js       # Префлайт печати, дропзона 3MF, калькулятор
 │           │   └── workspace.js       # Настройки мастерской, тарифы, бэкапы
 │           └── vendor/                # Локальные вендорные библиотеки (anime, chart, lucide)
-└── tests/                             # Автоматические тесты (pytest)
+└── tests/                             # Автоматические тесты
     ├── conftest.py                    # Фикстуры тестовой БД в памяти
-    ├── test_bambu_p1s_integration.py  # Тесты протокола Bambu P1S + AMS
-    ├── test_slicer_bambu_orca.py      # Тесты парсинга 3MF Bambu/Orca и автосписания
-    ├── test_data_integrity_and_concurrency.py # Конкурентность SQLite и валидация
-    ├── test_backend_audit_fixes.py    # Тесты безопасности и стабилизации
-    ├── test_maintenance.py            # Тесты регламентов ТО
-    └── test_telemetry_notifications.py# Тесты мониторинга и оповещений
+    ├── bambu/                         # Bambu P1S, AMS, облако, декодер, аналитика принтера
+    ├── slicer/                        # Парсинг 3MF / G-code, Bambu Studio, OrcaSlicer
+    ├── workshop/                      # Катушки, задания, ТО, удаление принтеров, уведомления
+    ├── core/                          # БД, конкурентность, аудит, стабилизация, VPN/proxy
+    └── frontend/                      # Тесты фронтенд-логики (Node.js, `npm test`)
 ```
 
 ---

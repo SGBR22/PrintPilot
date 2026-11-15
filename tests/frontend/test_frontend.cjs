@@ -3,7 +3,7 @@ const {test,beforeEach}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const root=path.join(__dirname,'../src/print_pilot/static/js');
+const root=path.join(__dirname,'../../src/print_pilot/static/js');
 const data=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 const api=data(fs.readFileSync(path.join(root,'api.js'),'utf8'));
 const ui=data(`export const showToast=(...args)=>globalThis.events.push(args); export const closeModalWithAnimation=()=>{};export const openModalWithAnimation=()=>{};export const animateDelta=()=>{};`);
