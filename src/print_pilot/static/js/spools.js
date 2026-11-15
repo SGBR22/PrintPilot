@@ -634,21 +634,71 @@ export function updatePreflightHighlight(requiredGrams) {
 /**
  * Weighing Modal Handlers
  */
-export function openWeighModal(spoolId, appState) {
+let weighOpenVersion = 0;
+let weighSelection = null;
+
+function showWeighTarget(spool, physical, needsSelection = false) {
+  const tare = spool.spool_tare ?? 200;
+  const remaining = physical?.weight_remaining ?? spool.weight_remaining ?? spool.weight_netto ?? 1000;
+  const instance = physical ? ` · экземпляр #${physical.id}` : '';
+  document.getElementById('weigh-modal-spool-title').textContent = `${spool.brand} ${spool.material} — ${spool.color_name}${instance}`;
+  document.getElementById('weigh-modal-tare').textContent = `${tare} г`;
+  document.getElementById('weigh-modal-current').textContent = needsSelection ? '—' : `${Math.round(remaining)} г`;
+  document.getElementById('weigh-input-gross').value = needsSelection ? '' : Math.round(remaining + tare);
+  calcNetFromGrossLive(spool);
+}
+
+export async function openWeighModal(spoolId, appState) {
   const state = appState || window.__APP_STATE__;
   const spool = (state?.spools || []).find(s => s.id == spoolId);
   if (!spool) return;
 
-  const tare = spool.spool_tare ?? 200;
-  const remaining = spool.weight_remaining !== undefined ? spool.weight_remaining : (spool.weight_netto || 1000);
+  const version = ++weighOpenVersion;
+  let physical;
+  try {
+    physical = await apiJson(`/api/v1/spools/physical?spool_id=${spool.id}&include_archived=true`);
+  } catch (error) {
+    if (version === weighOpenVersion) showToast('Не удалось открыть взвешивание', error.message, 'error');
+    return;
+  }
+  if (version !== weighOpenVersion) return;
+  const available = physical.filter(item => !item.ams_binding);
+  if (physical.length && !available.length) {
+    showToast('Катушки в AMS', 'Освободите нужный слот AMS, затем взвесьте снятую катушку.', 'warning');
+    return;
+  }
 
+  weighSelection = physical.length ? { spoolId: spool.id, available } : null;
+  document.getElementById('weigh-physical-field')?.remove();
   document.getElementById('weigh-spool-id').value = spool.id;
-  document.getElementById('weigh-modal-spool-title').textContent = `${spool.brand} ${spool.material} — ${spool.color_name}`;
-  document.getElementById('weigh-modal-tare').textContent = `${tare} г`;
-  document.getElementById('weigh-modal-current').textContent = `${Math.round(remaining)} г`;
-  document.getElementById('weigh-input-gross').value = Math.round(remaining + tare);
-  
-  calcNetFromGrossLive(spool);
+  if (weighSelection) {
+    const field = document.createElement('label');
+    field.id = 'weigh-physical-field';
+    field.className = 'block text-xs font-semibold text-[var(--text-main)]';
+    field.textContent = 'Физическая катушка';
+    const select = document.createElement('select');
+    select.id = 'weigh-physical-select';
+    select.required = true;
+    select.className = 'w-full mt-1 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl px-3 py-2';
+    const choices = [{ id: '', label: 'Выберите экземпляр' }, ...available.map(item => ({
+      id: item.id,
+      label: `#${item.id} · ${Math.round(item.weight_remaining)} г${item.tag_uid ? ` · RFID …${String(item.tag_uid).slice(-4)}` : ''}`
+    }))];
+    for (const choice of choices) {
+      const option = document.createElement('option');
+      option.value = String(choice.id);
+      option.textContent = choice.label;
+      select.append(option);
+    }
+    select.value = available.length === 1 ? String(available[0].id) : '';
+    select.addEventListener('change', () => {
+      const target = available.find(item => String(item.id) === select.value);
+      showWeighTarget(spool, target, !target);
+    });
+    field.append(select);
+    document.getElementById('form-weigh-spool').prepend(field);
+  }
+  showWeighTarget(spool, available.length === 1 ? available[0] : null, available.length > 1);
   openModalWithAnimation('modal-weigh-spool');
 }
 
@@ -663,14 +713,25 @@ export async function handleSaveWeigh(e, appState, onUpdate) {
   e?.preventDefault();
   const id = document.getElementById('weigh-spool-id').value;
   const spool = appState.spools.find(s => String(s.id) === String(id));
-  const gross = Number(document.getElementById('weigh-input-gross').value);
-  if (!spool || !Number.isFinite(gross) || gross < (spool.spool_tare ?? 0)) {
+  const grossInput = document.getElementById('weigh-input-gross').value;
+  const gross = Number(grossInput);
+  const tare = spool?.spool_tare ?? 200;
+  const selection = String(weighSelection?.spoolId) === String(id) ? weighSelection : null;
+  const selectedId = document.getElementById('weigh-physical-select')?.value;
+  const physical = selection?.available.find(item => String(item.id) === selectedId);
+  if (selection && !physical) {
+    showToast('Выберите катушку', 'Укажите экземпляр, который вы взвесили.', 'warning'); return;
+  }
+  if (!spool || !String(grossInput).trim() || !Number.isFinite(gross) || gross < tare) {
     showToast('Проверьте вес', 'Масса брутто должна быть не меньше массы тары.', 'error'); return;
   }
   return mutation('weigh-'+id, async () => {
     try {
-      const saved = await apiJson('/api/v1/spools/'+id, jsonRequest('PATCH', {weight_remaining: Math.round((gross-spool.spool_tare)*100)/100}));
-      Object.assign(spool, saved);
+      const remaining = Math.round((gross-tare)*100)/100;
+      const saved = physical
+        ? await apiJson(`/api/v1/spools/physical/${physical.id}/weight`, jsonRequest('PATCH', {remaining_grams: remaining}))
+        : await apiJson(`/api/v1/spools/${id}`, jsonRequest('PATCH', {weight_remaining: remaining}));
+      Object.assign(spool, physical ? saved.catalog : saved);
       closeModalWithAnimation('modal-weigh-spool');
       showToast('Вес сохранён', 'Изменение добавлено в журнал остатков.', 'success');
       if (onUpdate) await onUpdate();

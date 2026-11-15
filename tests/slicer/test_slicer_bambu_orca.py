@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import MagicMock
 from sqlmodel import Session, select
 
-from print_pilot.core.models import Printer, Spool, PrintJob
+from print_pilot.core.models import AmsPrintRun, Printer, Spool, PrintJob, StockMovement
 from print_pilot.services.slicer_parser import (
     FastGCodeParser,
     Fast3MFParser,
@@ -247,8 +247,8 @@ def test_record_completed_print_job_idempotency(session: Session):
     assert spool.weight_remaining == 750.0
 
 
-def test_partial_deduction_on_cancelled_print(session: Session):
-    """Verify partial deduction when a print job fails or is cancelled at 40% progress."""
+def test_cancelled_print_with_only_progress_waits_for_confirmation(session: Session):
+    """A cancelled print must have actual consumption confirmed before any deduction."""
     spool = Spool(
         brand="Bambu Lab",
         material="PETG",
@@ -274,7 +274,7 @@ def test_partial_deduction_on_cancelled_print(session: Session):
     ]
 
     # Print cancelled at 40%
-    job, _ = PrintAutomationService.record_completed_print_job(
+    job, movements = PrintAutomationService.record_completed_print_job(
         session=session,
         printer_id=printer.id,
         model_name="Large_Vase.gcode",
@@ -289,11 +289,15 @@ def test_partial_deduction_on_cancelled_print(session: Session):
     session.refresh(spool)
     session.refresh(printer)
 
-    # 40% of 100g = 40g consumed; remainder 500 - 40 = 460g
-    assert spool.weight_remaining == 460.0
+    run = session.exec(select(AmsPrintRun)).one()
+    assert run.run_key == "vase-cancelled-40-percent"
+    assert run.status == "pending"
+    assert job is None and movements == []
+    assert session.exec(select(StockMovement)).all() == []
+    assert spool.weight_remaining == 500.0
+    assert printer.total_print_hours == 50.0
 
-    # 40% of 2.0 hours = 0.8 hours added to printer
-    assert printer.total_print_hours == 50.8
+
 def test_bambu_ftps_reads_only_the_reported_plate(monkeypatch):
     from io import BytesIO
     from zipfile import ZipFile

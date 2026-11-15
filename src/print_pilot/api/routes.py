@@ -1,7 +1,8 @@
 import json
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status, BackgroundTasks
 from fastapi.responses import Response
 from sqlmodel import Session, select
@@ -30,8 +31,9 @@ from print_pilot.core.models import (
     NotificationSettingsPublic,
     WorkshopSettings, CostEstimate, StockMovement, MaintenanceEvent,
     AmsPendingSpool, AmsSpoolBinding, PhysicalSpool,
+    AmsPrintRun, SpoolAllocation,
 )
-from print_pilot.services.spool_service import SpoolService
+from print_pilot.services.spool_service import SpoolService, SpoolWeightConflict
 from print_pilot.services.ams_sync_service import AmsSyncService
 from print_pilot.services.maintenance_service import MaintenanceService
 from print_pilot.services.job_service import JobService
@@ -62,6 +64,16 @@ logger = logging.getLogger(__name__)
 
 api_router = APIRouter(prefix="/api/v1")
 MAX_SLICER_UPLOAD_BYTES = 100 * 1024 * 1024
+
+
+class AmsPrintRunConfirmation(BaseModel):
+    action: Literal["confirm", "no_usage"] = "confirm"
+    allocations: List[SpoolAllocation] = Field(default_factory=list)
+    status: Literal["completed", "cancelled", "failed"] = "completed"
+
+
+class PhysicalSpoolWeightCorrection(BaseModel):
+    remaining_grams: float = Field(ge=0, allow_inf_nan=False)
 
 
 # System / Health
@@ -108,6 +120,41 @@ def list_spools(
     )
 
 
+@api_router.get("/spools/physical")
+def list_physical_spools(
+    spool_id: Optional[int] = None,
+    include_archived: bool = False,
+    session: Session = Depends(get_session),
+):
+    return SpoolService.list_physical_spools(
+        session, spool_id=spool_id, include_archived=include_archived
+    )
+
+
+@api_router.patch("/spools/physical/{physical_spool_id}/weight")
+def correct_physical_spool_weight(
+    physical_spool_id: int,
+    payload: PhysicalSpoolWeightCorrection,
+    session: Session = Depends(get_session),
+):
+    if session.get(PhysicalSpool, physical_spool_id) is None:
+        raise HTTPException(status_code=404, detail="Physical spool not found")
+    try:
+        physical = SpoolService.adjust_physical_weight(
+            session, physical_spool_id, payload.remaining_grams
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "id": physical.id,
+        "spool_id": physical.spool_id,
+        "weight_netto": physical.weight_netto,
+        "weight_remaining": physical.weight_remaining,
+        "is_archived": physical.is_archived,
+        "catalog": session.get(Spool, physical.spool_id),
+    }
+
+
 @api_router.post("/spools", response_model=Spool, status_code=status.HTTP_201_CREATED)
 def create_spool(spool_in: SpoolCreate, session: Session = Depends(get_session)):
     return SpoolService.create_spool(session, spool_in)
@@ -123,7 +170,12 @@ def get_spool(spool_id: int, session: Session = Depends(get_session)):
 
 @api_router.patch("/spools/{spool_id}", response_model=Spool)
 def update_spool(spool_id: int, spool_in: SpoolUpdate, session: Session = Depends(get_session)):
-    spool = SpoolService.update_spool(session, spool_id, spool_in)
+    try:
+        spool = SpoolService.update_spool(session, spool_id, spool_in)
+    except SpoolWeightConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not spool:
         raise HTTPException(status_code=404, detail="Spool not found")
     return spool
@@ -236,6 +288,26 @@ def delete_printer(printer_id: int, session: Session = Depends(get_session)):
     printer = session.get(Printer, printer_id)
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
+
+    # Keep AMS binding and discovery history intact. The v2 AMS tables use a
+    # restrictive printer foreign key, so deleting their owner would either
+    # fail late or require discarding user-visible inventory history.
+    has_ams_bindings = session.exec(select(AmsSpoolBinding.id).where(
+        AmsSpoolBinding.printer_id == printer_id
+    )).first() is not None
+    has_ams_pending = session.exec(select(AmsPendingSpool.id).where(
+        AmsPendingSpool.printer_id == printer_id
+    )).first() is not None
+    has_open_run = session.exec(select(AmsPrintRun.id).where(
+        AmsPrintRun.printer_id == printer_id,
+        AmsPrintRun.confirmed_at.is_(None),
+        AmsPrintRun.status.in_(["running", "pending", "cancelled", "failed"]),
+    )).first() is not None
+    if has_ams_bindings or has_ams_pending or has_open_run:
+        raise HTTPException(
+            status_code=409,
+            detail="Printer has AMS inventory history or an unresolved print run; unlink or resolve its AMS records before deletion",
+        )
 
     # 1. Unlink historical print jobs to prevent foreign key constraint failures
     jobs = session.exec(select(PrintJob).where(PrintJob.printer_id == printer_id)).all()
@@ -792,7 +864,7 @@ def get_bambu_ams_sync(printer_id: int, session: Session = Depends(get_session))
 
     pending_rows = session.exec(select(AmsPendingSpool).where(
         AmsPendingSpool.printer_id == printer_id,
-        AmsPendingSpool.status == "pending",
+        AmsPendingSpool.status.in_(["pending", "later"]),
     ).order_by(AmsPendingSpool.created_at, AmsPendingSpool.id)).all()
     pending = []
     for row in pending_rows:
@@ -805,13 +877,11 @@ def get_bambu_ams_sync(printer_id: int, session: Session = Depends(get_session))
             "printer_id": printer_id,
             "unit_id": row.unit_id,
             "tray_id": row.tray_id,
+            "status": row.status,
             "slot_label": tray.get("slot_label") or f"A{row.tray_id + 1}",
             **tray,
         })
 
-    bindings = session.exec(select(AmsSpoolBinding, PhysicalSpool).join(
-        PhysicalSpool, AmsSpoolBinding.physical_spool_id == PhysicalSpool.id
-    ).where(AmsSpoolBinding.printer_id == printer_id, AmsSpoolBinding.is_active.is_(True))).all()
     physical_rows = session.exec(select(PhysicalSpool).join(
         Spool, PhysicalSpool.spool_id == Spool.id
     ).where(Spool.is_archived.is_(False)).order_by(PhysicalSpool.id)).all()
@@ -829,26 +899,32 @@ def get_bambu_ams_sync(printer_id: int, session: Session = Depends(get_session))
             "initial_weight": physical.weight_netto,
             "remaining_weight": physical.weight_remaining,
         })
-    represented = select(PhysicalSpool.spool_id)
-    for catalog in session.exec(select(Spool).where(Spool.is_archived.is_(False), Spool.id.not_in(represented))).all():
-        available.append({
-            "id": -catalog.id,
-            "spool_id": catalog.id,
-            "brand": catalog.brand,
-            "material": catalog.material,
-            "color_name": catalog.color_name,
-            "color_hex": catalog.color_hex,
-            "initial_weight": catalog.weight_netto,
-            "remaining_weight": catalog.weight_remaining,
-        })
+    physical_catalog_ids = select(PhysicalSpool.spool_id)
+    legacy_catalog_rows = session.exec(select(Spool).where(
+        Spool.is_archived.is_(False),
+        Spool.weight_remaining > 0,
+        ~Spool.id.in_(physical_catalog_ids),
+    ).order_by(Spool.id)).all()
+    available_catalog = [{
+        "spool_id": spool.id,
+        "brand": spool.brand,
+        "series": spool.series,
+        "material": spool.material,
+        "color_name": spool.color_name,
+        "color_hex": spool.color_hex,
+        "rfid_uid": None,
+        "initial_weight": spool.weight_netto,
+        "remaining_weight": spool.weight_remaining,
+        "catalog_only": True,
+    } for spool in legacy_catalog_rows]
     return {
         "printer_id": printer_id,
         "is_online": printer.is_online,
         "last_seen": printer.last_seen,
         "source": "TELEMETRY_P1S",
         "pending": pending,
-        "bindings": {f"{binding.unit_id}:{binding.tray_id}": spool.spool_id for binding, spool in bindings},
         "available_physical_spools": available,
+        "available_catalog_spools": available_catalog,
     }
 
 
@@ -869,7 +945,7 @@ def resolve_bambu_ams_pending(
             payload.get("action"),
             attributes=payload.get("attributes"),
             physical_spool_id=payload.get("physical_spool_id"),
-            gross_weight=payload.get("gross_weight"),
+            spool_id=payload.get("spool_id"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -879,6 +955,71 @@ def resolve_bambu_ams_pending(
         "status": resolved.status,
         "physical_spool_id": resolved.physical_spool_id,
     }
+
+
+@api_router.get("/printers/{printer_id}/bambu/ams/print-runs")
+def list_bambu_ams_print_runs(printer_id: int, session: Session = Depends(get_session)):
+    """Return the durable print-run ledger without exposing printer credentials."""
+    if session.get(Printer, printer_id) is None:
+        raise HTTPException(status_code=404, detail="Printer not found")
+    runs = session.exec(select(AmsPrintRun).where(
+        AmsPrintRun.printer_id == printer_id
+    ).order_by(AmsPrintRun.started_at.desc(), AmsPrintRun.id.desc()).limit(100)).all()
+    result = []
+    for run in runs:
+        try:
+            snapshots = json.loads(run.snapshots_json or "{}")
+            allocations = json.loads(run.allocations_json or "[]")
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Invalid AMS print-run snapshot #{run.id}") from exc
+        result.append({
+            "run_key": run.run_key,
+            "printer_id": run.printer_id,
+            "job_name": run.job_name,
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+            "confirmed_at": run.confirmed_at,
+            "status": run.status,
+            "needs_confirmation": run.status in {"pending", "cancelled", "failed"} and run.confirmed_at is None,
+            "pending_reason": run.pending_reason,
+            "snapshots": snapshots,
+            "allocations": allocations,
+            "print_job_id": run.print_job_id,
+        })
+    return {"printer_id": printer_id, "runs": result}
+
+
+@api_router.post("/printers/{printer_id}/bambu/ams/print-runs/{run_key}/confirm")
+def confirm_bambu_ams_print_run(
+    printer_id: int,
+    run_key: str,
+    payload: AmsPrintRunConfirmation,
+    session: Session = Depends(get_session),
+):
+    run = session.exec(select(AmsPrintRun).where(
+        AmsPrintRun.run_key == run_key,
+        AmsPrintRun.printer_id == printer_id,
+    )).one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="AMS print run not found")
+    try:
+        if payload.action == "no_usage":
+            if payload.allocations:
+                raise ValueError("No-usage confirmation cannot include spool allocations")
+            JobService.confirm_ams_run_without_usage(
+                session, run_key, status=payload.status
+            )
+            print_job_id = None
+        else:
+            if not payload.allocations:
+                raise ValueError("Actual spool allocations are required")
+            job = JobService.confirm_pending_ams_run(
+                session, run_key, payload.allocations, status=payload.status
+            )
+            print_job_id = job.id
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"run_key": run_key, "status": "confirmed", "print_job_id": print_job_id}
 
 
 @api_router.get("/printers/{printer_id}/bambu/ams")
@@ -1286,10 +1427,17 @@ def estimate_job(value: CostEstimate, session: Session = Depends(get_session)):
 
 
 @api_router.get("/history/stock", response_model=List[StockMovement])
-def stock_history(spool_id: Optional[int] = None, limit: int = Query(100, ge=1, le=500), session: Session = Depends(get_session)):
+def stock_history(
+    spool_id: Optional[int] = None,
+    physical_spool_id: Optional[int] = None,
+    limit: int = Query(100, ge=1, le=500),
+    session: Session = Depends(get_session),
+):
     query = select(StockMovement).order_by(StockMovement.timestamp.desc(), StockMovement.id.desc())
     if spool_id:
         query = query.where(StockMovement.spool_id == spool_id)
+    if physical_spool_id:
+        query = query.where(StockMovement.physical_spool_id == physical_spool_id)
     return session.exec(query.limit(limit)).all()
 
 

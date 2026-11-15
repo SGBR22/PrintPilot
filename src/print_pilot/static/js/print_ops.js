@@ -11,6 +11,8 @@ import { showToast, closeModalWithAnimation, animateDelta } from './kokonut_ui.j
 let currentPreflightData = null;
 let bambuAccountingJob = null;
 let currentAllocatedSlots = [];
+const PRINT_JOB_IDEMPOTENCY_STORAGE_KEY = 'printpilot.pending-print-job-idempotency';
+const pendingPrintJobFallback = new Map();
 
 /**
  * Color distance metric for matching filament color to warehouse spools
@@ -474,6 +476,7 @@ export function renderInteractive3MFCard(title, slicerTitle, hours, grams, layer
           <i data-lucide="check-circle"></i><span>Подтвердить списание</span>
         </button>
       </footer>
+      <p id="ops-ams-binding-status" class="text-xs text-[var(--text-muted)] mt-2" role="status" aria-live="polite" tabindex="-1"></p>
     </section>
   `;
 
@@ -500,19 +503,159 @@ export async function quickSpend3mfSlots(appState, onUpdate) {
     if(!currentAllocatedSlots.length){showToast('Нет данных','Сначала загрузите файл.','warning');return;}
     const allocations=currentAllocatedSlots.map(s=>({spool_id:Number(s.selected_spool_id),slot_index:s.slot_index,grams_used:s.weight_grams}));
     if(allocations.some(a=>!a.spool_id || a.grams_used<=0)){showToast('Проверьте катушки','Назначьте доступную катушку каждому слоту.','warning');return;}
-    const payload={printer_id:Number(document.getElementById('job-printer-select').value),
+    const printerId = Number(document.getElementById('job-printer-select').value);
+    const submitButton = document.querySelector('.studio-preview-submit');
+    const status = document.getElementById('ops-ams-binding-status');
+    const oldDisabled = submitButton?.disabled;
+    if (submitButton) { submitButton.disabled = true; submitButton.setAttribute('aria-busy', 'true'); }
+    if (status) { status.setAttribute('role', 'status'); status.textContent = 'Проверка привязки катушек AMS…'; }
+    const payload={printer_id:printerId,
       job_name:document.getElementById('job-title').value || currentPreflightData?.filename || 'Печать',
       print_duration_hours:Number(document.getElementById('job-hours').value),
-      weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0),spool_allocations:allocations,
-      slicer_name:currentPreflightData?.slicer_name || null,layer_height:currentPreflightData?.layer_height || null};
+      weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0),
+      slicer_name:currentPreflightData?.slicer_name || null,layer_height:currentPreflightData?.layer_height || null,
+      spool_allocations:allocations};
     try{
-      const url = bambuAccountingJob ? `/api/v1/jobs?bambu_job_id=${bambuAccountingJob.id}` : '/api/v1/jobs';
-      await apiJson(url,jsonRequest('POST',payload));
+      const requestPayload = await preparePrintJobRequest(payload, appState || window.__APP_STATE__);
+      await postPrintJobRequest(requestPayload, bambuAccountingJob?.id);
       clear3MFPreview();clearModalFile(appState);
       if(onUpdate)await onUpdate();
       showToast('Расход сохранён','Остатки и наработка обновлены.','success');
-    }catch(error){showToast('Расход не сохранён',error.message,'error');}
+    }catch(error){
+      if (status) { status.setAttribute('role', 'alert'); status.textContent = error.message; status.focus(); }
+      showToast('Расход не сохранён',error.message,'error');
+    } finally {
+      if (submitButton) { submitButton.disabled = oldDisabled; submitButton.removeAttribute('aria-busy'); }
+    }
   });
+}
+
+export async function resolvePrintJobAllocations(allocations, printerId, appState, getJson = apiJson) {
+  if (allocations.every(allocation => allocation.slot_index == null)) {
+    return Promise.all(allocations.map(async allocation => {
+      const catalogId = Number(allocation.spool_id);
+      if (!Number.isSafeInteger(catalogId) || catalogId <= 0) {
+        throw new Error('Выберите катушку для задания.');
+      }
+      const physical = await getJson(`/api/v1/spools/physical?spool_id=${catalogId}&include_archived=true`);
+      if (!physical.length) return allocation;
+      const matches = physical.filter(item => Number(item.ams_binding?.printer_id) === Number(printerId));
+      if (matches.length !== 1) {
+        throw new Error(matches.length
+          ? 'Материал привязан к нескольким слотам AMS. Укажите конкретный слот через файл 3MF.'
+          : 'Для этого материала нет активной привязки AMS на выбранном принтере.');
+      }
+      const { id, ams_binding: binding } = matches[0];
+      const address = [binding.unit_id, binding.tray_id];
+      if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0
+          || address.some(value => value == null || !Number.isSafeInteger(Number(value)) || Number(value) < 0)) {
+        throw new Error('Привязка AMS неполная. Обновите телеметрию и повторите.');
+      }
+      return { ...allocation, physical_spool_id: Number(id), unit_id: Number(address[0]), tray_id: Number(address[1]) };
+    }));
+  }
+  const printer = (appState?.printers || []).find(item => String(item.id) === String(printerId));
+  const isBambu = printer && (['bambu_local', 'bambu', 'bambu_cloud'].includes(String(printer.connection_type || '').toLowerCase()) || /bambu|p1s|x1c/i.test(`${printer.name || ''} ${printer.model || ''}`));
+  if (!isBambu) return allocations;
+
+  const [ams, sync] = await Promise.all([
+    getJson(`/api/v1/printers/${printerId}/bambu/ams`),
+    getJson(`/api/v1/printers/${printerId}/bambu/ams/sync`)
+  ]);
+  const trays = ams?.trays || ams?.ams_trays || [];
+  const physicalSpools = sync?.available_physical_spools || [];
+  return allocations.map(allocation => {
+    const catalogId = Number(allocation.spool_id);
+    const hasPhysicalRecords = physicalSpools.some(item => Number(item.spool_id) === catalogId);
+    if (!hasPhysicalRecords) return allocation;
+
+    const slotMatches = trays.filter(item => Number(item.tray_id ?? item.id) === Number(allocation.slot_index));
+    const tray = slotMatches.length === 1 ? slotMatches[0] : null;
+    if (!tray || Number(tray.assigned_spool_id) !== catalogId || !tray.physical_spool_id || tray.unit_id == null || tray.tray_id == null) {
+      throw new Error(`Слот ${Number(allocation.slot_index) + 1}: нет подтверждённой привязки физической катушки к выбранному материалу. Проверьте привязку AMS и повторите.`);
+    }
+    return {
+      ...allocation,
+      physical_spool_id: Number(tray.physical_spool_id),
+      unit_id: Number(tray.unit_id),
+      tray_id: Number(tray.tray_id)
+    };
+  });
+}
+
+function getPrintJobIdempotencyStorage() {
+  try { return globalThis.sessionStorage || null; } catch (_) { return null; }
+}
+
+function newPrintJobIdempotencyKey() {
+  return globalThis.crypto?.randomUUID?.() || `job-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function pendingPrintJobs(storage) {
+  if (pendingPrintJobFallback.has(storage)) return pendingPrintJobFallback.get(storage);
+  try {
+    const stored = JSON.parse(storage?.getItem(PRINT_JOB_IDEMPOTENCY_STORAGE_KEY) || 'null');
+    if (Array.isArray(stored)) return stored;
+    return stored?.fingerprint && stored.key ? [stored] : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function savePendingPrintJobs(entries, storage) {
+  if (storage) {
+    try {
+      if (entries.length) storage.setItem(PRINT_JOB_IDEMPOTENCY_STORAGE_KEY, JSON.stringify(entries));
+      else storage.removeItem(PRINT_JOB_IDEMPOTENCY_STORAGE_KEY);
+      pendingPrintJobFallback.delete(storage);
+      return;
+    } catch (_) { /* Retain retries for this page if session storage is unavailable. */ }
+  }
+  pendingPrintJobFallback.set(storage, entries);
+}
+
+function storePrintJobRequest(payload, fingerprint, storage) {
+  const entries = pendingPrintJobs(storage);
+  const pending = entries.find(entry => entry.fingerprint === fingerprint);
+  if (pending?.payload && pending.payload.idempotency_key === pending.key) return pending.payload;
+  const key = pending?.key || newPrintJobIdempotencyKey();
+  const request = { ...payload, idempotency_key: key };
+  savePendingPrintJobs([
+    ...entries.filter(entry => entry.fingerprint !== fingerprint),
+    { fingerprint, key, payload: request }
+  ], storage);
+  return request;
+}
+
+export function withPrintJobIdempotencyKey(payload, storage = getPrintJobIdempotencyStorage()) {
+  return storePrintJobRequest(payload, JSON.stringify(payload), storage);
+}
+
+export async function preparePrintJobRequest(payload, appState, getJson = apiJson, storage = getPrintJobIdempotencyStorage()) {
+  const fingerprint = JSON.stringify(payload);
+  const pending = pendingPrintJobs(storage).find(entry => entry.fingerprint === fingerprint);
+  if (pending?.payload && pending.payload.idempotency_key === pending.key) return pending.payload;
+  const spool_allocations = await resolvePrintJobAllocations(payload.spool_allocations, payload.printer_id, appState, getJson);
+  return storePrintJobRequest({ ...payload, spool_allocations }, fingerprint, storage);
+}
+
+export function clearPrintJobIdempotencyKey(idempotencyKey, storage = getPrintJobIdempotencyStorage()) {
+  const entries = pendingPrintJobs(storage);
+  savePendingPrintJobs(entries.filter(entry => entry.key !== idempotencyKey), storage);
+}
+
+async function postPrintJobRequest(payload, bambuJobId = null) {
+  const url = bambuJobId ? `/api/v1/jobs?bambu_job_id=${encodeURIComponent(bambuJobId)}` : '/api/v1/jobs';
+  const response = await fetch(url, {
+    ...jsonRequest('POST', payload), signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) {
+    // A definitive validation failure means the job did not commit.
+    if (response.status === 422) clearPrintJobIdempotencyKey(payload.idempotency_key);
+    throw new Error(await getApiErrorMessage(response));
+  }
+  await response.json();
+  clearPrintJobIdempotencyKey(payload.idempotency_key);
 }
 
 /**
@@ -759,11 +902,12 @@ export async function submitJobRecord(title, printerId, spoolId, hours, grams, w
     return mutation('log-job', async () => {
       const allocations = currentAllocatedSlots.length ? currentAllocatedSlots.map(s=>({spool_id:Number(s.selected_spool_id),slot_index:s.slot_index,grams_used:s.weight_grams})) : [{spool_id:Number(spoolId),grams_used:grams}];
       const payload = {printer_id:Number(printerId), job_name:title, print_duration_hours:hours,
-        weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0), spool_allocations:allocations,
-        slicer_name:currentPreflightData?.slicer_name || null, layer_height:currentPreflightData?.layer_height || null};
+        weight_used_grams:allocations.reduce((sum,a)=>sum+a.grams_used,0),
+        slicer_name:currentPreflightData?.slicer_name || null, layer_height:currentPreflightData?.layer_height || null,
+        spool_allocations:allocations};
       try {
-        const url = fromOps && bambuAccountingJob ? `/api/v1/jobs?bambu_job_id=${bambuAccountingJob.id}` : '/api/v1/jobs';
-        await apiJson(url, jsonRequest('POST',payload));
+        const requestPayload = await preparePrintJobRequest(payload, appState || window.__APP_STATE__);
+        await postPrintJobRequest(requestPayload, fromOps ? bambuAccountingJob?.id : null);
         clearModalFile(appState); clear3MFPreview(); closeModalWithAnimation('modal-log-job');
         showToast('Печать сохранена', 'Остатки, наработка и стоимость обновлены.', 'success');
         if (onBatchSync) await onBatchSync();

@@ -252,6 +252,60 @@ export function renderPrinterCard(p, appState) {
     `;
   }
 
+  // Confirmable print runs live with the existing AMS fleet controls.
+  const pendingRunByKey = new Map();
+  for (const run of (appState.amsPrintRunsByPrinter?.[String(p.id)] || []).filter(item => item.needs_confirmation)) {
+    if (!pendingRunByKey.has(String(run.run_key))) pendingRunByKey.set(String(run.run_key), run);
+  }
+  const pendingRuns = [...pendingRunByKey.values()];
+  const amsRunReviewHtml = pendingRuns.length ? `
+    <section class="mt-2 border-t border-[var(--border-color)] pt-2" aria-label="Подтверждение расхода AMS">
+      <h5 class="text-[11px] font-semibold text-[var(--text-main)]">Требуют подтверждения AMS (${pendingRuns.length})</h5>
+      ${pendingRuns.map((run, runIndex) => {
+        const runKey = escapeHtml(run.run_key);
+        const allocations = Array.isArray(run.allocations) ? run.allocations : [];
+        const available = appState.amsSyncByPrinter?.[String(p.id)]?.available_physical_spools || [];
+        const status = ['completed', 'cancelled', 'failed'].includes(run.status) ? run.status : 'completed';
+        const unknown = allocations.length
+          ? `Измерение частичное: проверьте фактический расход${run.pending_reason ? ` (${run.pending_reason})` : ''}.`
+          : `Расход не измерен. Укажите фактические значения или выберите «Без расхода»${run.pending_reason ? ` (${run.pending_reason})` : ''}.`;
+        const row = (allocation, index) => {
+          const physicalId = allocation.physical_spool_id ?? '';
+          const rowSpoolOptions = renderAmsRunSpoolOptions(available, run, physicalId);
+          const grams = allocation.grams_used == null || allocation.grams_used === '' || !Number.isFinite(Number(allocation.grams_used)) ? '' : Number(allocation.grams_used);
+          return `<div class="mt-1 ams-run-allocation-row">
+            <label class="block text-[10px] text-[var(--text-muted)]">Катушка расхода
+              <select class="ams-run-row-spool mt-0.5 w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]" aria-label="Физическая катушка для предложенного расхода"><option value="">Выберите катушку</option>${rowSpoolOptions}</select>
+            </label>
+            <label class="block text-[10px] text-[var(--text-muted)]">Фактический расход, г
+            <input class="ams-run-grams mt-0.5 w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]" type="number" min="0" step="0.1" inputmode="decimal" data-run-index="${runIndex}" data-allocation-index="${index}" value="${grams}" aria-label="Фактический расход катушки, граммы">
+          </label></div>`;
+        };
+        const allocationRows = allocations.map(row).join('');
+        const spoolOptions = renderAmsRunSpoolOptions(available, run);
+        return `<article class="mt-2 min-w-0 rounded border border-[var(--border-color)] p-2" data-ams-run="${runKey}">
+          <div class="text-xs font-medium text-[var(--text-main)] break-words">${escapeHtml(run.job_name || 'Задание без названия')}</div>
+          <div class="text-[10px] text-[var(--text-muted)]">Статус: ${escapeHtml(status)}${run.finished_at ? ` · Завершено: ${escapeHtml(run.finished_at)}` : ''}</div>
+          <p class="text-[10px] text-amber-700 dark:text-amber-300" role="status">${escapeHtml(unknown)}</p>
+          <div class="ams-run-allocation-list">${allocationRows || '<p class="text-[10px] text-[var(--text-muted)]">Нет предложенных катушек.</p>'}</div>
+          <div class="flex flex-wrap items-end gap-1 mt-1">
+            <label class="min-w-0 flex-1 text-[10px] text-[var(--text-muted)]">Добавить физическую катушку
+              <select class="ams-run-spool mt-0.5 w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]" aria-label="Физическая катушка для расхода"><option value="">Выберите катушку</option>${spoolOptions}</select>
+            </label>
+            <button type="button" class="ams-run-add rounded border border-[var(--border-color)] px-2 py-1 text-xs text-[var(--text-main)] focus-visible:outline focus-visible:outline-2" data-run-index="${runIndex}">Добавить</button>
+          </div>
+          <label class="block mt-1 text-[10px] text-[var(--text-muted)]">Состояние печати
+            <select class="ams-run-status mt-0.5 w-full rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]" aria-label="Состояние печати">${[['completed','Завершена'],['cancelled','Отменена'],['failed','Ошибка']].map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${label}</option>`).join('')}</select>
+          </label>
+          <div class="ams-run-error text-xs text-rose-700 dark:text-rose-300" role="alert" aria-live="polite"></div>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <button type="button" class="ams-run-confirm rounded bg-cyan-700 px-2 py-1 text-xs text-white focus-visible:outline focus-visible:outline-2" data-action="confirm" data-run-index="${runIndex}">Подтвердить расход</button>
+            <button type="button" class="ams-run-confirm rounded border border-[var(--border-color)] px-2 py-1 text-xs text-[var(--text-main)] focus-visible:outline focus-visible:outline-2" data-action="no_usage" data-run-index="${runIndex}">Без расхода</button>
+          </div>
+        </article>`;
+      }).join('')}
+    </section>` : '';
+
   // AMS Trays Parsing & Display
   let amsHtml = '';
   if (/bambu|ams|p1s|x1c|combo/i.test(`${p.name} ${p.model || ''}`) || p.ams_data) {
@@ -359,6 +413,7 @@ export function renderPrinterCard(p, appState) {
           <div class="studio-ams-grid grid grid-cols-4 gap-1.5">
             ${traysGrid}
           </div>
+          ${amsRunReviewHtml}
         </div>
       `;
     } else {
@@ -386,6 +441,7 @@ export function renderPrinterCard(p, appState) {
           <div class="studio-ams-grid grid grid-cols-4 gap-1.5">
             ${emptySlots}
           </div>
+          ${amsRunReviewHtml}
         </div>
       `;
     }
@@ -484,6 +540,25 @@ export function renderPrinterCard(p, appState) {
   `;
 }
 
+export function bindAmsPrintRunControls(root, appState, onUpdate) {
+  root?.querySelectorAll('.ams-run-add').forEach(button => {
+    button.addEventListener('click', () => addAmsPrintRunAllocation(button, appState));
+  });
+  root?.querySelectorAll('.ams-run-confirm').forEach(button => {
+    button.addEventListener('click', () => confirmAmsPrintRun(button, appState, onUpdate));
+  });
+}
+
+if (typeof document !== 'undefined' && document.addEventListener && !document.__amsPrintRunControlsBound) {
+  document.__amsPrintRunControlsBound = true;
+  document.addEventListener('click', event => {
+    const addButton = event.target?.closest?.('.ams-run-add');
+    if (addButton) addAmsPrintRunAllocation(addButton, window.__APP_STATE__);
+    const confirmButton = event.target?.closest?.('.ams-run-confirm');
+    if (confirmButton) confirmAmsPrintRun(confirmButton, window.__APP_STATE__, window.refreshPrinterData);
+  });
+}
+
 /**
  * Renders the fleet of 3D printers with runtime metrics.
  */
@@ -509,8 +584,8 @@ export function renderAmsPendingPanel(appState) {
           <i data-lucide="scan-line" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-[var(--text-main)]">Новые катушки AMS</h3>
-          <p class="text-[11px] text-[var(--text-muted)]">Подтвердите обнаруженные материалы для точного учёта остатков</p>
+          <h3 class="text-sm font-semibold text-[var(--text-main)]">Катушки AMS требуют подтверждения</h3>
+          <p class="text-[11px] text-[var(--text-muted)]">Подтвердите обнаруженные материалы или вернитесь к отложенным записям</p>
         </div>
       </div>
       <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">${pending.length}</span>
@@ -523,10 +598,11 @@ export function renderAmsPendingPanel(appState) {
             <div class="min-w-0">
               <div class="text-xs font-semibold text-[var(--text-main)] truncate">${escapeHtml(item.printerName)} · ${escapeHtml(item.slot_label)}</div>
               <div class="text-[11px] font-mono text-[var(--text-muted)] truncate">${escapeHtml(item.sub_brand || 'Бренд не указан')} · ${escapeHtml(item.material || 'Материал не указан')}</div>
+              ${item.status === 'later' ? '<div class="text-[10px] font-semibold text-amber-700 dark:text-amber-300" role="status">Отложено · можно подтвердить сейчас</div>' : '<div class="text-[10px] text-[var(--text-muted)]" role="status">Требует подтверждения</div>'}
             </div>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap sm:justify-end">
-            <button type="button" onclick="window.openAmsPendingNewModal('${escapeHtml(item.printerId)}', '${escapeHtml(item.id)}')" class="btn-spring px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-cyan-600 hover:bg-cyan-500 text-white">Новая катушка</button>
+            ${item.rfid_issue === 'untagged_binding_conflict' ? '<span class="text-[10px] text-amber-700 dark:text-amber-300" role="status">В слоте уже учтена катушка. Выберите ранее использованную или отложите.</span>' : `<button type="button" onclick="window.openAmsPendingNewModal('${escapeHtml(item.printerId)}', '${escapeHtml(item.id)}')" class="btn-spring px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-cyan-600 hover:bg-cyan-500 text-white">Новая катушка</button>`}
             <button type="button" onclick="window.openAmsPendingExistingModal('${escapeHtml(item.printerId)}', '${escapeHtml(item.id)}')" class="btn-spring px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] hover:border-cyan-500">Ранее использованная</button>
             <button type="button" onclick="window.deferAmsPending('${escapeHtml(item.printerId)}', '${escapeHtml(item.id)}')" class="btn-spring px-2.5 py-1.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--text-main)]">Позже</button>
           </div>
@@ -1731,17 +1807,128 @@ export async function syncBambuAmsPending(appState, onUpdate) {
   }
 
   const results = await Promise.all(bambuPrinters.map(async printer => {
+    let data = appState.amsSyncByPrinter?.[String(printer.id)] || { pending: [], available_physical_spools: [] };
+    let runs = appState.amsPrintRunsByPrinter?.[String(printer.id)] || [];
     try {
-      const data = await apiJson(`/api/v1/printers/${printer.id}/bambu/ams/sync`);
-      return [String(printer.id), data];
+      data = await apiJson(`/api/v1/printers/${printer.id}/bambu/ams/sync`);
     } catch (error) {
       console.warn(`AMS sync unavailable for printer ${printer.id}:`, error.message);
-      return [String(printer.id), appState.amsSyncByPrinter?.[String(printer.id)] || { pending: [], available_physical_spools: [] }];
     }
+    try {
+      const runData = await apiJson(`/api/v1/printers/${printer.id}/bambu/ams/print-runs`);
+      runs = Array.isArray(runData.runs) ? runData.runs : [];
+    } catch (error) {
+      console.warn(`AMS print-run review unavailable for printer ${printer.id}:`, error.message);
+    }
+    return [String(printer.id), data, runs];
   }));
-  appState.amsSyncByPrinter = Object.fromEntries(results);
+  appState.amsSyncByPrinter = Object.fromEntries(results.map(([id, data]) => [id, data]));
+  appState.amsPrintRunsByPrinter = Object.fromEntries(results.map(([id, , runs]) => [id, runs]));
   renderAmsPendingPanel(appState);
   if (onUpdate) onUpdate();
+}
+
+export function addAmsPrintRunAllocation(button, appState) {
+  const card = button?.closest('[data-ams-run]');
+  const select = card?.querySelector('.ams-run-spool');
+  const selectedId = select?.value;
+  if (!selectedId) return;
+  const state = appState || window.__APP_STATE__;
+  const printerId = card.closest('[data-printer-id]')?.dataset.printerId;
+  const spool = state.amsSyncByPrinter?.[String(printerId)]?.available_physical_spools?.find(item => String(item.id) === String(selectedId));
+  if (!spool) return;
+  const list = card.querySelector('.ams-run-allocation-list');
+  const row = document.createElement('div');
+  row.className = 'mt-1 ams-run-allocation-row';
+  const spoolLabel = document.createElement('label');
+  spoolLabel.className = 'block text-[10px] text-[var(--text-muted)]';
+  spoolLabel.textContent = 'Катушка расхода';
+  const rowSelect = select.cloneNode(true);
+  rowSelect.className = 'ams-run-row-spool mt-0.5 w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]';
+  rowSelect.setAttribute('aria-label', 'Физическая катушка для расхода');
+  rowSelect.value = selectedId;
+  spoolLabel.append(rowSelect);
+  const gramsLabel = document.createElement('label');
+  gramsLabel.className = 'block text-[10px] text-[var(--text-muted)]';
+  gramsLabel.textContent = 'Фактический расход, г';
+  const input = document.createElement('input');
+  input.className = 'ams-run-grams mt-0.5 w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-main)]';
+  input.type = 'number'; input.min = '0'; input.step = '0.1'; input.inputMode = 'decimal';
+  input.setAttribute('aria-label', 'Фактический расход катушки, граммы');
+  gramsLabel.append(input); row.append(spoolLabel, gramsLabel);
+  if (!list.querySelectorAll('.ams-run-grams').length) list.innerHTML = '';
+  list.append(row); select.value = ''; input.focus();
+}
+
+export async function confirmAmsPrintRun(button, appState, onUpdate) {
+  const card = button?.closest('[data-ams-run]');
+  const state = appState || window.__APP_STATE__;
+  const printerId = card?.closest('[data-printer-id]')?.dataset.printerId;
+  const errorElement = card?.querySelector('.ams-run-error');
+  if (!card || !printerId) return;
+  const action = button.dataset.action;
+  const status = card.querySelector('.ams-run-status')?.value || 'completed';
+  const allocations = action === 'no_usage' ? [] : buildAmsPrintRunConfirmationAllocations([...card.querySelectorAll('.ams-run-allocation-row')]);
+  if (action === 'confirm' && (!allocations.length || allocations.some(item => !Number.isInteger(item.spool_id) || !Number.isInteger(item.physical_spool_id) || !Number.isFinite(item.grams_used) || item.grams_used <= 0 || ((item.unit_id == null) !== (item.tray_id == null))))) {
+    if (errorElement) errorElement.textContent = 'Укажите физическую катушку и фактический расход больше 0 г. Для нулевого расхода выберите «Без расхода».';
+    return;
+  }
+  if (errorElement) errorElement.textContent = '';
+  const confirmButtons = [...card.querySelectorAll('.ams-run-confirm')];
+  try {
+    const payload = await apiJson(`/api/v1/printers/${printerId}/bambu/ams/print-runs/${encodeURIComponent(card.dataset.amsRun)}/confirm`, jsonRequest('POST', { action, allocations, status }));
+    const runs = state.amsPrintRunsByPrinter?.[String(printerId)] || [];
+    state.amsPrintRunsByPrinter[String(printerId)] = runs.filter(run => String(run.run_key) !== card.dataset.amsRun);
+    card.remove?.();
+    showToast('Расход AMS подтверждён', action === 'no_usage' ? 'Зафиксировано отсутствие расхода.' : 'Фактический расход записан.', 'success');
+    if (onUpdate) await onUpdate();
+    else await syncBambuAmsPending(state);
+    return payload;
+  } catch (error) {
+    if (errorElement) errorElement.textContent = `Не удалось подтвердить расход: ${error.message}`;
+    showToast('Не удалось подтвердить расход AMS', error.message, 'error');
+    confirmButtons.forEach(control => control.focus?.());
+  }
+}
+
+function renderAmsRunSpoolOptions(physicalSpools, run, selectedPhysicalId = '') {
+  return physicalSpools.map(spool => {
+    const identity = getAmsRunHistoricalBinding(run, spool.id);
+    const selected = String(spool.id) === String(selectedPhysicalId) ? 'selected' : '';
+    const label = `${spool.brand || ''} ${spool.material || ''} · ${spool.color_name || spool.color_hex || ''} · ${Math.round(spool.remaining_weight || 0)} г`;
+    return `<option value="${escapeHtml(spool.id)}" data-spool-id="${escapeHtml(identity?.spool_id ?? spool.spool_id ?? '')}" data-unit-id="${escapeHtml(identity?.unit_id ?? '')}" data-tray-id="${escapeHtml(identity?.tray_id ?? '')}" ${selected}>${escapeHtml(label)}</option>`;
+  }).join('');
+}
+
+export function getAmsRunHistoricalBinding(run, physicalSpoolId) {
+  const snapshots = run?.snapshots || {};
+  const entries = [
+    ...(Array.isArray(snapshots.start) ? snapshots.start : []),
+    ...(Array.isArray(snapshots.finish) ? snapshots.finish : []),
+    ...(Array.isArray(run?.allocations) ? run.allocations : [])
+  ];
+  const matches = entries.filter(entry => entry &&
+    String(entry.physical_spool_id) === String(physicalSpoolId) &&
+    ['spool_id', 'physical_spool_id', 'unit_id', 'tray_id'].every(field => entry[field] != null && Number.isInteger(Number(entry[field]))));
+  const unique = new Map(matches.map(entry => [[entry.spool_id, entry.physical_spool_id, entry.unit_id, entry.tray_id].join(':'), entry]));
+  return unique.size === 1 ? [...unique.values()][0] : null;
+}
+
+export function buildAmsPrintRunConfirmationAllocations(rows) {
+  return rows.map(row => {
+    const input = row.querySelector('.ams-run-grams');
+    const spoolSelect = row.querySelector('.ams-run-row-spool');
+    const selected = spoolSelect?.selectedOptions?.[0];
+    const identity = selected?.dataset || {};
+    const unitId = identity.unitId;
+    const trayId = identity.trayId;
+    return {
+      spool_id: Number(identity.spoolId),
+      physical_spool_id: Number(spoolSelect?.value),
+      ...(unitId !== '' && trayId !== '' ? { unit_id: Number(unitId), tray_id: Number(trayId) } : {}),
+      grams_used: input?.value === '' ? NaN : Number(input?.value)
+    };
+  });
 }
 
 function getAmsPending(appState, printerId, pendingId) {
@@ -1761,17 +1948,26 @@ export function openAmsPendingNewModal(printerId, pendingId, appState) {
   document.getElementById('ams-new-color-name').value = item.color_hex || '';
   document.getElementById('ams-new-color-hex').value = safeColor(item.color_hex);
   const netto = Number(item.weight_netto) > 0 ? Number(item.weight_netto) : 1000;
-  const measured = Number.isFinite(Number(item.remain)) && item.remain !== null
+  const isRfid = Boolean(item.tag_uid || item.rfid_issue);
+  const measured = item.source_unit !== 'percent' && Number.isFinite(Number(item.remain)) && item.remain !== null
     ? Number(item.remain)
-    : Number.isFinite(Number(item.remain_percent)) && item.remain_percent !== null
+    : !isRfid && Number.isFinite(Number(item.remain_percent)) && item.remain_percent !== null
       ? netto * Number(item.remain_percent) / 100
-      : '';
+      : isRfid ? netto : '';
   document.getElementById('ams-new-weight-netto').value = netto;
-  const tare = item.tag_uid ? 237 : 220;
-  document.getElementById('ams-new-tare').textContent = `Вес пустой катушки: ${tare} г`;
-  const grossInput = document.getElementById('ams-new-weight-remaining');
-  grossInput.min = tare;
-  grossInput.value = measured === '' ? '' : Math.round(measured + tare);
+  document.getElementById('ams-new-weight-remaining').value = measured === '' ? '' : Math.round(measured * 100) / 100;
+  const remainingLabel = document.getElementById('ams-new-weight-remaining-label');
+  const weightNote = document.getElementById('ams-new-weight-note');
+  if (remainingLabel) remainingLabel.textContent = isRfid ? 'Стартовый учётный остаток, г' : 'Текущий остаток, г';
+  if (weightNote) {
+    const percent = Number.isFinite(Number(item.remain_percent)) && item.remain_percent !== null
+      ? ` AMS сообщает ${Math.round(Number(item.remain_percent))}%, но это не измерение массы.`
+      : '';
+    weightNote.textContent = isRfid
+      ? `Для RFID-катушки без достоверного остатка используется учётный старт ${netto} г.${percent} Если знаете фактический остаток, укажите его вручную.`
+      : '';
+    weightNote.classList.toggle('hidden', !isRfid);
+  }
   openModalWithAnimation('modal-ams-pending-new');
 }
 
@@ -1784,9 +1980,12 @@ export function openAmsPendingExistingModal(printerId, pendingId, appState) {
   document.getElementById('ams-existing-slot-title').textContent = `Слот AMS ${item.slot_label} · ${item.material || 'Материал'}`;
   const select = document.getElementById('ams-existing-spool-select');
   const physicalSpools = state.amsSyncByPrinter?.[String(printerId)]?.available_physical_spools || [];
-  select.innerHTML = physicalSpools.length
-    ? physicalSpools.map(spool => `<option value="${spool.id}">${escapeHtml(spool.brand)} ${escapeHtml(spool.material)} · ${escapeHtml(spool.color_name || spool.color_hex)} — ${Math.round(spool.remaining_weight || 0)} / ${Math.round(spool.initial_weight || 0)} г${spool.rfid_uid ? ` · RFID ${escapeHtml(spool.rfid_uid)}` : ''}</option>`).join('')
-    : '<option value="">Нет доступных физических катушек</option>';
+  const physicalCatalogIds = new Set(physicalSpools.map(spool => String(spool.spool_id)));
+  const legacySpools = (state.spools || []).filter(spool => !spool.is_archived && !physicalCatalogIds.has(String(spool.id)));
+  const physicalOptions = physicalSpools.map(spool => `<option value="physical:${escapeHtml(spool.id)}">${escapeHtml(spool.brand)} ${escapeHtml(spool.material)} · ${escapeHtml(spool.color_name || spool.color_hex)} — ${Math.round(spool.remaining_weight || 0)} / ${Math.round(spool.initial_weight || 0)} г${spool.rfid_uid ? ` · RFID ${escapeHtml(spool.rfid_uid)}` : ''} · физический экземпляр #${escapeHtml(spool.id)}</option>`).join('');
+  const legacyOptions = legacySpools.map(spool => `<option value="catalog:${escapeHtml(spool.id)}">${escapeHtml(spool.brand)} ${escapeHtml(spool.material)} · ${escapeHtml(spool.color_name || spool.color_hex)} — ${Math.round(spool.weight_remaining ?? spool.weight_netto ?? 0)} г · каталожная запись без физического экземпляра #${escapeHtml(spool.id)}</option>`).join('');
+  select.innerHTML = '<option value="">Выберите точную запись катушки</option>' +
+    (physicalOptions || legacyOptions ? `${physicalOptions}${legacyOptions}` : '<option value="" disabled>Нет доступных катушек</option>');
   openModalWithAnimation('modal-ams-pending-existing');
 }
 
@@ -1832,10 +2031,13 @@ export function submitAmsPendingExisting(e, appState, onUpdate) {
   e?.preventDefault();
   const printerId = document.getElementById('ams-existing-printer-id').value;
   const pendingId = document.getElementById('ams-existing-pending-id').value;
-  const physicalSpoolId = Number(document.getElementById('ams-existing-spool-select').value);
-  if (!physicalSpoolId) {
-    showToast('Выберите катушку', 'Нужен физический экземпляр катушки, а не запись каталога.', 'warning');
+  const selected = document.getElementById('ams-existing-spool-select').value;
+  if (!selected) {
+    showToast('Выберите катушку', 'Выберите физический экземпляр или явно помеченную каталожную запись.', 'warning');
     return;
   }
-  return resolveAmsPending(appState, printerId, pendingId, { action: 'existing', physical_spool_id: physicalSpoolId }, onUpdate);
+  const payload = selected.startsWith('catalog:')
+    ? { action: 'existing', spool_id: Number(selected.slice('catalog:'.length)) }
+    : { action: 'existing', physical_spool_id: Number(selected.slice('physical:'.length)) };
+  return resolveAmsPending(appState || window.__APP_STATE__, printerId, pendingId, payload, onUpdate);
 }
