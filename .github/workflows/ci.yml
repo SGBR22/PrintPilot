@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - main
-      - codex/backend
-      - kimi/frontend
-      - antigravity/qa
+      - "redesign/**"
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - "redesign/**"
 
 permissions:
   contents: read
