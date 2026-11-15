@@ -3,19 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0b1220">
-  <title>PrintPilot Studio v0.4.2 — Инженерный кокпит 3D-печати</title>
-  
+  <meta name="theme-color" content="#F5F5F1">
+  <title>PrintPilot</title>
+
   <script>
     (function() {
-      var saved = localStorage.getItem('printpilot_theme');
-      if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-        document.documentElement.classList.add('dark');
-      }
+      try {
+        var saved = localStorage.getItem('printpilot_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+        if (localStorage.getItem('printpilot_density') === 'compact') {
+          document.documentElement.setAttribute('data-density', 'compact');
+        }
+      } catch (error) { /* storage can be blocked; the shell still renders */ }
     })();
   </script>
   <link rel="stylesheet" href="/static/css/tailwind.css">
   <link rel="stylesheet" href="/static/css/cockpit.css">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/layout.css">
+  <link rel="stylesheet" href="/static/css/components/controls.css">
+  <link rel="stylesheet" href="/static/css/components/dialog.css">
   <script src="/static/vendor/lucide.min.js" defer></script>
   <script src="/static/vendor/anime.min.js" defer></script>
   <script src="/static/vendor/chart.umd.js" defer></script>
@@ -23,245 +33,94 @@
   <script type="module" src="/static/js/app.js"></script>
 </head>
 
-<body class="bg-[var(--bg-base)] text-[var(--text-main)] font-sans antialiased h-screen w-screen overflow-hidden flex bg-dot-grid">
+<body class="pp-body pp-scope">
+  <a class="pp-skip" href="#pp-main">К содержимому</a>
 
+  <div id="pp-shell" class="pp-shell" data-rail="closed" data-section="dashboard">
 
-  <!-- =============================================================== -->
-  <!-- 1. COLLAPSIBLE ERGONOMIC SIDEBAR (Left Navigation)              -->
-  <!-- =============================================================== -->
-  <aside id="app-sidebar" aria-label="Основная панель навигации" class="h-full bg-[var(--bg-surface)] border-r border-[var(--border-color)] flex flex-col justify-between z-30 relative select-none">
+    <!-- Icon rail: 64 px, expands to 232 px with labels -->
+    <nav id="pp-rail" class="pp-rail" aria-label="Разделы">
+      <div class="pp-rail__brand">
+        <svg class="pp-icon pp-icon-lg pp-icon-logo" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-logo"/></svg>
+        <span class="pp-rail__name">PrintPilot</span>
+      </div>
+      <div id="pp-rail-nav" class="pp-rail__nav"></div>
+      <button id="pp-rail-toggle" class="pp-rail__toggle" type="button" aria-controls="pp-rail" aria-expanded="false" aria-label="Развернуть меню" title="Свернуть или развернуть меню">
+        <svg class="pp-icon" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-panel-left-open"/></svg>
+        <span class="pp-rail__label">Свернуть</span>
+      </button>
+    </nav>
 
-    <!-- Branding & Navigation -->
-    <div class="flex flex-col p-3 space-y-4">
+    <!-- Top bar: page title and the command palette -->
+    <div class="pp-topbar" role="banner">
+      <h1 id="context-section-title" class="pp-topbar__title">Обзор</h1>
+      <button id="pp-palette-btn" class="pp-palette-btn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
+        <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-search"/></svg>
+        <span class="pp-palette-btn__text">Поиск и команды</span>
+        <kbd class="pp-kbd" aria-hidden="true">Ctrl K</kbd>
+      </button>
+    </div>
 
-      <!-- Brand Row -->
-      <div class="flex items-center justify-between h-10 px-1.5">
-        <div class="sidebar-brand flex items-center gap-2.5 overflow-hidden">
-          <div class="w-8 h-8 rounded-[10px] bg-[var(--accent-primary)] flex items-center justify-center text-white shrink-0">
-            <i data-lucide="layers" class="w-4 h-4"></i>
-          </div>
-          <div class="sidebar-text min-w-0 flex items-center gap-1.5">
-            <span class="font-semibold tracking-tight text-sm text-[var(--text-main)] whitespace-nowrap">PrintPilot</span>
-            <span class="text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-md bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0 whitespace-nowrap">v0.4.2</span>
-          </div>
+    <!-- Section toolbar: sub-sections, filters and the one primary action -->
+    <div id="pp-toolbar" class="pp-toolbar">
+      <nav id="pp-toolbar-tabs" class="pp-tabs" aria-label="Подразделы" hidden></nav>
+
+      <div id="context-filter-row" class="pp-toolbar__controls" hidden>
+        <div class="pp-search">
+          <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-search"/></svg>
+          <input type="search" id="global-search-input" class="pp-field pp-field-search" autocomplete="off"
+                 aria-label="Поиск по катушкам: бренд, цвет, тип пластика" placeholder="Бренд, цвет, пластик"
+                 oninput="window.handleGlobalSearch(this.value)">
         </div>
-
-        <button id="sidebar-toggle-btn"
-                onclick="window.toggleSidebar()"
-                class="btn-spring p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-card-hover)] transition-colors shrink-0"
-                title="Свернуть / развернуть меню"
-                aria-label="Свернуть или развернуть меню"
-                aria-expanded="true">
-          <i id="sidebar-toggle-icon" data-lucide="panel-left-close" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <!-- Navigation Links -->
-      <nav aria-label="Разделы" class="space-y-1">
-        <p class="sidebar-text px-3 pb-1 text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--text-subtle)] select-none">Основное</p>
-
-        <!-- Dashboard -->
-        <button id="nav-btn-dashboard"
-                onclick="window.switchTab('dashboard')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] text-white shadow-sm transition-all"
-                title="Главная панель (Dashboard)" aria-current="page">
-          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">Главная</span>
-        </button>
-
-        <!-- Spool Vault -->
-        <button id="nav-btn-spools"
-                onclick="window.switchTab('spools')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-main)] transition-all"
-                title="Катушки (Spool Vault)">
-          <i data-lucide="disc" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">Катушки</span>
-          <span id="badge-spool-count" class="sidebar-badge text-xs font-mono px-1.5 py-0.5 rounded bg-white/20 text-white font-bold">0</span>
-        </button>
-
-        <!-- Fleet Hub -->
-        <button id="nav-btn-printers"
-                onclick="window.switchTab('printers')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-main)] transition-all"
-                title="Парк станков и ТО (Fleet Hub)">
-          <i data-lucide="cpu" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">Принтеры</span>
-          <span id="badge-maint-alert" class="sidebar-badge hidden text-xs font-mono px-1.5 py-0.5 rounded bg-rose-500 text-white font-bold animate-pulse">0</span>
-        </button>
-
-        <!-- Print Ops -->
-        <button id="nav-btn-ops"
-                onclick="window.switchTab('ops')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-main)] transition-all"
-                title="Печать и Задания (Print Ops)">
-          <i data-lucide="printer" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">Печать</span>
-        </button>
-
-        <div class="nav-divider sidebar-text">Рабочее пространство</div>
-
-        <!-- History -->
-        <button id="nav-btn-history"
-                onclick="window.switchTab('history')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-main)] transition-all"
-                title="История изменений">
-          <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">История</span>
-        </button>
-
-        <!-- Settings -->
-        <button id="nav-btn-settings"
-                onclick="window.switchTab('settings')"
-                class="sidebar-nav-btn btn-spring w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-main)] transition-all"
-                title="Тарифы и резервные копии">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4 shrink-0"></i>
-          <span class="sidebar-text flex-1 text-left truncate">Настройки</span>
-        </button>
-      </nav>
-
-    </div>
-
-    <!-- Bottom Cluster: Theme, Backend Status, Notifications -->
-    <div class="p-3 border-t border-[var(--border-color)] space-y-1.5">
-
-      <!-- Theme Switch -->
-      <button id="theme-toggle-btn"
-              onclick="window.toggleTheme()"
-              class="sidebar-footer-item btn-spring w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-card-hover)] transition-colors border border-[var(--border-color)]"
-              title="Переключить тему оформления">
-        <i id="theme-toggle-icon" data-lucide="sun" class="w-4 h-4 text-amber-500 shrink-0"></i>
-        <span id="theme-toggle-text" class="sidebar-text truncate font-medium">Светлая тема</span>
-      </button>
-
-      <!-- Connection Status Badge -->
-      <button id="backend-status-badge"
-           type="button"
-           onclick="window.checkBackendHealth()"
-           class="sidebar-footer-item flex items-center gap-2 px-3 py-2 rounded-xl text-[11px] font-mono text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 cursor-pointer"
-           title="Идет проверка базы данных и телеметрии"
-           aria-label="Проверка соединения">
-        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-        <span id="backend-status-db" class="sidebar-text truncate">● Проверка API…</span>
-      </button>
-
-      <!-- Notification Settings -->
-      <button onclick="window.openNotificationSettingsModal()"
-              class="sidebar-footer-item btn-spring w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-card-hover)] transition-colors"
-              title="Настройки оповещений Telegram & Webhook"
-              aria-label="Настройки уведомлений">
-        <i data-lucide="bell" class="w-4 h-4 text-cyan-500 shrink-0"></i>
-        <span class="sidebar-text truncate font-medium">Уведомления</span>
-      </button>
-
-    </div>
-
-  </aside>
-
-  <!-- =============================================================== -->
-  <!-- 2. MAIN WORKSPACE CONTAINER (100% Fullscreen Layout)            -->
-  <!-- =============================================================== -->
-  <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0">
-
-    <!-- Top Contextual Bar (Sticky Header) -->
-    <header class="h-14 pl-6 pr-4 border-b border-[var(--border-color)] bg-[var(--bg-surface)] flex items-center justify-between gap-4 shrink-0 z-20">
-
-      <!-- Breadcrumb-style Section Title -->
-      <div class="flex flex-col justify-center min-w-0">
-        <span class="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--text-subtle)] leading-3 select-none">PrintPilot Studio</span>
-        <h2 id="context-section-title" class="text-sm font-semibold tracking-tight text-[var(--text-main)] truncate leading-5">
-          Хранилище катушек (Spool Vault)
-        </h2>
-      </div>
-
-      <!-- Center: Fast Live Search Input (Ctrl+K) -->
-      <div class="flex-1 max-w-md relative hidden sm:block">
-        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none"></i>
-        <input type="text"
-               id="global-search-input"
-               oninput="window.handleGlobalSearch(this.value)"
-               aria-label="Поиск по текущему разделу"
-               placeholder="Поиск по бренду, цвету, типу пластика... (Ctrl+K)"
-               class="w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg pl-8 pr-14 py-1.5 text-xs text-[var(--text-main)] placeholder-[var(--text-subtle)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors">
-        <kbd class="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-color)] text-[10px] font-mono text-[var(--text-muted)]">Ctrl K</kbd>
-      </div>
-
-      <!-- Right Side: Primary CTA & Quick Actions -->
-      <div class="flex items-center gap-2 shrink-0">
-
-        <!-- Preflight Weight Quick Filter -->
-        <div class="flex items-center gap-1.5 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-2.5 py-1.5 text-xs"
-             title="Фильтр катушек по весу для печати">
-          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-cyan-500 shrink-0"></i>
-          <span class="text-[11px] font-mono text-[var(--text-muted)] hidden md:inline">Задание:</span>
-          <input type="number"
-                 id="vault-preflight-input"
-                 aria-label="Минимальный вес для фильтра катушек в граммах"
-                 min="1"
-                 placeholder="Вес г..."
-                 oninput="window.handlePreflightInputChange(this.value)"
-                 class="w-16 bg-transparent border-b border-transparent focus:border-cyan-500 px-1 text-xs text-cyan-600 dark:text-cyan-400 font-mono tabular-numbers focus:outline-none">
-          <button id="clear-preflight-btn" onclick="window.clearPreflight()" class="hidden text-[var(--text-muted)] hover:text-[var(--text-main)]">
-            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        <div class="pp-chips" role="group" aria-label="Тип пластика">
+          <button type="button" class="pp-chip" data-material="ALL" aria-pressed="true">Все</button>
+          <button type="button" class="pp-chip" data-material="PLA" aria-pressed="false">PLA</button>
+          <button type="button" class="pp-chip" data-material="PETG" aria-pressed="false">PETG</button>
+          <button type="button" class="pp-chip" data-material="ABS" aria-pressed="false">ABS/ASA</button>
+          <button type="button" class="pp-chip" data-material="TPU" aria-pressed="false">TPU</button>
+          <button type="button" class="pp-chip" data-material="PA-CF" aria-pressed="false">PA-CF</button>
+        </div>
+        <select id="spool-status-filter" class="pp-field" aria-label="Фильтр по остатку" onchange="window.filterSpools()">
+          <option value="ALL">Все запасы</option>
+          <option value="IN_STOCK">В наличии</option>
+          <option value="LOW_STOCK">Дефицит &lt;150 г</option>
+          <option value="EMPTY">Закончились</option>
+        </select>
+        <select id="spool-sort-select" class="pp-field" aria-label="Сортировка" onchange="window.filterSpools()">
+          <option value="weight_asc">По остатку ↑</option>
+          <option value="weight_desc">По остатку ↓</option>
+          <option value="brand">По бренду</option>
+          <option value="material">По материалу</option>
+        </select>
+        <div class="pp-inline-field" title="Показать катушки, которых хватит на задание этого веса">
+          <label for="vault-preflight-input">Хватит на</label>
+          <input type="number" id="vault-preflight-input" class="pp-field pp-field-num" min="1" inputmode="numeric" placeholder="г"
+                 aria-label="Хватит на задание весом, граммов" oninput="window.handlePreflightInputChange(this.value)">
+          <button id="clear-preflight-btn" class="pp-icon-btn" type="button" hidden aria-label="Сбросить фильтр по весу" onclick="window.clearPreflight()">
+            <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-x"/></svg>
           </button>
         </div>
-
-        <!-- Primary Context CTA Button -->
-        <button id="context-primary-cta"
-                class="btn-spring flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] hover:opacity-90 text-white shadow-sm transition-all">
-          <i id="context-primary-cta-icon" data-lucide="disc" class="w-3.5 h-3.5"></i>
-          <span id="context-primary-cta-text">Новая катушка</span>
-        </button>
-
-      </div>
-
-    </header>
-
-    <!-- Context Filter Row (Material Chips + View Controls) -->
-    <div id="context-filter-row" class="px-6 py-2 border-b border-[var(--border-color)] bg-[var(--bg-surface)] flex items-center gap-1.5 overflow-x-auto shrink-0 select-none">
-      <span class="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--text-subtle)] mr-1.5 shrink-0">Фильтр</span>
-      <button onclick="window.setMaterialFilter('ALL')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-600 dark:text-cyan-400">ALL</button>
-      <button onclick="window.setMaterialFilter('PLA')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">PLA</button>
-      <button onclick="window.setMaterialFilter('PETG')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">PETG</button>
-      <button onclick="window.setMaterialFilter('ABS')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">ABS/ASA</button>
-      <button onclick="window.setMaterialFilter('TPU')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">TPU</button>
-      <button onclick="window.setMaterialFilter('PA-CF')" class="mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">PA-CF</button>
-
-      <div class="ml-auto flex items-center gap-2 pl-3 shrink-0">
-        <select id="spool-status-filter" onchange="window.filterSpools()" class="custom-select-arrow bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-2.5 py-1 text-xs text-[var(--text-main)] font-mono focus:outline-none focus:border-[var(--accent-primary)]" title="Фильтр по остатку">
-          <option value="ALL">Все запасы</option>
-          <option value="IN_STOCK">В наличии (>0г)</option>
-          <option value="LOW_STOCK">Дефицит (&lt;150г)</option>
-          <option value="EMPTY">Закончились (0г)</option>
-        </select>
-
-        <button id="btn-toggle-spool-archive"
-                type="button"
-                onclick="window.toggleSpoolArchiveView()"
-                class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors"
-                aria-pressed="false">
-          Архив
-        </button>
-
-        <div class="hidden md:flex items-center gap-1.5 pl-2 border-l border-[var(--border-subtle)]">
-          <label class="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--text-subtle)]">Сортировка</label>
-          <select id="spool-sort-select" onchange="window.filterSpools()" class="custom-select-arrow bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-2.5 py-1 text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--accent-primary)] font-mono">
-            <option value="weight_asc">По остатку (меньше &rarr; больше)</option>
-            <option value="weight_desc">По остатку (больше &rarr; меньше)</option>
-            <option value="brand">По бренду (А &rarr; Я)</option>
-            <option value="material">По материалу</option>
-          </select>
-        </div>
-
-        <div class="flex items-center border border-[var(--border-color)] rounded-lg p-0.5 bg-[var(--bg-card)]">
-          <button id="view-toggle-grid" onclick="window.setSpoolsViewMode('grid')" class="view-toggle-btn active" title="Вид карточек" aria-label="Вид сетки"><i data-lucide="layout-grid" class="w-3.5 h-3.5"></i></button>
-          <button id="view-toggle-table" onclick="window.setSpoolsViewMode('table')" class="view-toggle-btn" title="Компактная таблица" aria-label="Табличный вид"><i data-lucide="table" class="w-3.5 h-3.5"></i></button>
+        <button id="btn-toggle-spool-archive" class="pp-chip" type="button" aria-pressed="false" onclick="window.toggleSpoolArchiveView()">Архив</button>
+        <div class="pp-seg" role="group" aria-label="Вид списка">
+          <button id="view-toggle-grid" class="pp-seg__btn active" type="button" onclick="window.setSpoolsViewMode('grid')" title="Карточки" aria-label="Вид: карточки">
+            <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-layout-grid"/></svg>
+          </button>
+          <button id="view-toggle-table" class="pp-seg__btn" type="button" onclick="window.setSpoolsViewMode('table')" title="Таблица" aria-label="Вид: таблица">
+            <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-table"/></svg>
+          </button>
         </div>
       </div>
+
+      <span class="pp-toolbar__spacer"></span>
+      <button id="context-primary-cta" class="pp-btn pp-btn-primary" type="button">
+        <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-plus"/></svg>
+        <span id="context-primary-cta-text">Записать печать</span>
+      </button>
     </div>
 
-    <!-- Scrollable Workspace Body -->
-    <main class="flex-1 overflow-y-auto p-6 space-y-6 w-full">
-
+    <!-- Work area: legacy screens (v0.4) live here until they are rewritten -->
+    <div id="pp-main" class="pp-main" role="main" tabindex="-1">
+      <div class="pp-view">
       <!-- ============================================================= -->
       <!-- SECTION 0: DASHBOARD (PRIMARY ENGINEERING COCKPIT)           -->
       <!-- ============================================================= -->
@@ -273,9 +132,6 @@
       <!-- SECTION 1: SPOOL VAULT (WITH EMBEDDED ANALYTICS)              -->
       <!-- ============================================================= -->
       <section id="tab-content-spools" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header">
-          <div><div class="studio-eyebrow">Material library / Live inventory</div><h1>Материалы.</h1><p>Цвет, запас и готовность каждой катушки — в одном рабочем пространстве.</p></div>
-        </div>
 
         <!-- Embedded Spool Vault Analytics Banner -->
         <div class="spotlight-card p-5 border border-[var(--border-color)]">
@@ -384,7 +240,6 @@
       <!-- SECTION 2: FLEET HUB (PARK & MAINTENANCE WITH KPI HEADER)     -->
       <!-- ============================================================= -->
       <section id="tab-content-printers" class="tab-content hidden space-y-8">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Fleet / Telemetry / AMS</div><h1>Производство.</h1><p>Состояние оборудования и материалов AMS в реальном времени.</p></div></div>
 
         <!-- Fleet Analytics Header Banner -->
         <div class="spotlight-card p-5 border border-[var(--border-color)] space-y-4">
@@ -483,7 +338,6 @@
       <!-- SECTION 3: PRINT OPS (INTERACTIVE 3MF PREVIEW & LOGGING)      -->
       <!-- ============================================================= -->
       <section id="tab-content-ops" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Print operations / Preflight</div><h1>Новая печать.</h1><p>От файла слайсера до точной себестоимости и списания материала.</p></div></div>
 
         <!-- Interactive 3MF Preview Card (Dynamic Container) -->
         <div id="ops-3mf-preview-card" class="hidden"></div>
@@ -656,7 +510,6 @@
       <!-- SECTION 4: HISTORY (WORKSPACE)                                -->
       <!-- ============================================================= -->
       <section id="tab-content-history" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Workspace / Audit trail</div><h1>История.</h1><p>Каждое движение материала и обслуживание оборудования.</p></div></div>
         <p id="history-status" class="section-description" role="status"></p>
 
         <div class="data-panel">
@@ -705,7 +558,6 @@
       <!-- SECTION 5: SETTINGS (WORKSPACE)                               -->
       <!-- ============================================================= -->
       <section id="tab-content-settings" class="tab-content hidden space-y-6">
-        <div class="studio-dashboard-header"><div><div class="studio-eyebrow">Studio / Preferences</div><h1>Настройки.</h1><p>Экономика производства, данные и резервное копирование.</p></div></div>
         <div class="settings-grid">
           <div class="data-panel settings-panel">
             <h2><i data-lucide="calculator" class="w-4 h-4 inline-block align-[-2px] mr-1.5 text-emerald-500"></i>Стоимость печати</h2>
@@ -737,8 +589,36 @@
           <div id="printer-rates"></div>
         </div>
       </section>
-    </main>
+      </div>
+    </div>
 
+    <!-- Status bar: database, telemetry freshness, theme, density, notifications -->
+    <div id="pp-statusbar" class="pp-statusbar" role="contentinfo">
+      <button id="backend-status-badge" class="pp-status" type="button" data-state="checking"
+              onclick="window.checkBackendHealth()" title="Проверка базы данных и телеметрии. Нажмите, чтобы повторить."
+              aria-label="Проверка соединения. Повторить">
+        <span class="pp-dot" aria-hidden="true"></span>
+        <span id="backend-status-db">Проверка API…</span>
+      </button>
+      <span id="pp-status-telemetry" class="pp-status pp-status-static" data-state="empty" role="status"
+            title="Свежесть телеметрии считается по времени последнего ответа принтера">
+        <span class="pp-dot" aria-hidden="true"></span>
+        <span id="pp-status-telemetry-text">Принтеры: нет данных</span>
+      </span>
+      <span class="pp-statusbar__spacer"></span>
+      <button id="theme-toggle-btn" class="pp-status" type="button" onclick="window.toggleTheme(event)" title="Переключить тему оформления" aria-label="Включить тёмную тему">
+        <svg id="theme-toggle-icon" class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-moon"/></svg>
+        <span id="theme-toggle-text" class="pp-status__label">Тёмная тема</span>
+      </button>
+      <button id="pp-density-btn" class="pp-status" type="button" aria-pressed="false" title="Плотность таблиц и списков">
+        <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-list"/></svg>
+        <span class="pp-status__label">Плотность: <span id="pp-density-text">Обычно</span></span>
+      </button>
+      <button id="pp-notify-btn" class="pp-status" type="button" title="Настройки уведомлений Telegram и Webhook" aria-label="Настройки уведомлений">
+        <svg class="pp-icon pp-icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons/sprite.svg#pp-bell"/></svg>
+        <span class="pp-status__label">Уведомления</span>
+      </button>
+    </div>
   </div>
 
   <!-- =============================================================== -->

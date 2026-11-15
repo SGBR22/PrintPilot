@@ -5,9 +5,10 @@
     "build": "npm run build:css && npm run copy:vendor",
     "build:css": "tailwindcss -c tailwind.config.cjs -i src/print_pilot/static/css/tailwind.input.css -o src/print_pilot/static/css/tailwind.css --minify",
     "copy:vendor": "node scripts/copy_frontend_vendor.cjs",
-    "test": "node --import ./tests/frontend/harness/register.mjs --test tests/frontend/test_frontend.cjs tests/frontend/harness.test.mjs",
+    "test": "node --import ./tests/frontend/harness/register.mjs --test tests/frontend/test_frontend.cjs tests/frontend/*.test.mjs",
     "build:icons": "node scripts/build_icon_sprite.cjs",
-    "verify:tokens": "python scripts/verify_tokens.py"
+    "verify:tokens": "python scripts/verify_tokens.py",
+    "test:coverage": "node --import ./tests/frontend/harness/register.mjs --test --experimental-test-coverage --test-coverage-include=src/print_pilot/static/js/core/**/*.js --test-coverage-include=src/print_pilot/static/js/ui/**/*.js --test-coverage-include=src/print_pilot/static/js/views/**/*.js --test-coverage-lines=80 tests/frontend/test_frontend.cjs tests/frontend/*.test.mjs"
   },
   "devDependencies": {
     "animejs": "3.2.2",

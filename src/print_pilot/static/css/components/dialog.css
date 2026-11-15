@@ -1,0 +1,74 @@
+/* Native <dialog> layers: confirmation dialog and the command palette.
+   Opening springs in, closing is faster (plan 4.5). Tokens only. */
+
+.pp-dialog, .pp-palette {
+  padding: 0; border: 1px solid var(--pp-border); border-radius: var(--pp-radius-lg);
+  background: var(--pp-raised); color: var(--pp-text); box-shadow: var(--pp-shadow-2);
+  z-index: var(--pp-z-dialog);
+  opacity: 0; transform: scale(0.98);
+  transition: opacity var(--pp-dur-fast) var(--pp-ease-out), transform var(--pp-dur-fast) var(--pp-ease-out),
+    overlay var(--pp-dur-fast) allow-discrete, display var(--pp-dur-fast) allow-discrete;
+}
+.pp-dialog[open], .pp-palette[open] {
+  opacity: 1; transform: none;
+  transition-duration: var(--pp-dur-base);
+  transition-timing-function: var(--pp-ease-spring);
+}
+@starting-style {
+  .pp-dialog[open], .pp-palette[open] { opacity: 0; transform: scale(0.98); }
+}
+.pp-dialog::backdrop, .pp-palette::backdrop {
+  background: var(--pp-scrim); opacity: 0;
+  transition: opacity var(--pp-dur-fast) var(--pp-ease-out), overlay var(--pp-dur-fast) allow-discrete, display var(--pp-dur-fast) allow-discrete;
+}
+.pp-dialog[open]::backdrop, .pp-palette[open]::backdrop { opacity: 1; }
+@starting-style {
+  .pp-dialog[open]::backdrop, .pp-palette[open]::backdrop { opacity: 0; }
+}
+
+.pp-dialog { width: min(420px, calc(100vw - 32px)); }
+.pp-dialog__body { padding: var(--pp-space-5) var(--pp-space-5) var(--pp-space-3); display: flex; flex-direction: column; gap: var(--pp-space-2); }
+.pp-dialog__title { font-size: var(--pp-fs-lg); font-weight: var(--pp-fw-semibold); }
+.pp-dialog__text { color: var(--pp-text-muted); }
+.pp-dialog__actions { display: flex; justify-content: flex-end; gap: var(--pp-space-2); padding: var(--pp-space-3) var(--pp-space-5) var(--pp-space-5); }
+
+/* Command palette */
+.pp-palette {
+  width: min(640px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 96px));
+  margin: 12vh auto 0; overflow: hidden; z-index: var(--pp-z-palette);
+}
+.pp-palette[open] { display: flex; flex-direction: column; }
+.pp-palette__head {
+  display: flex; align-items: center; gap: var(--pp-space-3);
+  padding: 0 var(--pp-space-4); height: 52px; border-bottom: 1px solid var(--pp-border); color: var(--pp-text-muted);
+}
+.pp-palette__input {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--pp-text);
+  font-size: var(--pp-fs-md);
+}
+.pp-palette__input:focus-visible { outline: none; }
+.pp-palette__head:focus-within { box-shadow: inset 0 -2px 0 var(--pp-focus-ring); }
+.pp-palette__list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--pp-space-2); }
+.pp-palette__group {
+  padding: var(--pp-space-2) var(--pp-space-3) var(--pp-space-1);
+  font-size: var(--pp-fs-xs); font-weight: var(--pp-fw-semibold); color: var(--pp-text-subtle);
+}
+.pp-palette__item {
+  display: flex; align-items: center; gap: var(--pp-space-3);
+  min-height: 40px; padding: 0 var(--pp-space-3); border-radius: var(--pp-radius-md);
+  color: var(--pp-text); cursor: pointer;
+}
+.pp-palette__item[aria-selected="true"] { background: var(--pp-accent-soft); color: var(--pp-accent-text); }
+.pp-palette__noicon { width: 16px; flex: none; }
+.pp-palette__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-palette__sub { font-size: var(--pp-fs-sm); color: var(--pp-text-muted); white-space: nowrap; }
+.pp-palette__empty { padding: var(--pp-space-5) var(--pp-space-3); text-align: center; color: var(--pp-text-muted); }
+.pp-palette__foot {
+  display: flex; gap: var(--pp-space-4); padding: var(--pp-space-2) var(--pp-space-4);
+  border-top: 1px solid var(--pp-border); font-size: var(--pp-fs-xs); color: var(--pp-text-subtle);
+}
+
+@media (max-width: 640px) {
+  .pp-palette { margin-top: 8px; }
+  .pp-palette__foot { display: none; }
+}

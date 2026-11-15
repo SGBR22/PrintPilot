@@ -1,0 +1,78 @@
+/* Shell-level controls: buttons, chips, fields, segmented switch, tabs, kbd.
+   Stage 3 of the redesign extends this set; names are final (pp-*). Tokens only. */
+
+.pp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--pp-space-2);
+  height: var(--pp-control-h); min-width: 32px; padding: 0 var(--pp-space-4);
+  border: 1px solid transparent; border-radius: var(--pp-radius-md);
+  font-size: var(--pp-fs-sm); font-weight: var(--pp-fw-semibold); line-height: 1; white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--pp-dur-fast) var(--pp-ease-out), border-color var(--pp-dur-fast) var(--pp-ease-out),
+    transform var(--pp-dur-instant) var(--pp-ease-out);
+}
+.pp-btn:active { transform: scale(0.98); }
+.pp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.pp-btn-primary { background: var(--pp-accent); color: var(--pp-on-accent); }
+.pp-btn-primary:hover { background: var(--pp-accent-hover); }
+.pp-btn-secondary { background: var(--pp-surface); color: var(--pp-text); border-color: var(--pp-border-strong); }
+.pp-btn-secondary:hover { background: var(--pp-neutral-soft); }
+.pp-btn-danger { background: var(--pp-danger); color: var(--pp-on-accent); }
+.pp-btn-danger:hover { filter: brightness(0.92); }
+
+.pp-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 0; border-radius: var(--pp-radius-sm);
+  background: transparent; color: var(--pp-text-muted); cursor: pointer;
+}
+.pp-icon-btn:hover { background: var(--pp-neutral-soft); color: var(--pp-text); }
+
+.pp-field {
+  height: var(--pp-control-h); padding: 0 var(--pp-space-3);
+  border: 1px solid var(--pp-border-strong); border-radius: var(--pp-radius-md);
+  background: var(--pp-surface); color: var(--pp-text); font-size: var(--pp-fs-sm);
+  transition: border-color var(--pp-dur-fast) var(--pp-ease-out);
+}
+.pp-field:hover { border-color: var(--pp-text-muted); }
+.pp-field::placeholder { color: var(--pp-text-subtle); opacity: 1; }
+.pp-field-num { width: 72px; font-family: var(--pp-font-mono); font-variant-numeric: tabular-nums; }
+.pp-field-search { width: 190px; padding-left: 34px; }
+.pp-search { position: relative; display: inline-flex; align-items: center; }
+.pp-search > .pp-icon { position: absolute; left: var(--pp-space-3); color: var(--pp-text-subtle); pointer-events: none; }
+
+.pp-inline-field { display: inline-flex; align-items: center; gap: var(--pp-space-2); font-size: var(--pp-fs-sm); color: var(--pp-text-muted); }
+
+.pp-chips { display: inline-flex; align-items: center; gap: var(--pp-space-1); flex-wrap: wrap; }
+.pp-chip {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 var(--pp-space-3);
+  border: 1px solid var(--pp-border-strong); border-radius: 14px;
+  background: var(--pp-surface); color: var(--pp-text-muted);
+  font-size: var(--pp-fs-sm); font-weight: var(--pp-fw-medium); cursor: pointer; white-space: nowrap;
+  transition: background-color var(--pp-dur-fast) var(--pp-ease-out), color var(--pp-dur-fast) var(--pp-ease-out), border-color var(--pp-dur-fast) var(--pp-ease-out);
+}
+.pp-chip:hover { color: var(--pp-text); background: var(--pp-neutral-soft); }
+.pp-chip[aria-pressed="true"] { background: var(--pp-accent-soft); border-color: var(--pp-accent); color: var(--pp-accent-text); }
+
+.pp-seg { display: inline-flex; padding: 2px; border: 1px solid var(--pp-border-strong); border-radius: var(--pp-radius-md); background: var(--pp-sunken); }
+.pp-seg__btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 28px; border: 0; border-radius: var(--pp-radius-sm);
+  background: transparent; color: var(--pp-text-muted); cursor: pointer;
+}
+.pp-seg__btn:hover { color: var(--pp-text); }
+.pp-seg__btn.active { background: var(--pp-surface); color: var(--pp-accent-text); box-shadow: var(--pp-shadow-1); }
+
+.pp-tabs { display: inline-flex; align-items: center; gap: var(--pp-space-1); }
+.pp-tab {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 var(--pp-space-3);
+  border-radius: var(--pp-radius-sm); color: var(--pp-text-muted); text-decoration: none;
+  font-size: var(--pp-fs-sm); font-weight: var(--pp-fw-medium);
+  transition: background-color var(--pp-dur-fast) var(--pp-ease-out), color var(--pp-dur-fast) var(--pp-ease-out);
+}
+.pp-tab:hover { background: var(--pp-neutral-soft); color: var(--pp-text); }
+.pp-tab[aria-current="page"] { background: var(--pp-accent-soft); color: var(--pp-accent-text); }
+
+.pp-kbd {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+  border: 1px solid var(--pp-border); border-radius: 4px; background: var(--pp-surface);
+  font-family: var(--pp-font-mono); font-size: var(--pp-fs-xs); color: var(--pp-text-muted);
+}

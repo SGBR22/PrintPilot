@@ -96,6 +96,10 @@ import {
 
 import { renderDashboard } from './dashboard.js?v=2';
 
+import { createRouter, hashForTab } from './core/router.js';
+import { initShell } from './views/shell.js';
+import { runTransition } from './ui/transition.js';
+
 // Central Application State
 export const AppState = {
   isMockMode: false,
@@ -110,8 +114,7 @@ export const AppState = {
   maintenance: [],
   jobs: [],
   metrics: null,
-  theme: 'dark',
-  sidebarCollapsed: false
+  theme: 'light'
 };
 
 window.__APP_STATE__ = AppState;
@@ -125,115 +128,56 @@ let notificationReturnFocus = null;
 
 
 // =========================================================================
-// 1. Theme Engine (Light / Dark Mode Controller)
+// 1. Shell, theme and navigation
+//    The shell (rail, top bar, toolbar, status bar, palette) lives in views/shell.js;
+//    the hash router in core/router.js. `switchTab` stays as a thin compatibility
+//    wrapper for the legacy screens that still call it.
 // =========================================================================
+let shell = null;
+let router = null;
+
 export function initTheme() {
-  const savedTheme = localStorage.getItem('printpilot_theme') || 'dark';
-  applyTheme(savedTheme);
+  // Theme and density are restored by initShell(); kept as an export for compatibility.
 }
 
-export function toggleTheme() {
-  const isDark = document.documentElement.classList.contains('dark');
-  const nextTheme = isDark ? 'light' : 'dark';
-  applyTheme(nextTheme);
-  localStorage.setItem('printpilot_theme', nextTheme);
-  AppState.theme = nextTheme;
-
-  // Re-render charts with adapted colors
-  renderSpoolAnalytics(AppState);
+export function toggleTheme(event) {
+  if (!shell) return;
+  const next = shell.getTheme() === 'dark' ? 'light' : 'dark';
+  const rect = event?.currentTarget?.getBoundingClientRect?.();
+  const origin = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined;
+  void runTransition(() => {
+    shell.setTheme(next);
+    AppState.theme = next;
+  }, { kind: 'theme', origin }).then(() => renderSpoolAnalytics(AppState));
 }
 
-function applyTheme(theme) {
-  const isDark = theme === 'dark';
-  document.documentElement.classList.toggle('dark', isDark);
-
-  const themeIcon = document.getElementById('theme-toggle-icon');
-  const themeText = document.getElementById('theme-toggle-text');
-
-  if (themeIcon) {
-    themeIcon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-  }
-  if (themeText) {
-    themeText.textContent = isDark ? 'Светлая тема' : 'Тёмная тема';
-  }
-
-  if (window.lucide) window.lucide.createIcons();
-}
-
-// =========================================================================
-// 2. Collapsible Ergonomic Sidebar
-// =========================================================================
-export function initSidebar() {
-  const isCollapsed = localStorage.getItem('printpilot_sidebar_collapsed') === 'true';
-  const sidebar = document.getElementById('app-sidebar');
-  if (sidebar && isCollapsed) {
-    sidebar.classList.add('collapsed');
-    AppState.sidebarCollapsed = true;
-    document.getElementById('sidebar-toggle-btn')?.setAttribute('aria-expanded', 'false');
-  }
+export function toggleDensity() {
+  shell?.setDensity(shell.getDensity() === 'compact' ? 'comfortable' : 'compact');
 }
 
 export function toggleSidebar() {
-  const sidebar = document.getElementById('app-sidebar');
-  if (!sidebar) return;
-
-  sidebar.classList.toggle('collapsed');
-  const isCollapsed = sidebar.classList.contains('collapsed');
-  AppState.sidebarCollapsed = isCollapsed;
-  const toggleButton = document.getElementById('sidebar-toggle-btn');
-  if (toggleButton) toggleButton.setAttribute('aria-expanded', String(!isCollapsed));
-  localStorage.setItem('printpilot_sidebar_collapsed', isCollapsed ? 'true' : 'false');
-
-  const toggleIcon = document.getElementById('sidebar-toggle-icon');
-  if (toggleIcon) {
-    toggleIcon.setAttribute('data-lucide', isCollapsed ? 'panel-left-open' : 'panel-left-close');
-  }
-  if (window.lucide) window.lucide.createIcons();
+  shell?.toggleRail();
 }
 
-// =========================================================================
-// 3. Navigation & Section Switching
-// =========================================================================
 export function switchTab(tabId) {
-  // Normalize tab alias
+  const hash = hashForTab(tabId);
+  if (router) router.navigate(hash);
+  else activateTab(tabId);
+}
+
+/** Shows the section pane of a legacy tab and renders its view. */
+function activateTab(tabId, route = null) {
   if (tabId === 'maintenance') tabId = 'printers';
   const previousTab = AppState.activeTab;
   AppState.activeTab = tabId;
 
-  // 1. Hide all tab content panes
   document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+  document.getElementById(`tab-content-${tabId}`)?.classList.remove('hidden');
+  if (route && shell) shell.setRoute(route);
 
-  // 2. Reveal current pane
-  const target = document.getElementById(`tab-content-${tabId}`);
-  if (target) target.classList.remove('hidden');
+  if (tabId === 'history') void loadHistory();
+  else if (tabId === 'settings') void loadPreferences(AppState);
 
-  // 3. Update sidebar nav button active classes
-  document.querySelectorAll('.sidebar-nav-btn').forEach(btn => {
-    btn.removeAttribute('aria-current');
-    btn.classList.remove('bg-[var(--accent-primary)]', 'text-white', 'shadow-sm', 'font-semibold');
-    btn.classList.add('text-[var(--text-muted)]', 'hover:bg-[var(--bg-card-hover)]', 'hover:text-[var(--text-main)]');
-  });
-
-  const activeBtn = document.getElementById(`nav-btn-${tabId}`);
-  if (activeBtn) {
-    activeBtn.setAttribute('aria-current', 'page');
-    activeBtn.classList.remove('text-[var(--text-muted)]', 'hover:bg-[var(--bg-card-hover)]');
-    activeBtn.classList.add('bg-[var(--accent-primary)]', 'text-white', 'shadow-sm', 'font-semibold');
-  }
-
-  // 4. Update Top Context Bar
-  updateContextBar(tabId);
-
-  const isWorkspace = ['history','settings'].includes(tabId);
-  document.getElementById('context-primary-cta')?.toggleAttribute('hidden', isWorkspace);
-  document.getElementById('global-search-input')?.parentElement.toggleAttribute('hidden', isWorkspace);
-  document.getElementById('vault-preflight-input')?.closest('div').toggleAttribute('hidden', tabId!=='spools');
-  if (isWorkspace) {
-    document.getElementById('context-filter-row')?.classList.add('hidden');
-    document.getElementById('context-section-title').textContent=tabId==='history'?'История':'Настройки';
-    if(tabId==='history')void loadHistory(); else void loadPreferences(AppState);
-  }
-  // 5. Trigger view-specific rendering
   if (tabId === 'dashboard') {
     renderDashboard(AppState);
   } else if (tabId === 'spools') {
@@ -252,45 +196,25 @@ export function switchTab(tabId) {
   if (window.lucide) window.lucide.createIcons();
 }
 
-function updateContextBar(tabId) {
-  const titleEl = document.getElementById('context-section-title');
-  const searchInput = document.getElementById('global-search-input');
-  const ctaBtn = document.getElementById('context-primary-cta');
-  const ctaIcon = document.getElementById('context-primary-cta-icon');
-  const ctaText = document.getElementById('context-primary-cta-text');
-  const filterRow = document.getElementById('context-filter-row');
+/** Router callback: one address -> one visible section (+ printer details when an id is given). */
+function handleRoute(route, previous) {
+  const showRoute = () => activateTab(route.tab, route);
+  const sectionChanged = !previous || previous.tab !== route.tab;
+  if (sectionChanged && previous) void runTransition(showRoute, { kind: 'page' });
+  else if (sectionChanged) showRoute();
+  else if (shell) shell.setRoute(route);
 
-  if (tabId === 'dashboard') {
-    if (titleEl) titleEl.textContent = 'Главная панель';
-    if (searchInput) searchInput.placeholder = 'Поиск по всей мастерской... (Ctrl+K)';
-    if (ctaText) ctaText.textContent = 'Новая печать [N]';
-    if (ctaIcon) ctaIcon.setAttribute('data-lucide', 'plus-circle');
-    if (ctaBtn) ctaBtn.onclick = () => window.openLogJobModal();
-    if (filterRow) filterRow.classList.add('hidden');
-  } else if (tabId === 'spools') {
-    if (titleEl) titleEl.textContent = 'Материалы';
-    if (searchInput) searchInput.placeholder = 'Поиск по бренду, цвету, типу пластика... (Ctrl+K)';
-    if (ctaText) ctaText.textContent = 'Новая катушка';
-    if (ctaIcon) ctaIcon.setAttribute('data-lucide', 'disc');
-    if (ctaBtn) ctaBtn.onclick = () => window.openAddSpoolModal();
-    if (filterRow) filterRow.classList.remove('hidden');
-  } else if (tabId === 'printers') {
-    if (titleEl) titleEl.textContent = 'Принтеры';
-    if (searchInput) searchInput.placeholder = 'Поиск по принтерам, моделям, кинематике...';
-    if (ctaText) ctaText.textContent = 'Добавить принтер';
-    if (ctaIcon) ctaIcon.setAttribute('data-lucide', 'cpu');
-    if (ctaBtn) ctaBtn.onclick = () => window.openAddPrinterModal();
-    if (filterRow) filterRow.classList.add('hidden');
-  } else if (tabId === 'ops') {
-    if (titleEl) titleEl.textContent = 'Печать';
-    if (searchInput) searchInput.placeholder = 'Поиск в истории заданий печати...';
-    if (ctaText) ctaText.textContent = 'Записать печать [N]';
-    if (ctaIcon) ctaIcon.setAttribute('data-lucide', 'plus-circle');
-    if (ctaBtn) ctaBtn.onclick = () => window.openLogJobModal();
-    if (filterRow) filterRow.classList.add('hidden');
+  if (route.name === 'printers' && route.params.id) {
+    // The details window markup is not part of index.html yet (it moves to the printer page
+    // in stage 5), so guard instead of throwing inside the router.
+    if (document.getElementById('modal-printer-details')) openPrinterDetails(route.params.id, AppState);
+    else showToast('Карточка принтера', 'Страница принтера появится на следующем этапе обновления интерфейса.', 'info');
+  } else if (document.getElementById('modal-printer-details')?.classList.contains('is-open')) {
+    window.closeModal('modal-printer-details');
   }
-
-  if (window.lucide) window.lucide.createIcons();
+  if (route.name === 'settings' && route.params.section === 'notifications') {
+    void window.openNotificationSettingsModal();
+  }
 }
 
 // =========================================================================
@@ -300,7 +224,6 @@ export async function syncAllData(silent = false) {
   if (syncCycleInFlight) return;
   syncCycleInFlight = true;
   const statusBadge = document.getElementById('backend-status-badge');
-  const statusDb = document.getElementById('backend-status-db');
 
   const resources = [
     {
@@ -370,28 +293,26 @@ export async function syncAllData(silent = false) {
     AppState.isMockMode = false;
 
     if (statusBadge) {
-      statusBadge.className = `sidebar-footer-item flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-mono border cursor-pointer ${healthy
-        ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
-        : 'text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30'}`;
       statusBadge.setAttribute(
         'aria-label',
         healthy
           ? 'Синхронизация завершена. Повторить проверку'
           : `Синхронизация: ${totalChecks - failedCount} из ${totalChecks} источников. Повторить проверку`
       );
-      statusBadge.title = healthy
+    }
+    shell?.statusBar.setDb({
+      state: offline ? 'offline' : healthy ? 'ok' : 'partial',
+      text: offline
+        ? 'Офлайн'
+        : healthy
+          ? (configuredPrinters.length ? `База · ${configuredPrinters.length} принт.` : 'Только база')
+          : `Частично · ${totalChecks - failedCount}/${totalChecks} источника`,
+      title: healthy
         ? (configuredPrinters.length
           ? 'База данных и настроенная телеметрия обновлены. Нажмите для повторной проверки.'
           : 'Обновлена только база данных; принтеры для телеметрии не настроены. Нажмите для повтора.')
-        : `Не удалось обновить: ${failures.join(', ')}. Последние загруженные данные сохранены. Нажмите для повтора.`;
-    }
-    if (statusDb) {
-      statusDb.textContent = offline
-        ? '● Офлайн'
-        : healthy
-          ? (configuredPrinters.length ? `● База · ${configuredPrinters.length} принт.` : '● Только база')
-          : `● Частично · ${totalChecks - failedCount}/${totalChecks} источника`;
-    }
+        : `Не удалось обновить: ${failures.join(', ')}. Последние загруженные данные сохранены. Нажмите для повтора.`
+    });
 
     if (!silent) {
       if (healthy) {
@@ -418,7 +339,7 @@ export async function syncAllData(silent = false) {
           renderJobsTable(AppState);
         } else if (AppState.activeTab === 'spools') {
           const searchInput = document.getElementById('global-search-input');
-          if (document.activeElement !== searchInput) {
+          if (!searchInput || document.activeElement !== searchInput) {
             renderSpoolGrid(AppState);
           }
         }
@@ -430,21 +351,8 @@ export async function syncAllData(silent = false) {
 }
 
 export function updateSidebarBadges() {
-  const spoolCountBadge = document.getElementById('badge-spool-count');
-  if (spoolCountBadge) {
-    spoolCountBadge.textContent = AppState.spools.filter(spool => !spool.is_archived).length;
-  }
-
-  const overdueCount = (AppState.maintenance || []).filter(t => t.status === 'OVERDUE').length;
-  const maintAlertBadge = document.getElementById('badge-maint-alert');
-  if (maintAlertBadge) {
-    if (overdueCount > 0) {
-      maintAlertBadge.textContent = overdueCount;
-      maintAlertBadge.classList.remove('hidden');
-    } else {
-      maintAlertBadge.classList.add('hidden');
-    }
-  }
+  shell?.updateBadges(AppState);
+  shell?.statusBar.setTelemetry(AppState.printers);
 }
 
 export function renderAllViews() {
@@ -497,16 +405,14 @@ function populateDropdowns() {
 window.switchTab = switchTab;
 window.toggleSidebar = toggleSidebar;
 window.toggleTheme = toggleTheme;
+window.toggleDensity = toggleDensity;
 window.toggleSpoolAnalytics = toggleSpoolAnalytics;
 
 window.setMaterialFilter = (mat) => {
   AppState.materialFilter = mat;
-  document.querySelectorAll('.mat-filter-btn').forEach(btn => {
-    btn.className = 'mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors';
+  document.querySelectorAll('[data-material]').forEach(chip => {
+    chip.setAttribute('aria-pressed', String(chip.dataset.material === mat));
   });
-  if (window.event && window.event.target) {
-    window.event.target.className = 'mat-filter-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-600 dark:text-cyan-400';
-  }
   renderSpoolGrid(AppState);
 };
 
@@ -523,10 +429,7 @@ window.handlePreflightInputChange = (val) => {
     const grams = parseFloat(val) || 0;
     AppState.preflightGrams = grams;
     const clearBtn = document.getElementById('clear-preflight-btn');
-    if (clearBtn) {
-      if (grams > 0) clearBtn.classList.remove('hidden');
-      else clearBtn.classList.add('hidden');
-    }
+    if (clearBtn) clearBtn.hidden = !(grams > 0);
     updatePreflightHighlight(grams);
   }, 200);
 };
@@ -535,7 +438,7 @@ window.clearPreflight = () => {
   const input = document.getElementById('vault-preflight-input');
   if (input) input.value = '';
   const clearBtn = document.getElementById('clear-preflight-btn');
-  if (clearBtn) clearBtn.classList.add('hidden');
+  if (clearBtn) clearBtn.hidden = true;
   AppState.preflightGrams = 0;
   updatePreflightHighlight(0);
 };
@@ -835,11 +738,17 @@ window.saveNotificationSettings = async (e) => {
   }
 };
 
-window.openPrinterDetails = (id) => openPrinterDetails(id, AppState);
+window.openPrinterDetails = (id) => {
+  if (router) router.navigate(`#/printers/${encodeURIComponent(id)}`);
+  else openPrinterDetails(id, AppState);
+};
 window.selectPrinterDetailsTab = (tab) => selectPrinterDetailsTab(tab, AppState);
 
 window.closeModal = (id) => {
-  if (id === 'modal-printer-details') closePrinterDetails();
+  if (id === 'modal-printer-details') {
+    closePrinterDetails();
+    if (router?.current()?.params?.id) router.navigate('#/printers');
+  }
   closeModalWithAnimation(id);
   if (id === 'modal-notification-settings' && notificationReturnFocus instanceof HTMLElement) {
     notificationReturnFocus.focus();
@@ -852,17 +761,41 @@ window.checkBackendHealth = () => syncAllData(false);
 // =========================================================================
 document.addEventListener('DOMContentLoaded', async () => {
   initWorkspace(AppState, () => syncAllData(true));
-  initTheme();
-  initSidebar();
+  const go = hash => router?.navigate(hash);
+  shell = initShell({
+    getState: () => AppState,
+    go,
+    actions: {
+      openLogJobModal: () => window.openLogJobModal(),
+      openAddPrinterModal: () => window.openAddPrinterModal(),
+      openAddSpoolModal: () => window.openAddSpoolModal(),
+      openNotifications: () => window.openNotificationSettingsModal(),
+      toggleTheme: () => toggleTheme(),
+      toggleDensity,
+      focusSpool: spool => {
+        const query = [spool.brand, spool.color_name].filter(Boolean).join(' ');
+        AppState.searchQuery = query;
+        const input = document.getElementById('global-search-input');
+        if (input) input.value = query;
+        go('#/materials');
+        renderSpoolGrid(AppState);
+      },
+    },
+  });
+  AppState.theme = shell.getTheme();
   initDelegatedSpotlight();
   initGlobalHotkeys(AppState);
+  document.querySelectorAll('[data-material]').forEach(chip => {
+    chip.addEventListener('click', () => window.setMaterialFilter(chip.dataset.material));
+  });
 
   // Initialize dropzones
   initPreflightDropzone('modal-dropzone', 'modal-file-input', AppState);
   initPreflightDropzone('ops-dropzone', 'ops-file-input', AppState);
 
-  // Setup initial view
-  switchTab('dashboard');
+  // Setup initial view from the address (defaults to the overview)
+  router = createRouter({ onChange: handleRoute });
+  router.start();
 
   // Render first; sync in the background so unreachable printers cannot block startup.
   void syncAllData(true);

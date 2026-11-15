@@ -61,15 +61,8 @@ export function initGlobalHotkeys(appState) {
       return;
     }
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      const searchInput = document.getElementById('spool-search-input');
-      if (searchInput) {
-        searchInput.focus();
-        searchInput.select();
-      }
-      return;
-    }
+    // Ctrl+K belongs to the command palette (views/shell.js).
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     if (e.key === 'n' || e.key === 'N') {
       e.preventDefault();

@@ -97,18 +97,42 @@ print-pilot/
 │       │   ├── backup_service.py      # Создание и восстановление zip-бэкапов
 │       │   └── notification_service.py# Оповещения в Telegram и Webhook
 │       └── static/                    # Клиентские ресурсы (SPA)
-│           ├── index.html             # Главная разметка кокпита
+│           ├── index.html             # Оболочка: рейка, верхняя панель, тулбар раздела, строка состояния + экраны v0.4
+│           ├── styleguide.html        # Витрина токенов и компонентов (dev, вне навигации)
+│           ├── fonts/                 # Inter, JetBrains Mono (woff2, OFL)
+│           ├── icons/sprite.svg       # Иконочный спрайт (`pp-*`)
 │           ├── css/
-│           │   ├── cockpit.css        # Дизайн-система, токены, типографика (15px)
+│           │   ├── tokens.css         # Токены `--pp-*`, обе темы, плотность, движение
+│           │   ├── base.css           # Шрифты, сброс, типографика, фокус, reduced-motion
+│           │   ├── layout.css         # Оболочка: рейка 64→232 px, верхняя панель, тулбар, строка состояния, переходы страниц
+│           │   ├── components/
+│           │   │   ├── controls.css   # Кнопки, чипы, поля, сегменты, вкладки, kbd
+│           │   │   └── dialog.css     # `<dialog>` и палитра команд
+│           │   ├── cockpit.css        # Старая тема v0.4 (удаляется на этапе 9)
 │           │   └── tailwind.css       # Скомпилированные стили Tailwind
 │           ├── js/
-│           │   ├── app.js             # Инициализация SPA, роутер вкладок, горячие клавиши
+│           │   ├── app.js             # Старт SPA, роутер → экраны v0.4, синхронизация данных, `switchTab` (обёртка)
+│           │   ├── core/
+│           │   │   ├── router.js      # Hash-роутер: `#/`, `#/printers[/{id}]`, `#/materials`, `#/jobs[?tab=history]`, `#/settings/{section}`
+│           │   │   ├── prefs.js       # Тема, плотность, рейка в localStorage (без исключений)
+│           │   │   ├── format.js      # «3 с назад», свежесть телеметрии по `last_seen`/`is_online`
+│           │   │   └── dom.js         # `h()` (без innerHTML), иконки спрайта, делегирование событий
+│           │   ├── ui/
+│           │   │   ├── transition.js  # View Transitions с запасным вариантом и страховочным таймером
+│           │   │   ├── dialog.js      # Обёртка над `<dialog>`, `confirmDialog`
+│           │   │   ├── palette.js     # Палитра команд Ctrl+K (фильтр + виджет)
+│           │   │   └── statusbar.js   # Обновление строки состояния (БД, телеметрия, тема, плотность)
+│           │   ├── views/
+│           │   │   ├── shell.js       # Рейка, тулбар раздела, заголовок, горячие клавиши, тема/плотность
+│           │   │   └── commands.js    # Источник команд палитры (переходы, действия, принтеры, катушки)
 │           │   ├── api.js             # HTTP-клиент к REST API
-│           │   ├── dashboard.js       # Дашборд, KPI (32px), телеметрия P1S, радар ТО
-│           │   ├── printers.js        # Управление парком, 4 слота AMS, привязка P1S
-│           │   ├── spools.js          # Каталог катушек (таблица / сетка), фильтры
-│           │   ├── print_ops.js       # Префлайт печати, дропзона 3MF, калькулятор
-│           │   └── workspace.js       # Настройки мастерской, тарифы, бэкапы
+│           │   ├── dashboard.js       # Дашборд (v0.4; переписывается на этапе 4)
+│           │   ├── printers.js        # Парк, AMS, привязка P1S (v0.4; этап 5)
+│           │   ├── printer_details.js # Окно принтера: температуры, стол, AMS, камера (v0.4; этап 5)
+│           │   ├── spools.js          # Каталог катушек (v0.4; этап 6)
+│           │   ├── print_ops.js       # Префлайт печати, дропзона 3MF, калькулятор (v0.4; этап 7)
+│           │   ├── workspace.js       # История, настройки, тарифы, бэкапы (v0.4; этап 8)
+│           │   └── kokonut_ui.js      # Модалки и тосты v0.4
 │           └── vendor/                # Локальные вендорные библиотеки (anime, chart, lucide)
 └── tests/                             # Автоматические тесты
     ├── conftest.py                    # Фикстуры тестовой БД в памяти
@@ -116,7 +140,10 @@ print-pilot/
     ├── slicer/                        # Парсинг 3MF / G-code, Bambu Studio, OrcaSlicer
     ├── workshop/                      # Катушки, задания, ТО, удаление принтеров, уведомления
     ├── core/                          # БД, конкурентность, аудит, стабилизация, VPN/proxy
-    └── frontend/                      # Тесты фронтенд-логики (Node.js, `npm test`)
+    └── frontend/                      # Тесты фронтенда (Node.js, `npm test`; стенд `harness/` на happy-dom)
+        ├── shell_core.test.mjs        # router, format, prefs, dom
+        ├── shell_ui.test.mjs          # dialog, transition, palette, statusbar, commands
+        └── shell_view.test.mjs        # оболочка на реальном index.html
 ```
 
 ---
