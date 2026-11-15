@@ -30,6 +30,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest
+      - run: python scripts/verify_tokens.py
 
   frontend:
     name: Frontend tests

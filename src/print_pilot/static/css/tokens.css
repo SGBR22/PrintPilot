@@ -1,0 +1,153 @@
+/* PrintPilot design tokens — "Graphite & Cobalt" (docs/plans/UI_REBRAND_PLAN.md, section 4).
+   All tokens carry the --pp- prefix so they never collide with the legacy (v0.4) variables.
+   Contrast of every text/background pair is verified by scripts/verify_tokens.py.
+   Rule: components read tokens only; no hex values outside this file. */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --pp-bg: #F5F5F1;
+  --pp-surface: #FFFFFF;
+  --pp-raised: #FFFFFF;
+  --pp-sunken: #EEEEE9;
+  --pp-border: #E2E2DC;
+  --pp-border-strong: #85888F;
+
+  /* Text */
+  --pp-text: #17181A;
+  --pp-text-muted: #565A61;
+  --pp-text-subtle: #62666D;
+
+  /* Accent: primary action, active navigation, focus. Never used for statuses. */
+  --pp-accent: #3446D4;
+  --pp-accent-hover: #2B3BB8;
+  --pp-accent-text: #2C3CC0;
+  --pp-on-accent: #FFFFFF;
+  --pp-accent-soft: rgba(52, 70, 212, 0.10);
+
+  /* Statuses */
+  --pp-ok: #14794F;
+  --pp-warn: #9A5B00;
+  --pp-danger: #BE2F26;
+  --pp-info: #1D62B8;
+  --pp-ok-soft: rgba(20, 121, 79, 0.12);
+  --pp-warn-soft: rgba(154, 91, 0, 0.12);
+  --pp-danger-soft: rgba(190, 47, 38, 0.10);
+  --pp-info-soft: rgba(29, 98, 184, 0.10);
+  --pp-neutral-soft: rgba(23, 24, 26, 0.06);
+
+  /* Overlays and elevation (floating layers only) */
+  --pp-scrim: rgba(23, 24, 26, 0.42);
+  --pp-shadow-1: 0 1px 2px rgba(23, 24, 26, 0.06), 0 4px 12px -2px rgba(23, 24, 26, 0.08);
+  --pp-shadow-2: 0 8px 28px -6px rgba(23, 24, 26, 0.22), 0 2px 6px rgba(23, 24, 26, 0.08);
+  --pp-focus-ring: #3446D4;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --pp-bg: #0D0E10;
+  --pp-surface: #15171A;
+  --pp-raised: #1C1F23;
+  --pp-sunken: #101215;
+  --pp-border: #262A2F;
+  --pp-border-strong: #7E838B;
+
+  --pp-text: #ECEDEF;
+  --pp-text-muted: #A6AAB1;
+  --pp-text-subtle: #8F939A;
+
+  --pp-accent: #4658EE;
+  --pp-accent-hover: #4C5EF0;
+  --pp-accent-text: #9AA8FF;
+  --pp-on-accent: #FFFFFF;
+  --pp-accent-soft: rgba(154, 168, 255, 0.14);
+
+  --pp-ok: #3DD598;
+  --pp-warn: #F2B24C;
+  --pp-danger: #FF7B72;
+  --pp-info: #6AA9FF;
+  --pp-ok-soft: rgba(61, 213, 152, 0.14);
+  --pp-warn-soft: rgba(242, 178, 76, 0.14);
+  --pp-danger-soft: rgba(255, 123, 114, 0.14);
+  --pp-info-soft: rgba(106, 169, 255, 0.14);
+  --pp-neutral-soft: rgba(236, 237, 239, 0.08);
+
+  --pp-scrim: rgba(0, 0, 0, 0.62);
+  --pp-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+  --pp-shadow-2: 0 10px 32px -6px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.5);
+  --pp-focus-ring: #9AA8FF;
+}
+
+/* Theme-independent tokens */
+:root {
+  /* Typography. Base size is 15px (AGENTS.md). */
+  --pp-font-sans: "Inter", ui-sans-serif, "Segoe UI", system-ui, sans-serif;
+  --pp-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --pp-fs-xs: 0.8rem;      /* 12px */
+  --pp-fs-sm: 0.8667rem;   /* 13px */
+  --pp-fs-md: 1rem;        /* 15px, root is 15px */
+  --pp-fs-lg: 1.2rem;      /* 18px */
+  --pp-fs-xl: 1.4667rem;   /* 22px */
+  --pp-fs-num: 2rem;       /* 30px, key numbers */
+  --pp-lh-tight: 1.15;
+  --pp-lh-base: 1.47;
+  --pp-fw-regular: 400;
+  --pp-fw-medium: 500;
+  --pp-fw-semibold: 600;
+
+  /* Spacing, 4px step */
+  --pp-space-1: 4px;
+  --pp-space-2: 8px;
+  --pp-space-3: 12px;
+  --pp-space-4: 16px;
+  --pp-space-5: 24px;
+  --pp-space-6: 32px;
+  --pp-space-7: 48px;
+
+  /* Radii */
+  --pp-radius-sm: 6px;
+  --pp-radius-md: 10px;
+  --pp-radius-lg: 14px;
+
+  /* Layout */
+  --pp-rail-w: 64px;
+  --pp-rail-w-open: 232px;
+  --pp-topbar-h: 56px;
+  --pp-toolbar-h: 48px;
+  --pp-statusbar-h: 32px;
+  --pp-content-max: 1440px;
+  --pp-drawer-w: 480px;
+
+  /* Density: comfortable by default, compact via html[data-density="compact"] */
+  --pp-control-h: 36px;
+  --pp-row-h: 48px;
+
+  /* Motion (docs/plans/UI_REBRAND_PLAN.md, 4.5) */
+  --pp-dur-instant: 90ms;
+  --pp-dur-fast: 160ms;
+  --pp-dur-base: 240ms;
+  --pp-dur-slow: 400ms;
+  --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --pp-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --pp-ease-spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017,
+    1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%,
+    1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1);
+
+  /* Layers */
+  --pp-z-rail: 30;
+  --pp-z-topbar: 20;
+  --pp-z-drawer: 60;
+  --pp-z-dialog: 70;
+  --pp-z-palette: 80;
+  --pp-z-toast: 90;
+}
+
+html[data-density="compact"] {
+  --pp-control-h: 30px;
+  --pp-row-h: 36px;
+  --pp-space-3: 10px;
+  --pp-space-4: 12px;
+  --pp-space-5: 18px;
+}

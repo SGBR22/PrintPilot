@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PrintPilot — витрина дизайн-системы</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('printpilot_theme');
+        var dark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+        var density = localStorage.getItem('printpilot_density');
+        if (density === 'compact') document.documentElement.dataset.density = 'compact';
+      } catch (e) { /* storage unavailable: system theme */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <style>
+    .sg { max-width: var(--pp-content-max); margin: 0 auto; padding: var(--pp-space-5) var(--pp-space-4) var(--pp-space-7); }
+    .sg-head { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); align-items: center; justify-content: space-between; margin-bottom: var(--pp-space-5); }
+    .sg-head h1 { display: flex; align-items: center; gap: var(--pp-space-3); }
+    .sg-logo { width: 32px; height: 32px; color: var(--pp-accent); }
+    .sg-controls { display: flex; gap: var(--pp-space-2); }
+    .sg-btn { height: var(--pp-control-h); padding: 0 var(--pp-space-4); border-radius: var(--pp-radius-sm); border: 1px solid var(--pp-border-strong); background: var(--pp-surface); color: var(--pp-text); cursor: pointer; transition: background var(--pp-dur-fast) var(--pp-ease-out), transform var(--pp-dur-instant) var(--pp-ease-out); }
+    .sg-btn:hover { background: var(--pp-sunken); }
+    .sg-btn:active { transform: scale(0.98); }
+    .sg-btn[aria-pressed="true"] { background: var(--pp-accent); border-color: var(--pp-accent); color: var(--pp-on-accent); }
+    section.sg-sec { margin-top: var(--pp-space-6); }
+    section.sg-sec > h2 { margin-bottom: var(--pp-space-3); padding-bottom: var(--pp-space-2); border-bottom: 1px solid var(--pp-border); }
+    .sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--pp-space-3); }
+    .sg-card { background: var(--pp-surface); border: 1px solid var(--pp-border); border-radius: var(--pp-radius-md); padding: var(--pp-space-4); }
+    .sg-swatch { height: 44px; border-radius: var(--pp-radius-sm); border: 1px solid var(--pp-border); margin-bottom: var(--pp-space-2); }
+    .sg-card code { font-size: var(--pp-fs-xs); color: var(--pp-text-muted); }
+    .sg-type { display: grid; gap: var(--pp-space-3); }
+    .sg-type > div { display: flex; align-items: baseline; gap: var(--pp-space-4); border-bottom: 1px solid var(--pp-border); padding-bottom: var(--pp-space-2); }
+    .sg-type code { width: 140px; flex: none; }
+    .sg-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--pp-space-2); }
+    .sg-icon { display: flex; flex-direction: column; align-items: center; gap: var(--pp-space-2); padding: var(--pp-space-3) var(--pp-space-2); background: var(--pp-surface); border: 1px solid var(--pp-border); border-radius: var(--pp-radius-sm); }
+    .sg-icon span { font-size: var(--pp-fs-xs); color: var(--pp-text-muted); word-break: break-all; text-align: center; }
+    .sg-radii { display: flex; gap: var(--pp-space-4); flex-wrap: wrap; }
+    .sg-radii div { width: 96px; height: 64px; background: var(--pp-surface); border: 1px solid var(--pp-border-strong); display: grid; place-items: center; font-size: var(--pp-fs-xs); }
+    .sg-status { display: flex; gap: var(--pp-space-2); flex-wrap: wrap; }
+    .sg-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: var(--pp-fs-xs); font-weight: var(--pp-fw-medium); }
+    .sg-ok { background: var(--pp-ok-soft); color: var(--pp-ok); }
+    .sg-warn { background: var(--pp-warn-soft); color: var(--pp-warn); }
+    .sg-danger { background: var(--pp-danger-soft); color: var(--pp-danger); }
+    .sg-info { background: var(--pp-info-soft); color: var(--pp-info); }
+    .sg-accent { background: var(--pp-accent-soft); color: var(--pp-accent-text); }
+    .sg-neutral { background: var(--pp-neutral-soft); color: var(--pp-text-muted); }
+    .sg-motion { display: flex; gap: var(--pp-space-4); align-items: center; flex-wrap: wrap; }
+    .sg-puck { width: 56px; height: 56px; border-radius: var(--pp-radius-md); background: var(--pp-accent); }
+    .sg-track { position: relative; height: 56px; flex: 1; min-width: 240px; background: var(--pp-sunken); border-radius: var(--pp-radius-md); overflow: hidden; }
+    .sg-track .sg-puck { position: absolute; left: 0; top: 0; }
+    .sg-note { margin-top: var(--pp-space-3); }
+  </style>
+</head>
+<body class="pp-body pp-scope">
+  <main class="sg">
+    <header class="sg-head">
+      <h1>
+        <svg class="pp-icon pp-icon-logo sg-logo" aria-hidden="true"><use href="/static/icons/sprite.svg#pp-logo"></use></svg>
+        Дизайн-система PrintPilot
+      </h1>
+      <div class="sg-controls" role="group" aria-label="Параметры просмотра">
+        <button class="sg-btn" id="sg-theme" type="button" aria-pressed="false">Тёмная тема</button>
+        <button class="sg-btn" id="sg-density" type="button" aria-pressed="false">Компактная плотность</button>
+      </div>
+    </header>
+    <p class="pp-muted">Графит и кобальт. Все значения берутся из <code>css/tokens.css</code>; контраст проверяет <code>scripts/verify_tokens.py</code>.</p>
+
+    <section class="sg-sec" aria-labelledby="sg-colors">
+      <h2 id="sg-colors">Цвет</h2>
+      <div class="sg-grid" id="sg-swatches"></div>
+    </section>
+
+    <section class="sg-sec" aria-labelledby="sg-statuses">
+      <h2 id="sg-statuses">Статусы (цвет всегда дублируется текстом)</h2>
+      <div class="sg-status">
+        <span class="sg-badge sg-ok">● В сети</span>
+        <span class="sg-badge sg-warn">▲ Мало пластика</span>
+        <span class="sg-badge sg-danger">✕ Ошибка связи</span>
+        <span class="sg-badge sg-info">ⓘ Расчёт слайсера</span>
+        <span class="sg-badge sg-accent">Активно</span>
+        <span class="sg-badge sg-neutral">○ Офлайн · 2 ч назад</span>
+      </div>
+    </section>
+
+    <section class="sg-sec" aria-labelledby="sg-typo">
+      <h2 id="sg-typo">Типографика (база 15 px)</h2>
+      <div class="sg-type">
+        <div><code>xl / 22</code><span style="font-size:var(--pp-fs-xl);font-weight:var(--pp-fw-semibold)">Заголовок страницы</span></div>
+        <div><code>lg / 18</code><span style="font-size:var(--pp-fs-lg);font-weight:var(--pp-fw-semibold)">Заголовок блока</span></div>
+        <div><code>md / 15</code><span>Основной текст интерфейса, поля и кнопки читаются без напряжения.</span></div>
+        <div><code>sm / 13</code><span style="font-size:var(--pp-fs-sm)" class="pp-muted">Вторичный текст и подписи таблиц</span></div>
+        <div><code>xs / 12</code><span style="font-size:var(--pp-fs-xs)" class="pp-muted">Единицы измерения, бейджи (меньше не используем)</span></div>
+        <div><code>num / mono</code><span class="pp-num-lg">255 °C · 44 % · 1 248 г</span></div>
+      </div>
+    </section>
+
+    <section class="sg-sec" aria-labelledby="sg-radius">
+      <h2 id="sg-radius">Радиусы и отступы</h2>
+      <div class="sg-radii">
+        <div style="border-radius:var(--pp-radius-sm)">6 · поля</div>
+        <div style="border-radius:var(--pp-radius-md)">10 · карточки</div>
+        <div style="border-radius:var(--pp-radius-lg)">14 · панели</div>
+      </div>
+      <p class="pp-subtle sg-note">Шаг 4 px: 4 · 8 · 12 · 16 · 24 · 32 · 48. Тени только у плавающих слоёв.</p>
+    </section>
+
+    <section class="sg-sec" aria-labelledby="sg-motion">
+      <h2 id="sg-motion">Движение</h2>
+      <div class="sg-motion">
+        <button class="sg-btn" id="sg-play" type="button">Проиграть</button>
+        <div class="sg-track" aria-hidden="true"><div class="sg-puck" id="sg-puck"></div></div>
+      </div>
+      <p class="pp-subtle sg-note">Пружина <code>--pp-ease-spring</code>, 400 мс. При включённом «уменьшении движения» остаётся мгновенная смена положения.</p>
+    </section>
+
+    <section class="sg-sec" aria-labelledby="sg-icons">
+      <h2 id="sg-icons">Иконки <span class="pp-subtle" id="sg-icon-count"></span></h2>
+      <div class="sg-icons" id="sg-iconlist"></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var themeBtn = document.getElementById('sg-theme');
+      var densityBtn = document.getElementById('sg-density');
+      function sync() {
+        themeBtn.setAttribute('aria-pressed', String(root.classList.contains('dark')));
+        densityBtn.setAttribute('aria-pressed', String(root.dataset.density === 'compact'));
+        renderSwatches();
+      }
+      function store(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+      themeBtn.addEventListener('click', function () {
+        root.classList.toggle('dark');
+        store('printpilot_theme', root.classList.contains('dark') ? 'dark' : 'light');
+        sync();
+      });
+      densityBtn.addEventListener('click', function () {
+        if (root.dataset.density === 'compact') delete root.dataset.density; else root.dataset.density = 'compact';
+        store('printpilot_density', root.dataset.density === 'compact' ? 'compact' : 'comfortable');
+        sync();
+      });
+
+      var tokens = ['bg', 'surface', 'raised', 'sunken', 'border', 'border-strong', 'text', 'text-muted', 'text-subtle',
+        'accent', 'accent-hover', 'accent-text', 'ok', 'warn', 'danger', 'info'];
+      function renderSwatches() {
+        var host = document.getElementById('sg-swatches');
+        var css = getComputedStyle(root);
+        host.innerHTML = tokens.map(function (t) {
+          return '<div class="sg-card"><div class="sg-swatch" style="background:var(--pp-' + t + ')"></div>' +
+            '<strong>--pp-' + t + '</strong><br><code>' + css.getPropertyValue('--pp-' + t).trim() + '</code></div>';
+        }).join('');
+      }
+
+      document.getElementById('sg-play').addEventListener('click', function () {
+        var puck = document.getElementById('sg-puck');
+        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var distance = puck.parentElement.clientWidth - puck.clientWidth;
+        var easing = getComputedStyle(root).getPropertyValue('--pp-ease-spring').trim() || 'ease-out';
+        puck.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(' + distance + 'px)' }],
+          { duration: reduce ? 1 : 400, easing: easing, fill: 'forwards' }).finished.then(function () {
+          puck.animate([{ transform: 'translateX(' + distance + 'px)' }, { transform: 'translateX(0)' }],
+            { duration: reduce ? 1 : 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' });
+        });
+      });
+
+      fetch('/static/icons/sprite.svg').then(function (r) { return r.text(); }).then(function (text) {
+        var ids = Array.from(text.matchAll(/<symbol id="pp-([^"]+)"/g)).map(function (m) { return m[1]; });
+        document.getElementById('sg-icon-count').textContent = '(' + ids.length + ')';
+        document.getElementById('sg-iconlist').innerHTML = ids.map(function (id) {
+          var cls = id === 'logo' ? 'pp-icon pp-icon-lg pp-icon-logo' : 'pp-icon pp-icon-lg';
+          return '<div class="sg-icon"><svg class="' + cls + '" aria-hidden="true"><use href="/static/icons/sprite.svg#pp-' + id + '"></use></svg><span>' + id + '</span></div>';
+        }).join('');
+      });
+      sync();
+    })();
+  </script>
+</body>
+</html>
