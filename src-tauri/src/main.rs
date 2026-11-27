@@ -1,0 +1,116 @@
+//! Десктопная оболочка PrintPilot Studio.
+//!
+//! Оболочка не содержит бизнес-логики: она поднимает ядро (`pp_app::bootstrap`),
+//! отдаёт фронтенду адрес API и токен локальной сессии и гарантирует корректное
+//! завершение ядра при закрытии окна.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::process::ExitCode;
+use std::sync::Mutex;
+
+use pp_app::{Core, CoreConfig, bootstrap};
+use serde::Serialize;
+use tauri::{Manager, RunEvent};
+
+/// Данные, которые фронтенд получает при старте.
+#[derive(Debug, Clone, Serialize)]
+struct BootstrapInfo {
+    /// Базовый URL ядра, например `http://127.0.0.1:53124`.
+    api_base_url: String,
+    /// Токен локальной сессии (живёт только в памяти процесса).
+    session_token: String,
+    /// Версия ядра.
+    app_version: String,
+    /// Признак десктопного режима.
+    is_desktop: bool,
+}
+
+/// Состояние оболочки: ядро, его runtime и данные для фронтенда.
+struct ShellState {
+    info: BootstrapInfo,
+    core: Mutex<Option<Core>>,
+    runtime: tokio::runtime::Handle,
+}
+
+/// Отдаёт фронтенду адрес API и токен сессии.
+#[tauri::command]
+fn bootstrap_info(state: tauri::State<'_, ShellState>) -> BootstrapInfo {
+    state.info.clone()
+}
+
+fn main() -> ExitCode {
+    let config = CoreConfig::from_env().desktop(true);
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("PrintPilot Studio: не удалось создать runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let core = match runtime.block_on(bootstrap(config)) {
+        Ok(core) => core,
+        Err(error) => {
+            eprintln!("PrintPilot Studio: ядро не запустилось: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let info = BootstrapInfo {
+        api_base_url: core.base_url().to_owned(),
+        session_token: core.session_token().to_owned(),
+        app_version: core.info().app_version.to_owned(),
+        is_desktop: core.info().is_desktop,
+    };
+
+    let app = tauri::Builder::default()
+        .manage(ShellState {
+            info,
+            core: Mutex::new(Some(core)),
+            runtime: runtime.handle().clone(),
+        })
+        .invoke_handler(tauri::generate_handler![bootstrap_info])
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("PrintPilot Studio: оболочка не собралась: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+            shutdown_core(app_handle);
+        }
+    });
+
+    ExitCode::SUCCESS
+}
+
+/// Останавливает ядро ровно один раз; повторные вызовы — no-op.
+fn shutdown_core(app_handle: &tauri::AppHandle) {
+    let Some(state) = app_handle.try_state::<ShellState>() else {
+        return;
+    };
+
+    let core = match state.core.lock() {
+        Ok(mut guard) => guard.take(),
+        Err(poisoned) => {
+            eprintln!("PrintPilot Studio: состояние оболочки было испорчено: {poisoned}");
+            poisoned.into_inner().take()
+        }
+    };
+
+    if let Some(core) = core {
+        if let Err(error) = state.runtime.block_on(core.shutdown()) {
+            eprintln!("PrintPilot Studio: ошибка остановки ядра: {error}");
+        }
+    }
+}

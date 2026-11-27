@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Минимальные права оболочки: собственные IPC-команды и ядро приложения. Плагины файловой системы и shell не подключены.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
