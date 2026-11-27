@@ -35,12 +35,19 @@ describe('shortenPath', () => {
     expect(shortenPath('C:/data/studio.sqlite3')).toBe('C:/data/studio.sqlite3');
   });
 
-  it('укорачивает длинный путь, сохраняя хвост', () => {
-    const path = 'C:/Users/sergi/AppData/Local/PrintPilot/PrintPilot Studio/data/studio.sqlite3';
+  it('сохраняет хвост пути и помечает пропуск', () => {
+    const path = 'C:\\Users\\sergi\\AppData\\Local\\PrintPilot\\PrintPilot Studio\\data\\studio.sqlite3';
     const shortened = shortenPath(path, 30);
-    expect(shortened.startsWith('…')).toBe(true);
+    expect(shortened.startsWith('…\\')).toBe(true);
     expect(shortened.endsWith('studio.sqlite3')).toBe(true);
+    expect(shortened).toContain('data');
     expect(shortened.length).toBeLessThanOrEqual(30);
+  });
+
+  it('понимает пути с прямыми слэшами', () => {
+    const shortened = shortenPath('/home/user/.local/share/PrintPilot/data/studio.sqlite3', 28);
+    expect(shortened.startsWith('…/')).toBe(true);
+    expect(shortened.endsWith('studio.sqlite3')).toBe(true);
   });
 });
 

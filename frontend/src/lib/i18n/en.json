@@ -6,8 +6,8 @@
     "nav.printers": "Printers",
     "nav.materials": "Materials",
     "nav.settings": "Settings",
-    "nav.collapse": "Collapse navigation",
-    "nav.expand": "Expand navigation",
+    "nav.collapse": "Collapse",
+    "nav.expand": "Expand",
     "status.online": "Core online",
     "status.offline": "Core offline",
     "status.connecting": "Connecting to core",
@@ -93,7 +93,10 @@
     "unit.minute": "m",
     "unit.second": "s",
     "common.unknown": "unknown",
-    "common.none": "—"
+    "common.none": "—",
+    "printers.stubTitle": "Equipment registry",
+    "materials.stubTitle": "Material accounting",
+    "stub.description": "This section is not implemented yet: the next stage scope is listed below. Its data will come from the same core."
   },
   "lists": {
     "printers": [

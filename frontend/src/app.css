@@ -106,6 +106,18 @@ ol {
   overflow-wrap: anywhere;
 }
 
+/* Путь не переносится: длинные каталоги обрезаются с многоточием,
+   полное значение доступно в атрибуте title. */
+.pp-value--path {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  text-align: right;
+}
+
 .pp-page {
   display: flex;
   flex-direction: column;

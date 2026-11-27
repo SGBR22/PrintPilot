@@ -6,8 +6,8 @@
     "nav.printers": "Принтеры",
     "nav.materials": "Материалы",
     "nav.settings": "Настройки",
-    "nav.collapse": "Свернуть навигацию",
-    "nav.expand": "Развернуть навигацию",
+    "nav.collapse": "Свернуть",
+    "nav.expand": "Развернуть",
     "status.online": "Ядро на связи",
     "status.offline": "Ядро недоступно",
     "status.connecting": "Подключение к ядру",
@@ -93,7 +93,10 @@
     "unit.minute": " мин",
     "unit.second": " с",
     "common.unknown": "неизвестно",
-    "common.none": "—"
+    "common.none": "—",
+    "printers.stubTitle": "Учёт парка оборудования",
+    "materials.stubTitle": "Учёт материалов",
+    "stub.description": "Раздел ещё не реализован: ниже перечислен состав работ следующего этапа. Данные для него будет отдавать то же ядро."
   },
   "lists": {
     "printers": [

@@ -10,9 +10,5 @@
     <p class="pp-page__subtitle">{t('materials.subtitle')}</p>
   </header>
 
-  <StubPanel
-    title={t('materials.title')}
-    description={t('materials.subtitle')}
-    planned={tList('materials')}
-  />
+  <StubPanel title={t('materials.stubTitle')} planned={tList('materials')} />
 </div>

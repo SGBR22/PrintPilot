@@ -7,7 +7,7 @@
     planned,
   }: {
     title: string;
-    description: string;
+    description?: string;
     planned: readonly string[];
   } = $props();
 </script>
@@ -16,7 +16,7 @@
   <div class="stub__head">
     <span class="stub__badge">{t('stub.badge')}</span>
     <h2 class="stub__title">{title}</h2>
-    <p class="stub__description">{description}</p>
+    <p class="stub__description">{description ?? t('stub.description')}</p>
   </div>
 
   <div class="stub__planned">

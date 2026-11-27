@@ -61,11 +61,29 @@ export function formatDateTime(value: string | null | undefined, locale: LocaleC
   }).format(date);
 }
 
-/** Укороченный путь: длинные пути не должны ломать вёрстку. */
-export function shortenPath(path: string, maxLength = 44): string {
+/** Укороченный путь: длинные пути не должны ломать вёрстку.
+ *
+ * Сохраняем хвост (имя файла и ближайшие каталоги) и помечаем пропуск
+ * многоточием: `…\data\studio.sqlite3` читается лучше, чем обрез конца.
+ */
+export function shortenPath(path: string, maxLength = 40): string {
   if (path.length <= maxLength) return path;
-  const keep = Math.max(maxLength - 1, 8);
-  return `…${path.slice(path.length - keep)}`;
+
+  const separator = path.includes('\\') ? '\\' : '/';
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  const prefix = `…${separator}`;
+  const kept: string[] = [];
+
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const segment = parts[index];
+    if (segment === undefined) continue;
+    const candidate = [segment, ...kept];
+    const rendered = prefix + candidate.join(separator);
+    if (rendered.length > maxLength && kept.length > 0) break;
+    kept.unshift(segment);
+  }
+
+  return prefix + kept.join(separator);
 }
 
 /** Число с разделителями разрядов. */

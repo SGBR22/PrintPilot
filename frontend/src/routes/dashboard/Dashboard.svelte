@@ -84,7 +84,7 @@
       <dl class="rows">
         <div>
           <dt>{t('dashboard.db.path')}</dt>
-          <dd class="pp-value" title={health?.db.path ?? ''}>
+          <dd class="pp-value pp-value--path" title={health?.db.path ?? ''}>
             {health ? shortenPath(health.db.path) : '—'}
           </dd>
         </div>
@@ -117,13 +117,13 @@
         </div>
         <div>
           <dt>{t('dashboard.system.dataDir')}</dt>
-          <dd class="pp-value" title={system?.data_dir ?? ''}>
+          <dd class="pp-value pp-value--path" title={system?.data_dir ?? ''}>
             {system ? shortenPath(system.data_dir) : '—'}
           </dd>
         </div>
         <div>
           <dt>{t('dashboard.system.logDir')}</dt>
-          <dd class="pp-value" title={system?.log_dir ?? ''}>
+          <dd class="pp-value pp-value--path" title={system?.log_dir ?? ''}>
             {system ? shortenPath(system.log_dir) : '—'}
           </dd>
         </div>
