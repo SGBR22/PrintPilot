@@ -21,6 +21,10 @@ pub enum InitError {
     #[error(transparent)]
     Service(#[from] pp_service::ServiceError),
 
+    /// Ошибка сериализации служебных данных.
+    #[error("serialization error: {0}")]
+    Json(#[from] serde_json::Error),
+
     /// Не удалось занять порт.
     #[error("failed to bind core listener on 127.0.0.1:{port}: {source}")]
     Bind {

@@ -105,6 +105,10 @@ pwsh -File scripts/verify.ps1 -SkipDesktop # только ядро и frontend
 Другие переменные окружения: `PRINTPILOT_PORT` (по умолчанию `0` — свободный порт,
 только loopback), `PRINTPILOT_LOG` (фильтр в стиле `RUST_LOG`).
 
+`PRINTPILOT_BOOTSTRAP_FILE` — только для разработки и e2e: если задать путь, ядро
+запишет туда `{"base_url", "session_token", "pid", …}`. В обычном запуске и в
+десктопной оболочке токен на диск не попадает.
+
 ## API
 
 Все маршруты требуют заголовок `x-pp-session` с токеном текущей сессии; токен

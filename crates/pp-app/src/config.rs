@@ -16,6 +16,11 @@ pub struct CoreConfig {
     pub log_filter: String,
     /// Явный каталог данных (тесты, встраиваемые сценарии).
     pub data_dir_override: Option<PathBuf>,
+    /// Файл, в который ядро записывает адрес API и токен сессии.
+    ///
+    /// Предназначен только для разработки и e2e-проверок: обычный запуск
+    /// обходится без него, а токен живёт в памяти процесса.
+    pub bootstrap_file: Option<PathBuf>,
 }
 
 impl Default for CoreConfig {
@@ -25,6 +30,7 @@ impl Default for CoreConfig {
             desktop: false,
             log_filter: "info,pp_api=debug,pp_store=info".to_owned(),
             data_dir_override: None,
+            bootstrap_file: None,
         }
     }
 }
@@ -34,6 +40,8 @@ impl CoreConfig {
     pub const ENV_PORT: &'static str = "PRINTPILOT_PORT";
     /// Переменная окружения с фильтром логирования.
     pub const ENV_LOG: &'static str = "PRINTPILOT_LOG";
+    /// Переменная окружения с путём к файлу параметров запуска (dev/e2e).
+    pub const ENV_BOOTSTRAP_FILE: &'static str = "PRINTPILOT_BOOTSTRAP_FILE";
 
     /// Читает конфигурацию из окружения, игнорируя некорректные значения
     /// (порт вне диапазона или мусор → значение по умолчанию).
@@ -51,6 +59,13 @@ impl CoreConfig {
             let trimmed = raw.trim();
             if !trimmed.is_empty() {
                 config.log_filter = trimmed.to_owned();
+            }
+        }
+
+        if let Ok(raw) = std::env::var(Self::ENV_BOOTSTRAP_FILE) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                config.bootstrap_file = Some(PathBuf::from(trimmed));
             }
         }
 
@@ -82,6 +97,13 @@ impl CoreConfig {
     #[must_use]
     pub fn log_filter(mut self, filter: impl Into<String>) -> Self {
         self.log_filter = filter.into();
+        self
+    }
+
+    /// Задаёт файл с параметрами запуска (dev/e2e).
+    #[must_use]
+    pub fn bootstrap_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.bootstrap_file = Some(path.into());
         self
     }
 }

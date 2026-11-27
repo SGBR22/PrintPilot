@@ -9,7 +9,7 @@
 
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -218,20 +218,52 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
         "core ready"
     );
 
+    let info = CoreInfo {
+        addr,
+        base_url: format!("http://{addr}"),
+        session_token,
+        app_version: pp_domain::APP_VERSION,
+        is_desktop: config.desktop,
+        paths,
+    };
+
+    if let Some(path) = config.bootstrap_file.as_deref() {
+        write_bootstrap_file(path, &info)?;
+    }
+
     Ok(Core {
-        info: CoreInfo {
-            addr,
-            base_url: format!("http://{addr}"),
-            session_token,
-            app_version: pp_domain::APP_VERSION,
-            is_desktop: config.desktop,
-            paths,
-        },
+        info,
         cancel,
         server,
         pool,
         _log_guard: log_guard,
     })
+}
+
+/// Пишет адрес API и токен сессии в файл (dev/e2e-режим).
+///
+/// Обычный запуск этот файл не создаёт: токен не должен попадать на диск.
+fn write_bootstrap_file(path: &Path, info: &CoreInfo) -> Result<(), InitError> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let payload = json!({
+        "base_url": info.base_url,
+        "session_token": info.session_token,
+        "app_version": info.app_version,
+        "is_desktop": info.is_desktop,
+        "pid": std::process::id(),
+    });
+
+    std::fs::write(path, serde_json::to_vec_pretty(&payload)?)?;
+    warn!(
+        path = %path.display(),
+        "bootstrap file written: dev-only feature, token is persisted on disk"
+    );
+    Ok(())
 }
 
 fn resolve_paths(config: &CoreConfig) -> Result<AppPaths, InitError> {

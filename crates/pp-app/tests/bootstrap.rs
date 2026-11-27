@@ -119,6 +119,26 @@ async fn core_serves_api_persists_settings_and_stops_cleanly() {
 }
 
 #[tokio::test]
+async fn bootstrap_file_exposes_endpoint_for_automation() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("runtime").join("bootstrap.json");
+
+    let core = bootstrap(config(dir.path()).bootstrap_file(&file))
+        .await
+        .expect("bootstrap");
+
+    let raw = std::fs::read_to_string(&file).expect("bootstrap file exists");
+    let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+
+    assert_eq!(parsed["base_url"], core.base_url());
+    assert_eq!(parsed["session_token"], core.session_token());
+    assert_eq!(parsed["is_desktop"], true);
+    assert!(parsed["pid"].as_u64().unwrap_or_default() > 0);
+
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
 async fn core_exposes_desktop_mode_and_diagnostics() {
     let dir = tempfile::tempdir().expect("temp dir");
     let core = bootstrap(config(dir.path())).await.expect("bootstrap");
