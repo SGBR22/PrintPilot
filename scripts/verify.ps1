@@ -5,19 +5,20 @@
     сборка frontend, smoke-тест ядра по HTTP и (опционально) десктопная сборка.
 
 .DESCRIPTION
-    Скрипт ничего не меняет в репозитории и не трогает пользовательские данные:
-    smoke-тест работает во временном каталоге через PRINTPILOT_DATA_DIR.
+    Скрипт не меняет репозиторий и не трогает пользовательские данные:
+    smoke-тест работает во временном каталоге через PRINTPILOT_DATA_DIR,
+    а адрес и токен ядра получает из bootstrap-файла (PRINTPILOT_BOOTSTRAP_FILE).
 
 .PARAMETER SkipDesktop
-    Не собирать десктопное приложение (быстрый режим для правок ядра/frontend).
+    Не собирать и не запускать десктопное приложение.
 
 .PARAMETER SkipFrontendInstall
     Не запускать `npm ci` (если зависимости уже установлены).
 
 .EXAMPLE
-    pwsh -File scripts/verify.ps1
+    pwsh -NoProfile -File scripts/verify.ps1
 .EXAMPLE
-    pwsh -File scripts/verify.ps1 -SkipDesktop
+    pwsh -NoProfile -File scripts/verify.ps1 -SkipDesktop
 #>
 [CmdletBinding()]
 param(
@@ -30,8 +31,11 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $results = [System.Collections.Generic.List[object]]::new()
-$cargo = Join-Path $env:USERPROFILE '.cargo\bin'
-if (Test-Path $cargo) { $env:Path = "$cargo;$env:Path" }
+# Все запущенные скриптом процессы: гарантированно снимаем их в finally,
+# иначе упавшая проверка оставит ядро висеть в системе.
+$script:spawned = [System.Collections.Generic.List[object]]::new()
+$cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+if (Test-Path $cargoBin) { $env:Path = "$cargoBin;$env:Path" }
 
 function Invoke-Step {
     param(
@@ -44,7 +48,7 @@ function Invoke-Step {
     try {
         & $Action
         $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
-        $results.Add([pscustomobject]@{ Step = $Name; Status = 'PASS'; Seconds = $elapsed })
+        $results.Add([pscustomobject]@{ Step = $Name; Status = 'PASS'; Seconds = $elapsed; Error = '' })
         Write-Host "PASS: $Name ($elapsed s)" -ForegroundColor Green
     }
     catch {
@@ -68,39 +72,61 @@ function Invoke-Native {
 }
 
 function Start-CoreProcess {
-    param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$DataDir, [Parameter(Mandatory)][string]$LogPrefix)
+    param(
+        [Parameter(Mandatory)][string]$Exe,
+        [Parameter(Mandatory)][string]$DataDir,
+        [Parameter(Mandatory)][string]$LogPrefix
+    )
 
     $stdout = Join-Path $DataDir "$LogPrefix.out.log"
     $stderr = Join-Path $DataDir "$LogPrefix.err.log"
-    $process = Start-Process -FilePath $Exe -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    return [pscustomobject]@{ Process = $process; Stdout = $stdout; Stderr = $stderr }
+    # Достаточно запустить процесс: адрес и токен ядро запишет в bootstrap-файл.
+    $process = Start-Process -FilePath $Exe -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+    $script:spawned.Add($process)
+
+    [pscustomobject]@{
+        Process   = $process
+        Stdout    = $stdout
+        Stderr    = $stderr
+        Bootstrap = (Join-Path $DataDir "$LogPrefix.bootstrap.json")
+    }
 }
 
-function Wait-ForEndpoint {
+function Wait-ForBootstrap {
     param(
         [Parameter(Mandatory)][object]$Core,
-        [Parameter(Mandatory)][int]$TimeoutSeconds = 45
+        [int]$TimeoutSeconds = 45
     )
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         if ($Core.Process.HasExited) {
-            $errorText = if (Test-Path $Core.Stderr) { Get-Content $Core.Stderr -Raw } else { '' }
+            $errorText = if ((Test-Path $Core.Stderr) -and (Get-Item $Core.Stderr).Length -gt 0) {
+                Get-Content $Core.Stderr -Raw
+            } else { '(stderr пуст)' }
             throw "ядро завершилось до готовности (код $($Core.Process.ExitCode)): $errorText"
         }
-        if (Test-Path $Core.Stdout) {
-            $content = Get-Content $Core.Stdout -Raw
-            $baseMatch = [regex]::Match($content, 'base_url=(\S+)')
-            $tokenMatch = [regex]::Match($content, 'session_token=(\S+)')
-            if ($baseMatch.Success -and $tokenMatch.Success) {
-                return [pscustomobject]@{
-                    BaseUrl = $baseMatch.Groups[1].Value
-                    Token   = $tokenMatch.Groups[1].Value
+
+        if ((Test-Path $Core.Bootstrap) -and (Get-Item $Core.Bootstrap).Length -gt 0) {
+            try {
+                $payload = Get-Content $Core.Bootstrap -Raw | ConvertFrom-Json
+                if ($payload.base_url -and $payload.session_token) {
+                    return [pscustomobject]@{
+                        BaseUrl = [string]$payload.base_url
+                        Token   = [string]$payload.session_token
+                    }
                 }
             }
+            catch {
+                # файл ещё дописывается — повторим
+            }
         }
-        Start-Sleep -Milliseconds 200
+
+        Start-Sleep -Milliseconds 100
     }
+
     throw 'ядро не сообщило адрес API за отведённое время'
 }
 
@@ -112,16 +138,23 @@ function Stop-CoreGracefully {
     )
 
     try {
-        Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/app/shutdown" -Headers @{ 'x-pp-session' = $Token } -TimeoutSec 10 | Out-Null
+        Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/app/shutdown" `
+            -Headers @{ 'x-pp-session' = $Token } -TimeoutSec 10 | Out-Null
     }
     catch {
         Write-Host "shutdown через API не сработал: $_" -ForegroundColor Yellow
+    }
+
+    if ($Core.Process.HasExited) {
+        Assert-True ($Core.Process.ExitCode -eq 0) "код выхода ядра должен быть 0, получен $($Core.Process.ExitCode)"
+        return
     }
 
     if (-not $Core.Process.WaitForExit(15000)) {
         Stop-Process -Id $Core.Process.Id -Force
         throw 'ядро не завершилось за 15 секунд'
     }
+
     Assert-True ($Core.Process.ExitCode -eq 0) "код выхода ядра должен быть 0, получен $($Core.Process.ExitCode)"
 }
 
@@ -174,15 +207,17 @@ try {
         $previousData = $env:PRINTPILOT_DATA_DIR
         $previousPort = $env:PRINTPILOT_PORT
         $previousLog = $env:PRINTPILOT_LOG
+        $previousBootstrap = $env:PRINTPILOT_BOOTSTRAP_FILE
 
         try {
             $env:PRINTPILOT_DATA_DIR = $dataDir
             $env:PRINTPILOT_PORT = '0'
             $env:PRINTPILOT_LOG = 'warn,pp_app=info'
 
-            # Первый запуск.
+            # --- Первый запуск ---
+            $env:PRINTPILOT_BOOTSTRAP_FILE = Join-Path $dataDir 'run1.bootstrap.json'
             $core = Start-CoreProcess -Exe $exe -DataDir $dataDir -LogPrefix 'run1'
-            $endpoint = Wait-ForEndpoint -Core $core
+            $endpoint = Wait-ForBootstrap -Core $core
             $headers = @{ 'x-pp-session' = $endpoint.Token }
 
             try {
@@ -191,13 +226,14 @@ try {
                 Assert-True ($health.db.journal_mode -eq 'wal') 'SQLite должен работать в режиме WAL'
                 Assert-True ($health.db.migrations_applied -ge 1) 'должна быть применена хотя бы одна миграция'
 
+                $unauthorized = $false
                 try {
                     Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/health" -TimeoutSec 10 | Out-Null
-                    throw 'запрос без токена должен быть отклонён'
                 }
                 catch {
-                    Assert-True ($_.Exception.Response.StatusCode.value__ -eq 401) 'запрос без токена должен вернуть 401'
+                    $unauthorized = $_.Exception.Response.StatusCode.value__ -eq 401
                 }
+                Assert-True $unauthorized 'запрос без токена должен возвращать 401'
 
                 $patched = Invoke-RestMethod -Method Patch -Uri "$($endpoint.BaseUrl)/api/v1/settings" `
                     -Headers $headers -ContentType 'application/json' `
@@ -212,10 +248,12 @@ try {
                 Stop-CoreGracefully -Core $core -BaseUrl $endpoint.BaseUrl -Token $endpoint.Token
             }
 
-            # Второй запуск: значения должны сохраниться.
+            # --- Второй запуск: значения должны сохраниться ---
+            $env:PRINTPILOT_BOOTSTRAP_FILE = Join-Path $dataDir 'run2.bootstrap.json'
             $core = Start-CoreProcess -Exe $exe -DataDir $dataDir -LogPrefix 'run2'
-            $endpoint = Wait-ForEndpoint -Core $core
+            $endpoint = Wait-ForBootstrap -Core $core
             $headers = @{ 'x-pp-session' = $endpoint.Token }
+
             try {
                 $settings = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/settings" -Headers $headers -TimeoutSec 10
                 Assert-True ($settings.values.theme -eq 'dark') 'значение theme должно пережить перезапуск'
@@ -232,6 +270,7 @@ try {
             $env:PRINTPILOT_DATA_DIR = $previousData
             $env:PRINTPILOT_PORT = $previousPort
             $env:PRINTPILOT_LOG = $previousLog
+            $env:PRINTPILOT_BOOTSTRAP_FILE = $previousBootstrap
         }
     }
 
@@ -246,23 +285,45 @@ try {
             $exe = Join-Path $repoRoot 'target\release\printpilot-studio.exe'
             $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pp-desktop-" + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+
             $previousData = $env:PRINTPILOT_DATA_DIR
+            $previousBootstrap = $env:PRINTPILOT_BOOTSTRAP_FILE
             $env:PRINTPILOT_DATA_DIR = $dataDir
+            $env:PRINTPILOT_BOOTSTRAP_FILE = Join-Path $dataDir 'desktop.bootstrap.json'
+
             try {
-                $process = Start-Process -FilePath $exe -PassThru
-                Start-Sleep -Seconds 6
-                Assert-True (-not $process.HasExited) 'desktop приложение не должно завершаться сразу после старта'
-                Assert-True (Test-Path (Join-Path $dataDir 'studio.sqlite3')) 'desktop приложение должно создать базу в каталоге данных'
-                Stop-Process -Id $process.Id -Force
+                $process = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+                $script:spawned.Add($process)
+                try {
+                    Start-Sleep -Seconds 6
+                    Assert-True (-not $process.HasExited) 'desktop приложение не должно завершаться сразу после старта'
+                    Assert-True (Test-Path (Join-Path $dataDir 'studio.sqlite3')) 'desktop приложение должно создать базу в каталоге данных'
+                    Assert-True (Test-Path (Join-Path $dataDir 'desktop.bootstrap.json')) 'ядро внутри оболочки должно подняться'
+                }
+                finally {
+                    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+                }
             }
             finally {
                 $env:PRINTPILOT_DATA_DIR = $previousData
+                $env:PRINTPILOT_BOOTSTRAP_FILE = $previousBootstrap
             }
         }
     }
 }
 finally {
     Pop-Location
+    foreach ($child in $script:spawned) {
+        try {
+            if ($child -and -not $child.HasExited) {
+                Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+            }
+        }
+        catch {
+            # процесс уже завершился — это нормально
+        }
+    }
+
     Write-Host "`n=== Итог ===" -ForegroundColor White
     $results | Format-Table -AutoSize | Out-String | Write-Host
     $failed = @($results | Where-Object { $_.Status -eq 'FAIL' })
