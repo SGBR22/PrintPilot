@@ -1,0 +1,68 @@
+<script lang="ts">
+  let {
+    status,
+    label,
+  }: {
+    status: 'online' | 'offline' | 'connecting';
+    label: string;
+  } = $props();
+</script>
+
+<span class="status" data-status={status}>
+  <span class="status__dot" aria-hidden="true"></span>
+  <span class="status__text">{label}</span>
+</span>
+
+<style>
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    letter-spacing: var(--pp-tracking-label);
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
+    white-space: nowrap;
+  }
+
+  .status__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid var(--pp-line-strong);
+    background: transparent;
+  }
+
+  .status[data-status='online'] .status__dot {
+    background: var(--pp-ink);
+    border-color: var(--pp-ink);
+  }
+
+  .status[data-status='online'] {
+    color: var(--pp-ink);
+  }
+
+  .status[data-status='offline'] .status__dot {
+    border-color: var(--pp-accent);
+    background: var(--pp-accent-soft);
+  }
+
+  .status[data-status='offline'] {
+    color: var(--pp-accent);
+  }
+
+  .status[data-status='connecting'] .status__dot {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+</style>

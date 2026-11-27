@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+
+  import MainLayout from '$app/layout/MainLayout.svelte';
+  import { initRouter, routerState } from '$app/router.svelte';
+  import { startSystemPolling } from '$lib/stores/system.svelte';
+  import { loadSettings } from '$lib/stores/settings.svelte';
+  import Dashboard from '$routes/dashboard/Dashboard.svelte';
+  import Materials from '$routes/materials/Materials.svelte';
+  import NotFound from '$routes/NotFound.svelte';
+  import Printers from '$routes/printers/Printers.svelte';
+  import SettingsScreen from '$routes/settings/Settings.svelte';
+
+  onMount(() => {
+    const stopRouter = initRouter();
+    const stopPolling = startSystemPolling();
+    void loadSettings();
+
+    return () => {
+      stopRouter();
+      stopPolling();
+    };
+  });
+</script>
+
+<MainLayout>
+  {#if routerState.route === 'dashboard'}
+    <Dashboard />
+  {:else if routerState.route === 'printers'}
+    <Printers />
+  {:else if routerState.route === 'materials'}
+    <Materials />
+  {:else if routerState.route === 'settings'}
+    <SettingsScreen />
+  {:else}
+    <NotFound />
+  {/if}
+</MainLayout>

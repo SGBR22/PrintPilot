@@ -1,0 +1,79 @@
+/** Ошибки обмена с ядром и их представление для пользователя. */
+
+import { t } from '$lib/i18n';
+import type { TranslationKey } from '$lib/i18n';
+
+export type ApiErrorCode =
+  | 'unauthorized'
+  | 'validation_error'
+  | 'not_found'
+  | 'internal'
+  | 'network'
+  | 'timeout';
+
+/** Ошибка запроса к ядру с машинным кодом. */
+export class ApiError extends Error {
+  readonly code: ApiErrorCode;
+  readonly status: number;
+
+  constructor(code: ApiErrorCode, message: string, status = 0) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const KNOWN_CODES: readonly ApiErrorCode[] = [
+  'unauthorized',
+  'validation_error',
+  'not_found',
+  'internal',
+  'network',
+  'timeout',
+];
+
+/** Приводит код из ответа ядра к известному значению. */
+export function normaliseCode(code: string | undefined, status: number): ApiErrorCode {
+  if (code && (KNOWN_CODES as readonly string[]).includes(code)) {
+    return code as ApiErrorCode;
+  }
+  if (status === 401) return 'unauthorized';
+  if (status === 422) return 'validation_error';
+  if (status === 404) return 'not_found';
+  return 'internal';
+}
+
+/** Создаёт `ApiError` из неуспешного HTTP-ответа. */
+export function errorFromResponse(
+  status: number,
+  code: string | undefined,
+  message: string | undefined,
+): ApiError {
+  const normalised = normaliseCode(code, status);
+  return new ApiError(normalised, message ?? `HTTP ${status}`, status);
+}
+
+/** Проверка типа. */
+export function isApiError(value: unknown): value is ApiError {
+  return value instanceof ApiError;
+}
+
+const MESSAGE_KEYS: Record<ApiErrorCode, TranslationKey> = {
+  unauthorized: 'error.unauthorized',
+  validation_error: 'error.validation',
+  not_found: 'error.notFound',
+  internal: 'error.internal',
+  network: 'error.network',
+  timeout: 'error.timeout',
+};
+
+/** Ключ локализации для ошибки. */
+export function errorMessageKey(error: unknown): TranslationKey {
+  return isApiError(error) ? MESSAGE_KEYS[error.code] : 'error.internal';
+}
+
+/** Готовая строка для интерфейса. */
+export function errorMessage(error: unknown): string {
+  return t(errorMessageKey(error));
+}
