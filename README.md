@@ -85,9 +85,14 @@ pwsh -File scripts/verify.ps1 -SkipDesktop # только ядро и frontend
 ```
 
 Скрипт последовательно запускает `cargo fmt --check`, `cargo clippy -D warnings`,
-`cargo test --workspace`, `svelte-check`, `vitest`, `vite build`, smoke-тест ядра
-по реальному HTTP (миграции, WAL, сохранение настроек, перезапуск, корректное
-завершение) и сборку десктопного приложения.
+`cargo test --workspace`, установку зависимостей интерфейса, `svelte-check`, `vitest`,
+`vite build`, smoke-тест ядра по реальному HTTP (миграции, WAL, сохранение настроек,
+перезапуск, корректное завершение) и сборку/запуск десктопного приложения.
+
+Для чистой установки на CI используйте `npm ci --prefix frontend`: локально эта команда
+может падать с `EPERM`, если запущенный dev-сервер или антивирус держит нативные модули
+(`esbuild.exe`, `rollup.win32-x64-msvc.node`) — тогда достаточно остановить dev-сервер
+и повторить, либо использовать `npm install`.
 
 ## Данные и логи
 

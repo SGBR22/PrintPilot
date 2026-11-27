@@ -13,7 +13,7 @@
     Не собирать и не запускать десктопное приложение.
 
 .PARAMETER SkipFrontendInstall
-    Не запускать `npm ci` (если зависимости уже установлены).
+    Не устанавливать зависимости интерфейса (если node_modules актуален).
 
 .EXAMPLE
     pwsh -NoProfile -File scripts/verify.ps1
@@ -175,8 +175,12 @@ try {
     }
 
     if (-not $SkipFrontendInstall) {
-        Invoke-Step 'npm ci (frontend)' {
-            Invoke-Native { npm ci --prefix frontend --no-fund --no-audit } 'npm ci'
+        # `npm ci` стирает node_modules целиком: на Windows это падает, если
+        # запущенный dev-сервер или антивирус держит нативные модули
+        # (esbuild.exe, rollup.win32-x64-msvc.node). Для локальной проверки
+        # достаточно `npm install`, который тоже соблюдает package-lock.json.
+        Invoke-Step 'npm install (frontend)' {
+            Invoke-Native { npm install --prefix frontend --no-fund --no-audit } 'npm install'
         }
     }
 
