@@ -1,0 +1,276 @@
+#!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+    Полная проверка PrintPilot Studio: форматирование, линтеры, тесты,
+    сборка frontend, smoke-тест ядра по HTTP и (опционально) десктопная сборка.
+
+.DESCRIPTION
+    Скрипт ничего не меняет в репозитории и не трогает пользовательские данные:
+    smoke-тест работает во временном каталоге через PRINTPILOT_DATA_DIR.
+
+.PARAMETER SkipDesktop
+    Не собирать десктопное приложение (быстрый режим для правок ядра/frontend).
+
+.PARAMETER SkipFrontendInstall
+    Не запускать `npm ci` (если зависимости уже установлены).
+
+.EXAMPLE
+    pwsh -File scripts/verify.ps1
+.EXAMPLE
+    pwsh -File scripts/verify.ps1 -SkipDesktop
+#>
+[CmdletBinding()]
+param(
+    [switch]$SkipDesktop,
+    [switch]$SkipFrontendInstall
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$results = [System.Collections.Generic.List[object]]::new()
+$cargo = Join-Path $env:USERPROFILE '.cargo\bin'
+if (Test-Path $cargo) { $env:Path = "$cargo;$env:Path" }
+
+function Invoke-Step {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+
+    Write-Host "`n=== $Name ===" -ForegroundColor Cyan
+    $started = Get-Date
+    try {
+        & $Action
+        $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
+        $results.Add([pscustomobject]@{ Step = $Name; Status = 'PASS'; Seconds = $elapsed })
+        Write-Host "PASS: $Name ($elapsed s)" -ForegroundColor Green
+    }
+    catch {
+        $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
+        $results.Add([pscustomobject]@{ Step = $Name; Status = 'FAIL'; Seconds = $elapsed; Error = "$_" })
+        Write-Host "FAIL: $Name — $_" -ForegroundColor Red
+        throw
+    }
+}
+
+function Assert-True {
+    param([Parameter(Mandatory)][bool]$Condition, [Parameter(Mandatory)][string]$Message)
+    if (-not $Condition) { throw "assertion failed: $Message" }
+}
+
+function Invoke-Native {
+    param([Parameter(Mandatory)][scriptblock]$Command, [Parameter(Mandatory)][string]$What)
+
+    & $Command
+    if ($LASTEXITCODE -ne 0) { throw "$What завершился с кодом $LASTEXITCODE" }
+}
+
+function Start-CoreProcess {
+    param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$DataDir, [Parameter(Mandatory)][string]$LogPrefix)
+
+    $stdout = Join-Path $DataDir "$LogPrefix.out.log"
+    $stderr = Join-Path $DataDir "$LogPrefix.err.log"
+    $process = Start-Process -FilePath $Exe -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    return [pscustomobject]@{ Process = $process; Stdout = $stdout; Stderr = $stderr }
+}
+
+function Wait-ForEndpoint {
+    param(
+        [Parameter(Mandatory)][object]$Core,
+        [Parameter(Mandatory)][int]$TimeoutSeconds = 45
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($Core.Process.HasExited) {
+            $errorText = if (Test-Path $Core.Stderr) { Get-Content $Core.Stderr -Raw } else { '' }
+            throw "ядро завершилось до готовности (код $($Core.Process.ExitCode)): $errorText"
+        }
+        if (Test-Path $Core.Stdout) {
+            $content = Get-Content $Core.Stdout -Raw
+            $baseMatch = [regex]::Match($content, 'base_url=(\S+)')
+            $tokenMatch = [regex]::Match($content, 'session_token=(\S+)')
+            if ($baseMatch.Success -and $tokenMatch.Success) {
+                return [pscustomobject]@{
+                    BaseUrl = $baseMatch.Groups[1].Value
+                    Token   = $tokenMatch.Groups[1].Value
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw 'ядро не сообщило адрес API за отведённое время'
+}
+
+function Stop-CoreGracefully {
+    param(
+        [Parameter(Mandatory)][object]$Core,
+        [Parameter(Mandatory)][string]$BaseUrl,
+        [Parameter(Mandatory)][string]$Token
+    )
+
+    try {
+        Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/app/shutdown" -Headers @{ 'x-pp-session' = $Token } -TimeoutSec 10 | Out-Null
+    }
+    catch {
+        Write-Host "shutdown через API не сработал: $_" -ForegroundColor Yellow
+    }
+
+    if (-not $Core.Process.WaitForExit(15000)) {
+        Stop-Process -Id $Core.Process.Id -Force
+        throw 'ядро не завершилось за 15 секунд'
+    }
+    Assert-True ($Core.Process.ExitCode -eq 0) "код выхода ядра должен быть 0, получен $($Core.Process.ExitCode)"
+}
+
+Push-Location $repoRoot
+try {
+    Write-Host "PrintPilot Studio — проверка репозитория $repoRoot" -ForegroundColor White
+
+    Invoke-Step 'cargo fmt --check' {
+        Invoke-Native { cargo fmt --all --check } 'cargo fmt'
+    }
+
+    Invoke-Step 'cargo clippy (workspace, -D warnings)' {
+        Invoke-Native { cargo clippy --workspace --all-targets -- -D warnings } 'cargo clippy'
+    }
+
+    Invoke-Step 'cargo test (workspace)' {
+        Invoke-Native { cargo test --workspace } 'cargo test'
+    }
+
+    if (-not $SkipFrontendInstall) {
+        Invoke-Step 'npm ci (frontend)' {
+            Invoke-Native { npm ci --prefix frontend --no-fund --no-audit } 'npm ci'
+        }
+    }
+
+    Invoke-Step 'svelte-check (frontend)' {
+        Invoke-Native { npm run check } 'svelte-check'
+    }
+
+    Invoke-Step 'vitest (frontend)' {
+        Invoke-Native { npm run test } 'vitest'
+    }
+
+    Invoke-Step 'vite build (frontend)' {
+        Invoke-Native { npm run build:web } 'vite build'
+        Assert-True (Test-Path (Join-Path $repoRoot 'frontend\dist\index.html')) 'frontend/dist/index.html должен существовать'
+    }
+
+    Invoke-Step 'cargo build --release (pp-serve)' {
+        Invoke-Native { cargo build --release -p pp-app --bin pp-serve } 'cargo build'
+    }
+
+    Invoke-Step 'smoke: ядро, БД, сохранение настроек, перезапуск, остановка' {
+        $exe = Join-Path $repoRoot 'target\release\pp-serve.exe'
+        Assert-True (Test-Path $exe) "бинарник ядра не найден: $exe"
+
+        $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pp-verify-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+
+        $previousData = $env:PRINTPILOT_DATA_DIR
+        $previousPort = $env:PRINTPILOT_PORT
+        $previousLog = $env:PRINTPILOT_LOG
+
+        try {
+            $env:PRINTPILOT_DATA_DIR = $dataDir
+            $env:PRINTPILOT_PORT = '0'
+            $env:PRINTPILOT_LOG = 'warn,pp_app=info'
+
+            # Первый запуск.
+            $core = Start-CoreProcess -Exe $exe -DataDir $dataDir -LogPrefix 'run1'
+            $endpoint = Wait-ForEndpoint -Core $core
+            $headers = @{ 'x-pp-session' = $endpoint.Token }
+
+            try {
+                $health = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/health" -Headers $headers -TimeoutSec 10
+                Assert-True ($health.status -eq 'ok') 'health.status должен быть ok'
+                Assert-True ($health.db.journal_mode -eq 'wal') 'SQLite должен работать в режиме WAL'
+                Assert-True ($health.db.migrations_applied -ge 1) 'должна быть применена хотя бы одна миграция'
+
+                try {
+                    Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/health" -TimeoutSec 10 | Out-Null
+                    throw 'запрос без токена должен быть отклонён'
+                }
+                catch {
+                    Assert-True ($_.Exception.Response.StatusCode.value__ -eq 401) 'запрос без токена должен вернуть 401'
+                }
+
+                $patched = Invoke-RestMethod -Method Patch -Uri "$($endpoint.BaseUrl)/api/v1/settings" `
+                    -Headers $headers -ContentType 'application/json' `
+                    -Body '{"theme":"dark","locale":"en"}' -TimeoutSec 10
+                Assert-True ($patched.values.theme -eq 'dark') 'настройка theme должна примениться'
+
+                $dbFile = Join-Path $dataDir 'studio.sqlite3'
+                Assert-True (Test-Path $dbFile) 'файл studio.sqlite3 должен быть создан в каталоге данных'
+                Assert-True (-not (Test-Path (Join-Path $dataDir 'print_pilot.db'))) 'старая база не должна использоваться'
+            }
+            finally {
+                Stop-CoreGracefully -Core $core -BaseUrl $endpoint.BaseUrl -Token $endpoint.Token
+            }
+
+            # Второй запуск: значения должны сохраниться.
+            $core = Start-CoreProcess -Exe $exe -DataDir $dataDir -LogPrefix 'run2'
+            $endpoint = Wait-ForEndpoint -Core $core
+            $headers = @{ 'x-pp-session' = $endpoint.Token }
+            try {
+                $settings = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/settings" -Headers $headers -TimeoutSec 10
+                Assert-True ($settings.values.theme -eq 'dark') 'значение theme должно пережить перезапуск'
+                Assert-True ($settings.values.locale -eq 'en') 'значение locale должно пережить перезапуск'
+
+                $events = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/events?limit=5" -Headers $headers -TimeoutSec 10
+                Assert-True ($events.total -ge 3) 'журнал должен содержать события старта, изменений и остановки'
+            }
+            finally {
+                Stop-CoreGracefully -Core $core -BaseUrl $endpoint.BaseUrl -Token $endpoint.Token
+            }
+        }
+        finally {
+            $env:PRINTPILOT_DATA_DIR = $previousData
+            $env:PRINTPILOT_PORT = $previousPort
+            $env:PRINTPILOT_LOG = $previousLog
+        }
+    }
+
+    if (-not $SkipDesktop) {
+        Invoke-Step 'tauri build (release exe)' {
+            Invoke-Native { npm run app:build -- --no-bundle } 'tauri build'
+            $exe = Join-Path $repoRoot 'target\release\printpilot-studio.exe'
+            Assert-True (Test-Path $exe) "desktop exe не найден: $exe"
+        }
+
+        Invoke-Step 'desktop launch smoke' {
+            $exe = Join-Path $repoRoot 'target\release\printpilot-studio.exe'
+            $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pp-desktop-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+            $previousData = $env:PRINTPILOT_DATA_DIR
+            $env:PRINTPILOT_DATA_DIR = $dataDir
+            try {
+                $process = Start-Process -FilePath $exe -PassThru
+                Start-Sleep -Seconds 6
+                Assert-True (-not $process.HasExited) 'desktop приложение не должно завершаться сразу после старта'
+                Assert-True (Test-Path (Join-Path $dataDir 'studio.sqlite3')) 'desktop приложение должно создать базу в каталоге данных'
+                Stop-Process -Id $process.Id -Force
+            }
+            finally {
+                $env:PRINTPILOT_DATA_DIR = $previousData
+            }
+        }
+    }
+}
+finally {
+    Pop-Location
+    Write-Host "`n=== Итог ===" -ForegroundColor White
+    $results | Format-Table -AutoSize | Out-String | Write-Host
+    $failed = @($results | Where-Object { $_.Status -eq 'FAIL' })
+    if ($failed.Count -gt 0) {
+        Write-Host "Провалено шагов: $($failed.Count)" -ForegroundColor Red
+        exit 1
+    }
+    $total = [math]::Round((($results | Measure-Object -Property Seconds -Sum).Sum), 1)
+    Write-Host "Все проверки пройдены за $total s" -ForegroundColor Green
+    exit 0
+}
