@@ -1,0 +1,40 @@
+# --- Rust / Cargo ---
+/target/
+**/*.rs.bk
+*.pdb
+
+# --- Node / Vite ---
+node_modules/
+/frontend/dist/
+/frontend/.vite/
+*.tsbuildinfo
+.vite/
+
+# --- Tauri ---
+/src-tauri/gen/
+/src-tauri/target/
+
+# --- Локальные пользовательские данные (никогда не коммитятся) ---
+/data/
+/backups/
+/scratch/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+
+# --- Логи и окружение ---
+*.log
+logs/
+.env
+.env.*
+!.env.example
+!frontend/.env.example
+
+# --- Редакторы и ОС ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
