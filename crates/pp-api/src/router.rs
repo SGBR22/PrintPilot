@@ -1,0 +1,85 @@
+//! Сборка маршрутов, middleware и CORS-политики.
+
+use std::time::Duration;
+
+use axum::Router;
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::middleware;
+use axum::routing::{get, post};
+use tower_http::cors::CorsLayer;
+use tower_http::limit::RequestBodyLimitLayer;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::auth;
+use crate::routes;
+use crate::state::ApiState;
+
+/// Префикс версионированного API.
+pub const API_PREFIX: &str = "/api/v1";
+
+/// Источники, которым разрешены запросы к API.
+///
+/// Это вебвью Tauri (`tauri://localhost` и его Windows-вариант) и dev-сервер
+/// Vite. Список намеренно закрытый.
+const ALLOWED_ORIGINS: [&str; 5] = [
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+];
+
+/// Максимальный размер тела запроса.
+const MAX_BODY_BYTES: usize = 64 * 1024;
+
+/// Таймаут обработки запроса.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Собирает маршрутизатор API.
+pub fn router(state: ApiState) -> Router {
+    let protected = Router::new()
+        .route("/meta/health", get(routes::meta::health))
+        .route("/meta/system", get(routes::meta::system))
+        .route("/meta/events", get(routes::meta::events))
+        .route(
+            "/settings",
+            get(routes::settings::read).patch(routes::settings::update),
+        )
+        .route("/app/shutdown", post(routes::app::shutdown))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ));
+
+    Router::new()
+        .nest(API_PREFIX, protected)
+        .fallback(routes::not_found)
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(TraceLayer::new_for_http())
+        .layer(cors_layer())
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .with_state(state)
+}
+
+fn cors_layer() -> CorsLayer {
+    let origins: Vec<HeaderValue> = ALLOWED_ORIGINS
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
+
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::PATCH])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static(auth::SESSION_HEADER),
+        ])
+        .max_age(Duration::from_secs(600))
+}

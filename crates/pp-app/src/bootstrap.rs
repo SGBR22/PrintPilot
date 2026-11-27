@@ -1,0 +1,274 @@
+//! Сборка и жизненный цикл ядра.
+//!
+//! Порядок запуска: пути → журналирование → пул и PRAGMA → миграции → значения
+//! по умолчанию → сервисы → маршрутизатор → bind → сервер. Порядок остановки
+//! обратный: сигнал → graceful shutdown сервера → закрытие пула.
+//!
+//! Настройки, код и зависимость от `data/print_pilot.db` не затрагиваются:
+//! ядро всегда работает со своим файлом `studio.sqlite3`.
+
+use std::fmt;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use chrono::Utc;
+use pp_api::ApiState;
+use pp_domain::{EventLevel, SETTINGS_SCHEMA_VERSION, Settings};
+use pp_service::{SettingsService, SystemDescriptor, SystemService};
+use pp_store::{events, meta, settings};
+use rand::RngCore;
+use serde_json::json;
+use sqlx::SqlitePool;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+
+use crate::config::CoreConfig;
+use crate::error::InitError;
+use crate::logging::{self, LogGuard};
+use crate::paths::{AppPaths, PathSource};
+
+/// Размер токена локальной сессии в байтах.
+pub const SESSION_TOKEN_BYTES: usize = 32;
+
+/// Сколько ждём завершения HTTP-сервера при остановке.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Публичные сведения о запущенном ядре.
+#[derive(Debug, Clone)]
+pub struct CoreInfo {
+    /// Адрес прослушивания.
+    pub addr: SocketAddr,
+    /// Базовый URL API (`http://127.0.0.1:<port>`).
+    pub base_url: String,
+    /// Токен локальной сессии.
+    pub session_token: String,
+    /// Версия ядра.
+    pub app_version: &'static str,
+    /// Запущено ли внутри десктопной оболочки.
+    pub is_desktop: bool,
+    /// Пути приложения.
+    pub paths: AppPaths,
+}
+
+/// Запущенное ядро. Остановка — только через [`Core::shutdown`].
+pub struct Core {
+    info: CoreInfo,
+    cancel: CancellationToken,
+    server: JoinHandle<()>,
+    pool: SqlitePool,
+    _log_guard: LogGuard,
+}
+
+impl fmt::Debug for Core {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Core")
+            .field("addr", &self.info.addr)
+            .field("db", &self.info.paths.db_path)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Core {
+    /// Сведения для фронтенда и диагностики.
+    #[must_use]
+    pub fn info(&self) -> &CoreInfo {
+        &self.info
+    }
+
+    /// Базовый URL API.
+    #[must_use]
+    pub fn base_url(&self) -> &str {
+        &self.info.base_url
+    }
+
+    /// Токен локальной сессии.
+    #[must_use]
+    pub fn session_token(&self) -> &str {
+        &self.info.session_token
+    }
+
+    /// Клон сигнала остановки: позволяет внешнему коду инициировать shutdown.
+    #[must_use]
+    pub fn cancel_token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
+    /// Дожидается сигнала остановки извне (API, Ctrl+C, оболочка).
+    pub async fn wait_for_shutdown(&self) {
+        self.cancel.cancelled().await;
+    }
+
+    /// Корректно останавливает ядро.
+    ///
+    /// Идемпотентность обеспечивает владелец: [`Core`] потребляется по значению.
+    pub async fn shutdown(self) -> Result<(), InitError> {
+        info!("shutting down core");
+        self.cancel.cancel();
+
+        match tokio::time::timeout(SHUTDOWN_TIMEOUT, self.server).await {
+            Ok(Ok(())) => {}
+            Ok(Err(join_error)) => warn!(error = %join_error, "http server task ended abnormally"),
+            Err(_) => warn!("http server did not stop within timeout"),
+        }
+
+        if let Err(error) = events::record(
+            &self.pool,
+            EventLevel::Info,
+            "core_stopped",
+            "ядро остановлено",
+            None,
+        )
+        .await
+        {
+            warn!(error = %error, "failed to record shutdown event");
+        }
+
+        self.pool.close().await;
+        info!("core stopped");
+        Ok(())
+    }
+}
+
+/// Поднимает ядро и возвращает управление, когда API готов принимать запросы.
+pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
+    let paths = resolve_paths(&config)?;
+    paths.ensure_directories()?;
+
+    let log_guard = logging::init(&paths.log_dir, &config.log_filter)?;
+
+    let pool = pp_store::connect(&paths.db_path).await?;
+    let migration_report = pp_store::migrate(&pool).await?;
+    let seeded = settings::seed_defaults(&pool, &Settings::default()).await?;
+    meta::ensure_install(
+        &pool,
+        &uuid::Uuid::new_v4().to_string(),
+        SETTINGS_SCHEMA_VERSION,
+    )
+    .await?;
+
+    let system = SystemService::new(
+        pool.clone(),
+        SystemDescriptor {
+            data_dir: paths.data_dir_display(),
+            log_dir: paths.log_dir_display(),
+            db_path: paths.db_path_display(),
+            is_desktop: config.desktop,
+            started_at: Utc::now(),
+            app_version: pp_domain::APP_VERSION.to_owned(),
+            build_target: pp_domain::build_target(),
+        },
+    );
+
+    let session_token = generate_session_token();
+    let cancel = CancellationToken::new();
+
+    let state = ApiState::new(
+        SettingsService::new(pool.clone()),
+        system,
+        session_token.clone(),
+        cancel.clone(),
+    );
+    let app = pp_api::router(state);
+
+    let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, config.bind_port)))
+        .await
+        .map_err(|source| InitError::Bind {
+            port: config.bind_port,
+            source,
+        })?;
+    let addr = listener.local_addr()?;
+
+    let server_cancel = cancel.clone();
+    let server = tokio::spawn(async move {
+        let result = axum::serve(listener, app)
+            .with_graceful_shutdown(async move { server_cancel.cancelled().await })
+            .await;
+        if let Err(error) = result {
+            error!(error = %error, "http server terminated with error");
+        }
+    });
+
+    let payload = json!({
+        "addr": addr.to_string(),
+        "migrations_total": migration_report.total,
+        "migrations_applied_now": migration_report.applied_now,
+        "seeded_settings": seeded,
+        "desktop": config.desktop,
+    });
+    if let Err(error) = events::record(
+        &pool,
+        EventLevel::Info,
+        "core_started",
+        "ядро запущено",
+        Some(&payload),
+    )
+    .await
+    {
+        warn!(error = %error, "failed to record startup event");
+    }
+
+    info!(
+        %addr,
+        db = %paths.db_path.display(),
+        migrations = migration_report.total,
+        "core ready"
+    );
+
+    Ok(Core {
+        info: CoreInfo {
+            addr,
+            base_url: format!("http://{addr}"),
+            session_token,
+            app_version: pp_domain::APP_VERSION,
+            is_desktop: config.desktop,
+            paths,
+        },
+        cancel,
+        server,
+        pool,
+        _log_guard: log_guard,
+    })
+}
+
+fn resolve_paths(config: &CoreConfig) -> Result<AppPaths, InitError> {
+    match &config.data_dir_override {
+        Some(dir) => Ok(AppPaths::for_data_dir(dir.clone(), PathSource::Custom)),
+        None => AppPaths::resolve(),
+    }
+}
+
+fn generate_session_token() -> String {
+    let mut bytes = [0_u8; SESSION_TOKEN_BYTES];
+    rand::rng().fill_bytes(&mut bytes);
+    let mut token = String::with_capacity(SESSION_TOKEN_BYTES * 2);
+    for byte in bytes {
+        token.push_str(&format!("{byte:02x}"));
+    }
+    token
+}
+
+/// Каталог данных по умолчанию (для диагностики и тестов).
+pub fn default_data_dir() -> Result<PathBuf, InitError> {
+    Ok(AppPaths::resolve()?.data_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_token_is_long_and_hex() {
+        let token = generate_session_token();
+        assert_eq!(token.len(), SESSION_TOKEN_BYTES * 2);
+        assert!(token.chars().all(|ch| ch.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn session_tokens_differ_between_launches() {
+        assert_ne!(generate_session_token(), generate_session_token());
+    }
+}

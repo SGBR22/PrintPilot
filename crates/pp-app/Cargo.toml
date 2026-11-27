@@ -1,0 +1,35 @@
+[package]
+name = "pp-app"
+description = "Композиционный корень PrintPilot Studio: конфигурация, логирование, жизненный цикл"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+pp-api = { workspace = true }
+pp-domain = { workspace = true }
+pp-service = { workspace = true }
+pp-store = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+directories = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+tracing-appender = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tempfile = "3"
+tokio = { workspace = true }
+
+[lints]
+workspace = true

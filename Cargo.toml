@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pp-domain",
+    "crates/pp-store",
+    "crates/pp-service",
+    "crates/pp-api",
+    "crates/pp-app",
+    "src-tauri",
+]
+default-members = ["crates/pp-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+pp-api = { path = "crates/pp-api" }
+pp-app = { path = "crates/pp-app" }
+pp-domain = { path = "crates/pp-domain" }
+pp-service = { path = "crates/pp-service" }
+pp-store = { path = "crates/pp-store" }
+
+axum = { version = "0.8", default-features = false, features = [
+    "http1",
+    "json",
+    "tokio",
+    "query",
+    "tracing",
+] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+directories = "6"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "sqlite",
+    "migrate",
+    "macros",
+] }
+thiserror = "2"
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "signal",
+    "sync",
+    "time",
+] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = [
+    "cors",
+    "limit",
+    "request-id",
+    "timeout",
+    "trace",
+] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"

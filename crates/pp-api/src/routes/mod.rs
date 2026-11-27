@@ -1,0 +1,16 @@
+//! HTTP-обработчики, сгруппированные по назначению.
+
+pub mod app;
+pub mod meta;
+pub mod settings;
+
+use axum::http::Uri;
+use axum::response::IntoResponse;
+
+use crate::error::ApiError;
+
+/// Ответ на неизвестный маршрут в едином формате ошибок.
+pub async fn not_found(uri: Uri) -> impl IntoResponse {
+    tracing::debug!(path = %uri.path(), "unknown route requested");
+    ApiError::NotFound
+}

@@ -1,0 +1,17 @@
+//! Слой хранения PrintPilot Studio.
+//!
+//! Единственное место в рабочем пространстве, где есть SQL. Верхние слои
+//! работают с типизированными операциями, а не с запросами.
+
+pub mod error;
+pub mod events;
+pub mod meta;
+pub mod pool;
+pub mod settings;
+
+pub use error::StoreError;
+pub use events::AppEvent;
+pub use pool::{MigrationReport, applied_migrations, connect, journal_mode, migrate};
+
+/// Каталог миграций, встроенный в бинарь на этапе компиляции.
+pub const MIGRATIONS_DIR: &str = "migrations";

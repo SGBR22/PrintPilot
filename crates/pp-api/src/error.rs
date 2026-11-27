@@ -1,0 +1,87 @@
+//! Ошибки HTTP-слоя и их стабильное JSON-представление.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use pp_service::ServiceError;
+use serde::Serialize;
+use thiserror::Error;
+
+/// Ошибка обработки запроса.
+#[derive(Debug, Error)]
+pub enum ApiError {
+    /// Запрос не содержит валидного токена сессии.
+    #[error("missing or invalid session token")]
+    Unauthorized,
+
+    /// Маршрут не найден.
+    #[error("route not found")]
+    NotFound,
+
+    /// Входные данные не прошли валидацию.
+    #[error("{0}")]
+    Validation(String),
+
+    /// Внутренний сбой; детали пишутся в журнал, но не возвращаются клиенту.
+    #[error("internal server error")]
+    Internal,
+}
+
+/// Тело ошибки в ответе.
+#[derive(Debug, Serialize)]
+pub struct ErrorBody {
+    /// Полезная нагрузка ошибки.
+    pub error: ErrorPayload,
+}
+
+/// Стабильный машинный код и сообщение для пользователя.
+#[derive(Debug, Serialize)]
+pub struct ErrorPayload {
+    /// Машинный код: `unauthorized`, `validation_error`, `not_found`, `internal`.
+    pub code: &'static str,
+    /// Человекочитаемое описание.
+    pub message: String,
+}
+
+impl ApiError {
+    /// Ошибка валидации с произвольным сообщением.
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::Validation(message.into())
+    }
+
+    /// Внутренняя ошибка: причина логируется, наружу уходит обезличенное сообщение.
+    pub fn internal(cause: &(dyn std::error::Error + 'static)) -> Self {
+        tracing::error!(error = %cause, "request failed");
+        Self::Internal
+    }
+
+    fn status_and_code(&self) -> (StatusCode, &'static str) {
+        match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        }
+    }
+}
+
+impl From<ServiceError> for ApiError {
+    fn from(error: ServiceError) -> Self {
+        if error.is_validation() {
+            Self::Validation(error.to_string())
+        } else {
+            Self::internal(&error)
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = self.status_and_code();
+        let message = self.to_string();
+        let body = ErrorBody {
+            error: ErrorPayload { code, message },
+        };
+        (status, Json(body)).into_response()
+    }
+}

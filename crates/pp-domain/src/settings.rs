@@ -1,0 +1,382 @@
+//! Пользовательские настройки приложения.
+//!
+//! Настройки хранятся построчно (`ключ` → JSON-значение), а этот модуль
+//! отвечает за их типизацию: единственное место, где ключи, значения по
+//! умолчанию и валидация описаны явно. Хранилище и API работают только через
+//! `Settings` / `SettingsPatch`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::DomainError;
+
+/// Ключ настройки оформления.
+pub const KEY_THEME: &str = "theme";
+/// Ключ настройки языка интерфейса.
+pub const KEY_LOCALE: &str = "locale";
+/// Ключ состояния свёрнутости боковой навигации.
+pub const KEY_SIDEBAR_COLLAPSED: &str = "sidebar_collapsed";
+/// Ключ режима уменьшенной анимации.
+pub const KEY_REDUCE_MOTION: &str = "reduce_motion";
+/// Ключ диагностической телеметрии (по умолчанию выключена).
+pub const KEY_TELEMETRY_ENABLED: &str = "telemetry_enabled";
+
+/// Все известные ключи настроек в стабильном порядке.
+pub const ALL_KEYS: [&str; 5] = [
+    KEY_THEME,
+    KEY_LOCALE,
+    KEY_SIDEBAR_COLLAPSED,
+    KEY_REDUCE_MOTION,
+    KEY_TELEMETRY_ENABLED,
+];
+
+/// Выбранная пользователем тема оформления.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Следовать системной теме.
+    #[default]
+    System,
+    /// Светлая тема.
+    Light,
+    /// Тёмная тема.
+    Dark,
+}
+
+impl Theme {
+    /// Строковое представление для хранения и передачи по API.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Разбор значения; `None` означает, что значение недопустимо.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+/// Язык интерфейса. Список расширяется добавлением варианта и словаря во frontend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    /// Русский.
+    #[default]
+    Ru,
+    /// Английский.
+    En,
+}
+
+impl Locale {
+    /// Строковое представление для хранения и передачи по API.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ru => "ru",
+            Self::En => "en",
+        }
+    }
+
+    /// Разбор значения; `None` означает, что значение недопустимо.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ru" => Some(Self::Ru),
+            "en" => Some(Self::En),
+            _ => None,
+        }
+    }
+}
+
+/// Полный набор настроек приложения.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// Тема оформления.
+    pub theme: Theme,
+    /// Язык интерфейса.
+    pub locale: Locale,
+    /// Свёрнута ли боковая навигация.
+    pub sidebar_collapsed: bool,
+    /// Уменьшать ли анимации (дублирует системную настройку, но управляется вручную).
+    pub reduce_motion: bool,
+    /// Разрешена ли диагностическая телеметрия в локальный журнал.
+    pub telemetry_enabled: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            locale: Locale::Ru,
+            sidebar_collapsed: false,
+            reduce_motion: false,
+            telemetry_enabled: false,
+        }
+    }
+}
+
+impl Settings {
+    /// Плоское представление для записи в хранилище: `ключ` → JSON-значение.
+    #[must_use]
+    pub fn entries(&self) -> BTreeMap<String, Value> {
+        let mut entries = BTreeMap::new();
+        entries.insert(KEY_THEME.to_owned(), Value::from(self.theme.as_str()));
+        entries.insert(KEY_LOCALE.to_owned(), Value::from(self.locale.as_str()));
+        entries.insert(
+            KEY_SIDEBAR_COLLAPSED.to_owned(),
+            Value::from(self.sidebar_collapsed),
+        );
+        entries.insert(
+            KEY_REDUCE_MOTION.to_owned(),
+            Value::from(self.reduce_motion),
+        );
+        entries.insert(
+            KEY_TELEMETRY_ENABLED.to_owned(),
+            Value::from(self.telemetry_enabled),
+        );
+        entries
+    }
+
+    /// Собирает настройки из плоского набора, подставляя значения по умолчанию
+    /// для отсутствующих ключей. Неизвестный ключ или неверный тип — ошибка:
+    /// так повреждённая запись в БД не превращается в молчаливо проигнорированное
+    /// значение.
+    pub fn from_entries(entries: &BTreeMap<String, Value>) -> Result<Self, DomainError> {
+        let mut settings = Self::default();
+        for (key, value) in entries {
+            match key.as_str() {
+                KEY_THEME => {
+                    let raw = expect_str(key, value)?;
+                    settings.theme = Theme::parse(raw).ok_or_else(|| {
+                        invalid(key, "expected one of: system, light, dark".to_owned())
+                    })?;
+                }
+                KEY_LOCALE => {
+                    let raw = expect_str(key, value)?;
+                    settings.locale = Locale::parse(raw)
+                        .ok_or_else(|| invalid(key, "expected one of: ru, en".to_owned()))?;
+                }
+                KEY_SIDEBAR_COLLAPSED => {
+                    settings.sidebar_collapsed = expect_bool(key, value)?;
+                }
+                KEY_REDUCE_MOTION => {
+                    settings.reduce_motion = expect_bool(key, value)?;
+                }
+                KEY_TELEMETRY_ENABLED => {
+                    settings.telemetry_enabled = expect_bool(key, value)?;
+                }
+                other => {
+                    return Err(DomainError::UnknownSetting {
+                        key: other.to_owned(),
+                    });
+                }
+            }
+        }
+        Ok(settings)
+    }
+
+    /// Применяет частичное обновление поверх текущих значений.
+    pub fn apply_patch(&mut self, patch: &SettingsPatch) {
+        if let Some(theme) = patch.theme {
+            self.theme = theme;
+        }
+        if let Some(locale) = patch.locale {
+            self.locale = locale;
+        }
+        if let Some(sidebar_collapsed) = patch.sidebar_collapsed {
+            self.sidebar_collapsed = sidebar_collapsed;
+        }
+        if let Some(reduce_motion) = patch.reduce_motion {
+            self.reduce_motion = reduce_motion;
+        }
+        if let Some(telemetry_enabled) = patch.telemetry_enabled {
+            self.telemetry_enabled = telemetry_enabled;
+        }
+    }
+}
+
+/// Частичное обновление настроек: отсутствующие поля не меняются.
+///
+/// `deny_unknown_fields` включён намеренно: опечатка в имени поля должна
+/// вернуть ошибку валидации, а не тихо ничего не сделать.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SettingsPatch {
+    /// Новая тема оформления.
+    pub theme: Option<Theme>,
+    /// Новый язык интерфейса.
+    pub locale: Option<Locale>,
+    /// Новое состояние боковой навигации.
+    pub sidebar_collapsed: Option<bool>,
+    /// Новый режим уменьшенной анимации.
+    pub reduce_motion: Option<bool>,
+    /// Новое разрешение телеметрии.
+    pub telemetry_enabled: Option<bool>,
+}
+
+impl SettingsPatch {
+    /// Пустой патч (нет изменений).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.theme.is_none()
+            && self.locale.is_none()
+            && self.sidebar_collapsed.is_none()
+            && self.reduce_motion.is_none()
+            && self.telemetry_enabled.is_none()
+    }
+}
+
+fn invalid(key: &str, reason: String) -> DomainError {
+    DomainError::InvalidSettingValue {
+        key: key.to_owned(),
+        reason,
+    }
+}
+
+fn expect_str<'a>(key: &str, value: &'a Value) -> Result<&'a str, DomainError> {
+    value
+        .as_str()
+        .ok_or_else(|| invalid(key, "expected a string".to_owned()))
+}
+
+fn expect_bool(key: &str, value: &Value) -> Result<bool, DomainError> {
+    value
+        .as_bool()
+        .ok_or_else(|| invalid(key, "expected a boolean".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_product_decisions() {
+        let settings = Settings::default();
+        assert_eq!(settings.theme, Theme::System);
+        assert_eq!(settings.locale, Locale::Ru);
+        assert!(!settings.sidebar_collapsed);
+        assert!(!settings.reduce_motion);
+        assert!(!settings.telemetry_enabled);
+    }
+
+    #[test]
+    fn entries_cover_every_key() {
+        let entries = Settings::default().entries();
+        assert_eq!(entries.len(), ALL_KEYS.len());
+        for key in ALL_KEYS {
+            assert!(entries.contains_key(key), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn round_trips_through_entries() {
+        let settings = Settings {
+            theme: Theme::Dark,
+            locale: Locale::En,
+            sidebar_collapsed: true,
+            reduce_motion: true,
+            telemetry_enabled: false,
+        };
+        let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
+        assert_eq!(restored, settings);
+    }
+
+    #[test]
+    fn partial_entries_fall_back_to_defaults() {
+        let mut entries = BTreeMap::new();
+        entries.insert(KEY_THEME.to_owned(), Value::from("light"));
+        let settings = Settings::from_entries(&entries).expect("valid entries");
+        assert_eq!(settings.theme, Theme::Light);
+        assert_eq!(settings.locale, Locale::Ru);
+    }
+
+    #[test]
+    fn rejects_unknown_key() {
+        let mut entries = BTreeMap::new();
+        entries.insert("mystery".to_owned(), Value::from(true));
+        let error = Settings::from_entries(&entries).expect_err("must reject");
+        assert_eq!(
+            error,
+            DomainError::UnknownSetting {
+                key: "mystery".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_theme_value() {
+        let mut entries = BTreeMap::new();
+        entries.insert(KEY_THEME.to_owned(), Value::from("neon"));
+        let error = Settings::from_entries(&entries).expect_err("must reject");
+        assert!(error.to_string().contains("theme"));
+    }
+
+    #[test]
+    fn rejects_wrong_type() {
+        let mut entries = BTreeMap::new();
+        entries.insert(KEY_SIDEBAR_COLLAPSED.to_owned(), Value::from("yes"));
+        let error = Settings::from_entries(&entries).expect_err("must reject");
+        assert!(error.to_string().contains("sidebar_collapsed"));
+    }
+
+    #[test]
+    fn patch_updates_only_given_fields() {
+        let mut settings = Settings::default();
+        let patch = SettingsPatch {
+            theme: Some(Theme::Light),
+            ..SettingsPatch::default()
+        };
+        settings.apply_patch(&patch);
+        assert_eq!(settings.theme, Theme::Light);
+        assert_eq!(settings.locale, Locale::Ru);
+    }
+
+    #[test]
+    fn empty_patch_is_detected() {
+        assert!(SettingsPatch::default().is_empty());
+        assert!(
+            !SettingsPatch {
+                theme: Some(Theme::Dark),
+                ..SettingsPatch::default()
+            }
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn patch_rejects_unknown_field() {
+        let error = serde_json::from_str::<SettingsPatch>(r#"{"them":"dark"}"#)
+            .expect_err("unknown field must fail");
+        assert!(error.to_string().contains("them"));
+    }
+
+    #[test]
+    fn settings_reject_unknown_field() {
+        assert!(serde_json::from_str::<Settings>(r#"{"theme":"dark","extra":1}"#).is_err());
+    }
+
+    #[test]
+    fn serializes_to_lowercase_strings() {
+        let settings = Settings {
+            theme: Theme::Dark,
+            locale: Locale::En,
+            ..Settings::default()
+        };
+        let json = serde_json::to_value(&settings).expect("serializable");
+        assert_eq!(json["theme"], Value::from("dark"));
+        assert_eq!(json["locale"], Value::from("en"));
+    }
+}

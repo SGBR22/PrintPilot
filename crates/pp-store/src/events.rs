@@ -1,0 +1,103 @@
+//! Журнал событий ядра.
+
+use pp_domain::EventLevel;
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::SqlitePool;
+
+use crate::error::StoreError;
+
+/// Событие ядра, доступное в UI и в диагностике.
+#[derive(Debug, Clone, Serialize)]
+pub struct AppEvent {
+    /// Уникальный идентификатор события.
+    pub id: i64,
+    /// Уровень значимости.
+    pub level: String,
+    /// Машинный тип события.
+    pub kind: String,
+    /// Человекочитаемое описание.
+    pub message: String,
+    /// Дополнительные данные (JSON), если есть.
+    pub payload: Option<Value>,
+    /// Момент события (RFC 3339).
+    pub created_at: String,
+}
+
+const INSERT: &str = "\
+INSERT INTO app_events (level, kind, message, payload, created_at) \
+VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+RETURNING id";
+
+/// Записывает событие и возвращает его идентификатор.
+pub async fn record(
+    pool: &SqlitePool,
+    level: EventLevel,
+    kind: &str,
+    message: &str,
+    payload: Option<&Value>,
+) -> Result<i64, StoreError> {
+    let encoded = match payload {
+        Some(value) => {
+            Some(
+                serde_json::to_string(value).map_err(|source| StoreError::InvalidJson {
+                    key: kind.to_owned(),
+                    source,
+                })?,
+            )
+        }
+        None => None,
+    };
+
+    let id: i64 = sqlx::query_scalar(INSERT)
+        .bind(level.as_str())
+        .bind(kind)
+        .bind(message)
+        .bind(encoded)
+        .fetch_one(pool)
+        .await?;
+    Ok(id)
+}
+
+/// Общее число записанных событий.
+pub async fn count(pool: &SqlitePool) -> Result<i64, StoreError> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_events")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
+/// Последние события в обратном хронологическом порядке.
+pub async fn recent(pool: &SqlitePool, limit: i64) -> Result<Vec<AppEvent>, StoreError> {
+    let rows: Vec<(i64, String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, level, kind, message, payload, created_at \
+         FROM app_events ORDER BY id DESC LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(
+            |(id, level, kind, message, payload, created_at)| -> Result<AppEvent, StoreError> {
+                let payload = match payload {
+                    Some(raw) => Some(serde_json::from_str(&raw).map_err(|source| {
+                        StoreError::InvalidJson {
+                            key: format!("app_events[{id}].payload"),
+                            source,
+                        }
+                    })?),
+                    None => None,
+                };
+                Ok(AppEvent {
+                    id,
+                    level,
+                    kind,
+                    message,
+                    payload,
+                    created_at,
+                })
+            },
+        )
+        .collect()
+}
