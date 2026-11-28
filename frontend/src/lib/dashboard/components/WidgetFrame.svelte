@@ -1,0 +1,149 @@
+<script lang="ts">
+  /**
+   * Рамка виджета: подпись, инструменты режима редактирования и область
+   * содержимого. Сама композиция содержимого живёт в конкретном виджете,
+   * поэтому рамка намеренно нейтральна и не навязывает общий шаблон.
+   */
+
+  import type { Snippet } from 'svelte';
+
+  import type { ContentDensity } from '$lib/dashboard/grid';
+  import { t } from '$lib/i18n';
+
+  let {
+    code,
+    title,
+    editing,
+    density,
+    onsettings,
+    onhide,
+    onremove,
+    ondragstart,
+    onresizestart,
+    children,
+  }: {
+    code: string;
+    title: string;
+    editing: boolean;
+    density: ContentDensity;
+    onsettings: () => void;
+    onhide: () => void;
+    onremove: () => void;
+    ondragstart: (event: PointerEvent) => void;
+    onresizestart: (event: PointerEvent) => void;
+    children?: Snippet;
+  } = $props();
+</script>
+
+<article class="pp-widget" class:is-editing={editing}>
+  <header class="pp-widget__head">
+    <button
+      type="button"
+      class="pp-widget__drag"
+      disabled={!editing}
+      aria-label={editing ? t('dashboard.widget.drag') : undefined}
+      title={editing ? t('dashboard.widget.drag') : undefined}
+      onpointerdown={ondragstart}
+    >
+      {#if editing}
+        <span class="drag" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </span>
+      {/if}
+      <span class="pp-widget__label">{code}</span>
+      <span class="pp-widget__title">{title}</span>
+    </button>
+
+    {#if editing}
+      <div class="pp-widget__tools">
+        <button
+          type="button"
+          class="pp-widget__tool"
+          title={t('dashboard.widget.settings')}
+          aria-label={t('dashboard.widget.settings')}
+          onclick={onsettings}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 4v6 M10 14v6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="pp-widget__tool"
+          title={t('dashboard.widget.hide')}
+          aria-label={t('dashboard.widget.hide')}
+          onclick={onhide}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0z" />
+            <path d="M4 4l16 16" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="pp-widget__tool pp-widget__tool--danger"
+          title={t('dashboard.widget.remove')}
+          aria-label={t('dashboard.widget.remove')}
+          onclick={onremove}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6" />
+          </svg>
+        </button>
+      </div>
+    {/if}
+  </header>
+
+  <div class="pp-widget__body" data-density={density}>
+    {@render children?.()}
+  </div>
+
+  {#if editing}
+    <span
+      class="pp-widget__resize"
+      role="separator"
+      aria-label={t('dashboard.widget.resize')}
+      onpointerdown={onresizestart}
+    ></span>
+  {/if}
+</article>
+
+<style>
+  .pp-widget__drag {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    color: inherit;
+  }
+
+  .pp-widget__drag:disabled {
+    cursor: default;
+  }
+
+  .pp-widget.is-editing .pp-widget__drag {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .pp-widget.is-editing .pp-widget__drag:active {
+    cursor: grabbing;
+  }
+
+  .drag {
+    display: grid;
+    grid-template-columns: repeat(2, 3px);
+    gap: 2px;
+    flex: none;
+    opacity: 0.55;
+  }
+
+  .drag span {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--pp-ink-muted);
+  }
+</style>

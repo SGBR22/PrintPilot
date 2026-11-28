@@ -2,6 +2,7 @@
   import { routeHref } from '$app/router';
   import { routerState } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
+  import { routeSection } from '$app/router';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
@@ -36,6 +37,7 @@
   ];
 
   const collapsed = $derived(settingsState.values.sidebar_collapsed);
+  const section = $derived(routeSection(routerState.route));
 
   function toggle(): void {
     void updateSetting('sidebar_collapsed', !collapsed);
@@ -57,8 +59,8 @@
         <li>
           <a
             href={routeHref(item.route)}
-            class:active={routerState.route === item.route}
-            aria-current={routerState.route === item.route ? 'page' : undefined}
+            class:active={section === item.route}
+            aria-current={section === item.route ? 'page' : undefined}
             title={collapsed ? t(item.labelKey) : undefined}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">

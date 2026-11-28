@@ -47,7 +47,7 @@ describe('i18n', () => {
   });
 
   it('подставляет параметры', () => {
-    expect(t('dashboard.events.total', { count: 3 })).toBe('Всего событий');
+    expect(t('diagnostics.events.total', { count: 3 })).toBe('Всего событий');
     expect(t('unit.hour')).toBe(' ч');
   });
 

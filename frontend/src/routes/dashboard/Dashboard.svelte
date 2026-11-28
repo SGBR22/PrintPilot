@@ -1,266 +1,425 @@
 <script lang="ts">
-  import type { LocaleCode } from '$lib/api/types';
-  import { formatDateTime, formatDuration, formatNumber, shortenPath } from '$lib/format';
+  /**
+   * Главная страница — рабочее пространство мастерской.
+   *
+   * Страница состоит из двух режимов. Обычный — только данные и содержимое
+   * виджетов. Режим редактирования добавляет сетку, ручки перемещения и
+   * изменения размера, инструменты виджета и кнопки сохранения/отмены.
+   *
+   * Техническая диагностика ядра переехала в «Настройки → Диагностика»:
+   * на главной странице остаётся только то, что относится к мастерской.
+   */
+
+  import { onMount } from 'svelte';
+
+  import { navigate } from '$app/router.svelte';
+  import type { LocaleCode, SpoolInput, WidgetInstance, WidgetKind } from '$lib/api/types';
+  import type { ContentDensity, GridRect } from '$lib/dashboard/grid';
+  import { profileName, rowCount } from '$lib/dashboard/layout';
+  import { definitionFor } from '$lib/dashboard/registry';
+  import { formatDateTime } from '$lib/format';
   import { t } from '$lib/i18n';
-  import { refreshSystem, systemState } from '$lib/stores/system.svelte';
+  import {
+    addWidget,
+    beginEdit,
+    cancelEdit,
+    currentProfile,
+    currentState,
+    dashboardState,
+    isEditing,
+    loadDashboard,
+    moveWidget,
+    removeWidget,
+    resetLayout,
+    saveEdit,
+    toggleHidden,
+  } from '$lib/stores/dashboard.svelte';
+  import { loadSpools, saveSpool, spoolsState } from '$lib/stores/spools.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
-  import Card from '$lib/ui/Card.svelte';
+  import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
+  import SpoolDialog from '$lib/ui/SpoolDialog.svelte';
+
+  import ProfileMenu from '$lib/dashboard/components/ProfileMenu.svelte';
+  import WidgetLibrary from '$lib/dashboard/components/WidgetLibrary.svelte';
+  import WidgetSettingsDialog from '$lib/dashboard/components/WidgetSettingsDialog.svelte';
+  import WorkspaceGrid from '$lib/dashboard/components/WorkspaceGrid.svelte';
+  import LowStockWidget from '$lib/dashboard/components/widgets/LowStockWidget.svelte';
+  import MaterialBreakdownWidget from '$lib/dashboard/components/widgets/MaterialBreakdownWidget.svelte';
+  import QuickActionsWidget from '$lib/dashboard/components/widgets/QuickActionsWidget.svelte';
+  import SpoolDetailWidget from '$lib/dashboard/components/widgets/SpoolDetailWidget.svelte';
+  import StockSummaryWidget from '$lib/dashboard/components/widgets/StockSummaryWidget.svelte';
+
+  type PendingAction =
+    | { kind: 'reset' }
+    | { kind: 'remove'; widget: WidgetInstance }
+    | null;
+
+  let libraryOpen = $state(false);
+  let settingsFor = $state<WidgetInstance | null>(null);
+  let spoolDialogOpen = $state(false);
+  let pending = $state<PendingAction>(null);
+  let saving = $state(false);
+  let lastSync = $state<Date | null>(null);
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
-  const health = $derived(systemState.health);
-  const system = $derived(systemState.system);
-  const offline = $derived(systemState.status === 'offline');
+  const editing = $derived(isEditing());
+  const workspace = $derived(currentState());
+  const profile = $derived(currentProfile());
+  const widgets = $derived(profile?.widgets ?? []);
+  const visibleWidgets = $derived(widgets.filter((widget) => !widget.hidden));
+  const hiddenWidgets = $derived(widgets.filter((widget) => widget.hidden));
+  const rows = $derived(rowCount(workspace));
+  const currentName = $derived(
+    profile ? profileName(profile, t('dashboard.profile.default')) : t('dashboard.profile.default'),
+  );
+  const lastSyncLabel = $derived(
+    lastSync
+      ? new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+          timeStyle: 'short',
+        }).format(lastSync)
+      : '—',
+  );
+  const lastSyncTitle = $derived(lastSync ? formatDateTime(lastSync.toISOString(), locale) : '');
 
-  function duration(milliseconds: number): string {
-    return formatDuration(milliseconds, {
-      day: t('unit.day'),
-      hour: t('unit.hour'),
-      minute: t('unit.minute'),
-      second: t('unit.second'),
-    });
+  onMount(() => {
+    void refresh();
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  });
+
+  function handleFocus(): void {
+    if (!lastSync || Date.now() - lastSync.getTime() > 30_000) {
+      void loadSpools();
+    }
   }
 
-  function lastSync(): string {
-    if (!systemState.lastSyncAt) return '—';
-    return formatDateTime(new Date(systemState.lastSyncAt).toISOString(), locale);
+  async function refresh(): Promise<void> {
+    await Promise.all([loadDashboard(), loadSpools()]);
+    lastSync = new Date();
   }
 
-  function refresh(): void {
-    void refreshSystem();
+  function startEdit(): void {
+    beginEdit();
+  }
+
+  async function persist(): Promise<void> {
+    saving = true;
+    try {
+      await saveEdit();
+    } finally {
+      saving = false;
+    }
+  }
+
+  function cancel(): void {
+    cancelEdit();
+    settingsFor = null;
+  }
+
+  function openSettings(widget: WidgetInstance): void {
+    if (!isEditing()) beginEdit();
+    settingsFor = widget;
+  }
+
+  function openSettingsById(widgetId: string): void {
+    const widget = widgets.find((item) => item.id === widgetId);
+    if (widget) openSettings(widget);
+  }
+
+  function add(kind: WidgetKind): void {
+    addWidget(kind);
+  }
+
+  function move(widgetId: string, rect: GridRect): void {
+    moveWidget(widgetId, rect);
+  }
+
+  function hide(widgetId: string): void {
+    toggleHidden(widgetId);
+  }
+
+  function askRemove(widgetId: string): void {
+    const widget = widgets.find((item) => item.id === widgetId);
+    if (widget) pending = { kind: 'remove', widget };
+  }
+
+  function confirmPending(): void {
+    if (!pending) return;
+    if (pending.kind === 'remove') removeWidget(pending.widget.id);
+    pending = null;
+  }
+
+  async function confirmReset(): Promise<void> {
+    pending = null;
+    await resetLayout();
+  }
+
+  function openMaterials(spoolId?: string): void {
+    navigate('materials');
+    if (spoolId) {
+      window.location.hash = `#/materials?focus=${encodeURIComponent(spoolId)}`;
+    }
+  }
+
+  function openSpoolDialog(): void {
+    spoolDialogOpen = true;
+  }
+
+  async function handleSpoolSave(input: SpoolInput): Promise<string | null> {
+    const failure = await saveSpool(input, null);
+    if (!failure) spoolDialogOpen = false;
+    return failure;
+  }
+
+  function widgetName(widget: WidgetInstance): string {
+    return t(definitionFor(widget.kind).titleKey);
   }
 </script>
 
-<div class="pp-page">
-  <header class="pp-page__header">
-    <span class="pp-label">OVERVIEW</span>
-    <h1 class="pp-page__title">{t('dashboard.title')}</h1>
-    <p class="pp-page__subtitle">{t('dashboard.subtitle')}</p>
-    <div class="actions">
-      <Button onclick={refresh}>{t('dashboard.refresh')}</Button>
-      <span class="pp-label">{t('dashboard.updated')} · {lastSync()}</span>
+<div class="pp-workspace">
+  <header class="pp-workspace__header">
+    <div class="pp-workspace__heading">
+      <span class="pp-label">{editing ? 'EDIT' : 'WORKSHOP'}</span>
+      <h1 class="pp-workspace__title">{t('dashboard.title')}</h1>
+      <p class="pp-workspace__subtitle">{t('dashboard.subtitle')}</p>
+
+      <div class="pp-workspace__meta">
+        <ProfileMenu />
+        <span class="pp-workspace__divider" aria-hidden="true"></span>
+        <span class="pp-label">{t('dashboard.updated')}</span>
+        <span class="pp-w-value" title={lastSyncTitle}>{lastSyncLabel}</span>
+        <button
+          type="button"
+          class="pp-widget__tool"
+          title={t('dashboard.refresh')}
+          aria-label={t('dashboard.refresh')}
+          onclick={() => void refresh()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-2.4-5.7 M20 4v5h-5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="pp-workspace__actions">
+      <Button onclick={() => (libraryOpen = true)}>+ {t('dashboard.addWidget')}</Button>
+
+      {#if editing}
+        <Button onclick={cancel} disabled={saving}>{t('dashboard.cancel')}</Button>
+        <Button
+          onclick={() => (pending = { kind: 'reset' })}
+          disabled={saving}
+          title={t('dashboard.reset')}
+        >
+          {t('dashboard.reset.short')}
+        </Button>
+        <Button variant="solid" onclick={() => void persist()} disabled={saving}>
+          {saving ? t('settings.state.saving') : t('dashboard.save')}
+        </Button>
+      {:else}
+        <Button variant="solid" onclick={startEdit}>{t('dashboard.customize')}</Button>
+      {/if}
     </div>
   </header>
 
-  {#if offline}
-    <div class="offline" role="alert">
-      <div class="offline__text">
-        <h2>{t('dashboard.offline.title')}</h2>
-        <p>{systemState.error ?? t('dashboard.offline.hint')}</p>
-      </div>
-      <Button variant="solid" onclick={refresh}>{t('dashboard.refresh')}</Button>
+  {#if editing}
+    <div class="pp-workspace__editbar">
+      <span class="pp-label">◧ {t('dashboard.editMode')}</span>
+      <span class="pp-workspace__editbar-text">
+        <span>{t('dashboard.editMode.hint')}</span>
+      </span>
+      <span class="pp-w-caption editbar__counter">
+        {t('dashboard.widget.hiddenSection')}: {hiddenWidgets.length}
+      </span>
     </div>
   {/if}
 
-  <div class="pp-grid">
-    <Card label={t('dashboard.core.label')} title={t('dashboard.core.title')} accent>
-      <dl class="rows">
-        <div>
-          <dt>{t('dashboard.core.version')}</dt>
-          <dd class="pp-value">{health?.version ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.core.uptime')}</dt>
-          <dd class="pp-value">{health ? duration(health.uptime_ms) : '—'}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.core.started')}</dt>
-          <dd class="pp-value">{formatDateTime(health?.started_at, locale)}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.core.mode')}</dt>
-          <dd class="pp-value">
-            {system
-              ? system.is_desktop
-                ? t('dashboard.core.mode.desktop')
-                : t('dashboard.core.mode.server')
-              : '—'}
-          </dd>
-        </div>
-      </dl>
-    </Card>
+  {#if dashboardState.saveError}
+    <div class="notice" role="alert">
+      <div>
+        <h2>{t('dashboard.saveFailed')}</h2>
+        <p>{dashboardState.saveError}</p>
+      </div>
+      {#if editing}
+        <Button variant="solid" onclick={() => void persist()} disabled={saving}>
+          {t('dashboard.retry')}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 
-    <Card label={t('dashboard.db.label')} title={t('dashboard.db.title')}>
-      <dl class="rows">
-        <div>
-          <dt>{t('dashboard.db.path')}</dt>
-          <dd class="pp-value pp-value--path" title={health?.db.path ?? ''}>
-            {health ? shortenPath(health.db.path, 32) : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.db.journal')}</dt>
-          <dd class="pp-value">{health?.db.journal_mode.toUpperCase() ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.db.migrations')}</dt>
-          <dd class="pp-value">
-            {health ? formatNumber(health.db.migrations_applied, locale) : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.db.events')}</dt>
-          <dd class="pp-value">{health ? formatNumber(health.db.events, locale) : '—'}</dd>
-        </div>
-      </dl>
-    </Card>
+  {#if dashboardState.status === 'error' && !dashboardState.loaded}
+    <div class="notice" role="alert">
+      <div>
+        <h2>{t('dashboard.offline.title')}</h2>
+        <p>{dashboardState.error ?? t('dashboard.offline.hint')}</p>
+      </div>
+      <Button variant="solid" onclick={() => void refresh()}>{t('dashboard.retry')}</Button>
+    </div>
+  {:else if !dashboardState.loaded}
+    <p class="pp-w-caption">{t('dashboard.loading')}</p>
+  {:else if visibleWidgets.length === 0}
+    <section class="empty-board">
+      <span class="pp-label">EMPTY</span>
+      <h2>{t('dashboard.widget.stock.empty')}</h2>
+      <p>{t('dashboard.library.hint')}</p>
+      <Button variant="solid" onclick={() => (libraryOpen = true)}>
+        + {t('dashboard.addWidget')}
+      </Button>
+    </section>
+  {:else}
+    <WorkspaceGrid
+      widgets={widgets}
+      limits={dashboardState.limits}
+      {editing}
+      {rows}
+      onrect={move}
+      onsettings={openSettingsById}
+      onhide={hide}
+      onremove={askRemove}
+    >
+      {#snippet content(widget: WidgetInstance, density: ContentDensity)}
+        {#if widget.kind === 'stock_summary'}
+          <StockSummaryWidget {density} onadd={openSpoolDialog} />
+        {:else if widget.kind === 'spool_detail'}
+          <SpoolDetailWidget
+            {widget}
+            {density}
+            onopen={(spoolId) => openMaterials(spoolId)}
+            onconfigure={() => openSettings(widget)}
+          />
+        {:else if widget.kind === 'low_stock'}
+          <LowStockWidget {widget} {density} onopenstock={() => openMaterials()} />
+        {:else if widget.kind === 'material_breakdown'}
+          <MaterialBreakdownWidget {density} onadd={openSpoolDialog} />
+        {:else if widget.kind === 'quick_actions'}
+          <QuickActionsWidget
+            {density}
+            onadd={openSpoolDialog}
+            onopenstock={() => openMaterials()}
+          />
+        {/if}
+      {/snippet}
+    </WorkspaceGrid>
 
-    <Card label={t('dashboard.system.label')} title={t('dashboard.system.title')}>
-      <dl class="rows">
-        <div>
-          <dt>{t('dashboard.system.platform')}</dt>
-          <dd class="pp-value">{system ? `${system.os} · ${system.arch}` : '—'}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.system.build')}</dt>
-          <dd class="pp-value">{system?.build_target ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.system.dataDir')}</dt>
-          <dd class="pp-value pp-value--path" title={system?.data_dir ?? ''}>
-            {system ? shortenPath(system.data_dir, 32) : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt>{t('dashboard.system.logDir')}</dt>
-          <dd class="pp-value pp-value--path" title={system?.log_dir ?? ''}>
-            {system ? shortenPath(system.log_dir, 32) : '—'}
-          </dd>
-        </div>
-      </dl>
-    </Card>
-  </div>
-
-  <Card label={t('dashboard.events.label')} title={t('dashboard.events.title')}>
-    {#if systemState.events.length === 0}
-      <p class="empty">{t('dashboard.events.empty')}</p>
-    {:else}
-      <ul class="events">
-        {#each systemState.events as event (event.id)}
-          <li>
-            <span class="events__time pp-mono">{formatDateTime(event.created_at, locale)}</span>
-            <span class="events__kind pp-label">{event.kind}</span>
-            <span class="events__message">{event.message}</span>
-          </li>
+    {#if editing && hiddenWidgets.length > 0}
+      <div class="pp-hidden-strip">
+        <span class="pp-label">{t('dashboard.widget.hiddenSection')}</span>
+        {#each hiddenWidgets as widget (widget.id)}
+          <button
+            type="button"
+            class="pp-hidden-chip"
+            onclick={() => toggleHidden(widget.id)}
+            title={t('dashboard.widget.show')}
+          >
+            <span aria-hidden="true">◌</span>
+            {widgetName(widget)}
+            <span aria-hidden="true">↺</span>
+          </button>
         {/each}
-      </ul>
+      </div>
     {/if}
-    <span class="pp-label">
-      {t('dashboard.events.total')}: {formatNumber(systemState.eventTotal, locale)}
-    </span>
-  </Card>
+  {/if}
+
+  {#if spoolsState.status === 'error' && dashboardState.loaded}
+    <div class="notice notice--inline" role="alert">
+      <p>
+        {spoolsState.error ?? t('stock.offline.hint')}
+      </p>
+      <Button onclick={() => void loadSpools()}>{t('dashboard.retry')}</Button>
+    </div>
+  {/if}
 </div>
 
-<style>
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--pp-space-4);
-    margin-top: var(--pp-space-2);
-    flex-wrap: wrap;
-  }
+{#if libraryOpen}
+  <WidgetLibrary onadd={add} onclose={() => (libraryOpen = false)} />
+{/if}
 
-  .offline {
+{#if settingsFor}
+  <WidgetSettingsDialog widget={settingsFor} onclose={() => (settingsFor = null)} />
+{/if}
+
+{#if spoolDialogOpen}
+  <SpoolDialog
+    spool={null}
+    {locale}
+    onsave={handleSpoolSave}
+    oncancel={() => (spoolDialogOpen = false)}
+  />
+{/if}
+
+{#if pending?.kind === 'reset'}
+  <ConfirmDialog
+    title={t('dashboard.reset.title')}
+    message={t('dashboard.reset.hint', { name: currentName })}
+    confirmLabel={t('dashboard.reset.confirm')}
+    onconfirm={() => void confirmReset()}
+    oncancel={() => (pending = null)}
+  />
+{:else if pending?.kind === 'remove'}
+  <ConfirmDialog
+    title={t('dashboard.widget.removeTitle')}
+    message={t('dashboard.widget.removeHint', { name: widgetName(pending.widget) })}
+    confirmLabel={t('dashboard.widget.remove')}
+    onconfirm={confirmPending}
+    oncancel={() => (pending = null)}
+  />
+{/if}
+
+<style>
+  .notice {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--pp-space-4);
-    padding: var(--pp-space-4) var(--pp-space-5);
+    padding: var(--pp-space-3) var(--pp-space-4);
     border: 1px solid var(--pp-accent);
     border-radius: var(--pp-radius);
     background: var(--pp-accent-soft);
   }
 
-  .offline__text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--pp-space-1);
-  }
-
-  .offline__text h2 {
-    font-size: 16px;
+  .notice h2 {
+    font-size: 14px;
     color: var(--pp-accent);
   }
 
-  .offline__text p {
+  .notice p {
+    font-size: 12px;
     color: var(--pp-ink-soft);
-    font-size: var(--pp-text-small);
+    overflow-wrap: anywhere;
   }
 
-  .rows {
+  .notice--inline {
+    border-color: var(--pp-line-strong);
+    background: var(--pp-surface);
+  }
+
+  .editbar__counter {
+    margin-left: auto;
+  }
+
+  .empty-board {
     display: flex;
     flex-direction: column;
-    gap: 0;
-  }
-
-  .rows > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--pp-space-4);
-    padding: var(--pp-space-2) 0;
-    border-bottom: 1px solid var(--pp-line);
-  }
-
-  .rows > div:last-child {
-    border-bottom: 0;
-  }
-
-  dt {
-    color: var(--pp-ink-muted);
-    font-size: var(--pp-text-small);
-    flex: none;
-  }
-
-  dd {
-    margin: 0;
-    text-align: right;
-    min-width: 0;
-  }
-
-  .events {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .events li {
-    display: grid;
-    grid-template-columns: 150px 132px 1fr;
+    align-items: flex-start;
     gap: var(--pp-space-3);
-    align-items: baseline;
-    padding: var(--pp-space-2) 0;
-    border-bottom: 1px solid var(--pp-line);
-    font-size: var(--pp-text-small);
+    padding: var(--pp-space-7) var(--pp-space-6);
+    border: 1px dashed var(--pp-line-strong);
+    border-radius: var(--pp-radius);
+    background-image: radial-gradient(var(--pp-bg-grid) 1px, transparent 1px);
+    background-size: 14px 14px;
   }
 
-  .events li:last-child {
-    border-bottom: 0;
+  .empty-board h2 {
+    font-size: 20px;
+    font-weight: 500;
   }
 
-  .events__time {
-    color: var(--pp-ink-muted);
-    font-size: 11px;
-  }
-
-  .events__kind {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .events__message {
-    color: var(--pp-ink-soft);
-  }
-
-  .empty {
+  .empty-board p {
+    max-width: 52ch;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
-  }
-
-  @media (max-width: 760px) {
-    .events li {
-      grid-template-columns: 1fr;
-      gap: var(--pp-space-1);
-    }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { routeHref } from '$app/router';
   import type { LocaleCode } from '$lib/api/types';
   import { formatDateTime, formatMegabytes, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
@@ -14,6 +15,10 @@
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
   import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
+
+  import Diagnostics from './Diagnostics.svelte';
+
+  let { tab = 'general' }: { tab?: 'general' | 'diagnostics' } = $props();
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
   const stateLabel = $derived(
@@ -110,6 +115,25 @@
     <h1 class="pp-page__title">{t('settings.title')}</h1>
     <p class="pp-page__subtitle">{t('settings.subtitle')}</p>
   </header>
+
+  <nav class="tabs" aria-label={t('settings.title')}>
+    <a
+      href={routeHref('settings')}
+      class:is-active={tab === 'general'}
+      aria-current={tab === 'general' ? 'page' : undefined}
+    >
+      {t('settings.tab.general')}
+    </a>
+    <a
+      href={routeHref('settings-diagnostics')}
+      class:is-active={tab === 'diagnostics'}
+      aria-current={tab === 'diagnostics' ? 'page' : undefined}
+    >
+      {t('settings.tab.diagnostics')}
+    </a>
+  </nav>
+
+  {#if tab === 'general'}
 
   {#if !settingsState.loaded}
     <div class="notice" role="alert">
@@ -323,9 +347,39 @@
       {#if settingsState.error && settingsState.status === 'error'}— {settingsState.error}{/if}
     </p>
   </section>
+  {:else}
+    <Diagnostics />
+  {/if}
 </div>
 
 <style>
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-5);
+    border-bottom: 1px solid var(--pp-line);
+  }
+
+  .tabs a {
+    padding: var(--pp-space-2) 2px var(--pp-space-2);
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
+    transition: color var(--pp-transition), border-color var(--pp-transition);
+  }
+
+  .tabs a:hover {
+    color: var(--pp-ink);
+  }
+
+  .tabs a.is-active {
+    color: var(--pp-ink);
+    border-bottom-color: var(--pp-accent);
+  }
   .panel {
     display: flex;
     flex-direction: column;
