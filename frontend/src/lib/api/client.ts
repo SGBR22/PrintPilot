@@ -7,6 +7,7 @@
  */
 
 import type { CloudInput, CloudResult, Printer, PrinterInput, PrinterSnapshot } from './printers';
+import { createSseParser } from './sse';
 import { ensureEndpoint } from './endpoint';
 import { ApiError, errorFromResponse } from './errors';
 import type {
@@ -192,18 +193,19 @@ export async function watchPrinters(signal: AbortSignal, update: (value: Printer
       });
       if (!response.ok || !response.body) throw new Error('Printer stream unavailable');
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      const push = createSseParser((payload) => {
+        try {
+          update(JSON.parse(payload) as PrinterSnapshot[]);
+        } catch {
+          // Битое событие пропускаем: следующее полное состояние придёт в
+          // следующем сообщении или после переподключения.
+        }
+      });
       try {
-        let pending = '';
         while (!signal.aborted) {
           const { done, value } = await reader.read();
           if (done) break;
-          pending += value;
-          let end: number;
-          while ((end = pending.indexOf('\n\n')) >= 0) {
-            const event = pending.slice(0, end);
-            pending = pending.slice(end + 2);
-            if (event.startsWith('data:')) update(JSON.parse(event.slice(5)) as PrinterSnapshot[]);
-          }
+          push(value);
         }
       } finally {
         await reader.cancel().catch(() => {});

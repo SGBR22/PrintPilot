@@ -40,12 +40,13 @@ pub enum PrinterError {
     Timeout,
     #[error("Системное хранилище учётных данных недоступно")]
     Vault,
-    #[error("Сбой хранилища принтеров")]
+    #[error(transparent)]
     Store(#[from] pp_store::StoreError),
 }
 
 /// Входные параметры. Access Code используется только для LAN.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrinterInput {
     pub name: String,
     pub serial: String,
@@ -220,6 +221,20 @@ impl PrinterService {
         });
         if let Some(key) = row.secret_ref {
             self.erase_secret(&key).await;
+        }
+        // Токен Bambu Cloud принадлежит аккаунту, а не принтеру. Когда снята
+        // последняя регистрация этого аккаунта, секрет больше не нужен:
+        // иначе bearer-токен оставался бы в системном хранилище бессрочно.
+        if let PrinterConnection::Cloud { account_id } = &row.printer.connection {
+            let still_used = store::list(&self.pool).await?.iter().any(|other| {
+                matches!(
+                    &other.printer.connection,
+                    PrinterConnection::Cloud { account_id: other_account } if other_account == account_id
+                )
+            });
+            if !still_used {
+                self.erase_secret(account_id).await;
+            }
         }
         Ok(())
     }

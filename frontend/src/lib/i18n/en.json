@@ -169,6 +169,7 @@
     "printers.model": "Model",
     "printers.serial": "Serial number",
     "printers.address": "IP address",
+    "printers.access_code": "Access Code",
     "printers.trust": "I verified the SHA-256 fingerprint and trust this certificate",
     "printers.inspect": "Get certificate fingerprint",
     "printers.save": "Save",
@@ -395,4 +396,5 @@
     ]
   }
 }
+
 
