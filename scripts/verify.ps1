@@ -188,6 +188,10 @@ try {
         Invoke-Native { npm run versions:check } 'проверка версий'
     }
 
+    Invoke-Step 'updates:check (канал обновлений, ключ подписи, права оболочки)' {
+        Invoke-Native { npm run updates:check } 'проверка механизма обновления'
+    }
+
     Invoke-Step 'cargo clippy (workspace, -D warnings)' {
         Invoke-Native { cargo clippy --workspace --all-targets -- -D warnings } 'cargo clippy'
     }

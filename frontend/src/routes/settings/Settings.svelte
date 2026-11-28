@@ -1,8 +1,16 @@
 <script lang="ts">
   import type { LocaleCode } from '$lib/api/types';
-  import { formatDateTime } from '$lib/format';
+  import { formatDateTime, formatMegabytes, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
+  import type { TranslationKey } from '$lib/i18n';
   import { settingsState, loadSettings, updateSetting } from '$lib/stores/settings.svelte';
+  import { systemState } from '$lib/stores/system.svelte';
+  import {
+    checkForUpdates,
+    installAndRestart,
+    updaterState,
+  } from '$lib/stores/updater.svelte';
+  import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
   import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
@@ -17,6 +25,63 @@
           ? t('settings.state.saved')
           : '',
   );
+
+  const version = $derived(systemState.system?.app_version ?? '—');
+  const apiVersion = $derived(systemState.system?.api_version ?? '—');
+  const checking = $derived(updaterState.stage === 'checking');
+  const installing = $derived(
+    updaterState.stage === 'downloading' || updaterState.stage === 'installing',
+  );
+  const ratio = $derived(downloadRatio(updaterState.progress));
+
+  const updateStatus = $derived<TranslationKey>(statusKey());
+
+  function statusKey(): TranslationKey {
+    switch (updaterState.stage) {
+      case 'checking':
+        return 'updates.checking';
+      case 'up-to-date':
+        return 'updates.upToDate';
+      case 'available':
+        return 'updates.available';
+      case 'downloading':
+        return 'updates.downloading';
+      case 'installing':
+        return 'updates.installing';
+      case 'restart-required':
+        return 'updates.restarting';
+      case 'unsupported':
+        return 'updates.error.unsupported';
+      case 'error':
+        return `updates.error.${updaterState.errorKind ?? 'unknown'}` as TranslationKey;
+      default:
+        return 'updates.notChecked';
+    }
+  }
+
+  function statusText(): string {
+    const key = updateStatus;
+    if (key === 'updates.available') {
+      return t(key, { version: updaterState.available?.version ?? '' });
+    }
+    return t(key);
+  }
+
+  function lastCheckText(): string {
+    if (!updaterState.checkedAt) return t('updates.notChecked');
+    return formatDateTime(new Date(updaterState.checkedAt).toISOString(), locale);
+  }
+
+  function progressText(): string {
+    const done = formatMegabytes(updaterState.progress.downloaded, locale, t('unit.megabyte'));
+    const total = updaterState.progress.total;
+    return total === null
+      ? t('updates.progressUnknown', { done })
+      : t('updates.progress', {
+          done,
+          total: formatMegabytes(total, locale, t('unit.megabyte')),
+        });
+  }
 
   function toggleSidebar(): void {
     void updateSetting('sidebar_collapsed', !settingsState.values.sidebar_collapsed);
@@ -114,6 +179,113 @@
         onchange={toggleTelemetry}
       />
     </label>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel__title">{t('updates.title')}</h2>
+
+    <div class="field">
+      <div class="field__text">
+        <span class="field__label">{t('updates.currentVersion')}</span>
+        <span class="field__hint">{t('updates.hint')}</span>
+      </div>
+      <div class="versionBlock">
+        <span class="pp-value">{version}</span>
+        <span class="pp-label">API {apiVersion}</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field__text">
+        <span class="field__label">{t('updates.status')}</span>
+        <span class="field__hint" data-state={updaterState.stage}>{statusText()}</span>
+      </div>
+      <Button
+        variant="solid"
+        onclick={() => void checkForUpdates()}
+        disabled={checking || installing}
+      >
+        {checking ? t('updates.checking') : t('updates.check')}
+      </Button>
+    </div>
+
+    <div class="field">
+      <div class="field__text">
+        <span class="field__label">{t('updates.lastCheck')}</span>
+        <span class="field__hint">{lastCheckText()}</span>
+      </div>
+      <span class="pp-value">{t('updates.sourceValue')}</span>
+    </div>
+
+    {#if updaterState.available}
+      <div class="field field--stack">
+        <div class="releaseHead">
+          <span class="pp-label">{t('updates.whatsNew')}</span>
+          <span class="pp-value">
+            {t('updates.versionPair', {
+              current: updaterState.available.currentVersion,
+              next: updaterState.available.version,
+            })}
+          </span>
+        </div>
+
+        {#if updaterState.available.notes.length > 0}
+          <ul class="notes">
+            {#each updaterState.available.notes as note, index (index)}
+              <li>
+                <span class="marker" aria-hidden="true"></span>
+                {note}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="field__hint">{t('updates.noNotes')}</p>
+        {/if}
+
+        {#if installing}
+          <div class="progress">
+            <span class="progress__bar" aria-hidden="true">
+              <span class="progress__fill" style="width: {(ratio ?? 0) * 100}%"></span>
+            </span>
+            <span class="progress__text">
+              {progressText()}
+              {#if ratio !== null}
+                · {formatPercent(ratio * 100, locale)}
+              {/if}
+            </span>
+          </div>
+        {:else if updaterState.stage === 'restart-required'}
+          <p class="field__hint">{t('updates.wait')}</p>
+        {:else}
+          <div class="releaseActions">
+            <Button variant="solid" onclick={() => void installAndRestart()}>
+              {t('updates.install')}
+            </Button>
+            {#if updaterState.available.releasedAt}
+              <span class="field__hint">
+                {t('updates.availableDate', {
+                  date: formatDateTime(updaterState.available.releasedAt, locale),
+                })}
+              </span>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    {#if updaterState.stage === 'error'}
+      <div class="field field--stack">
+        <p class="updateError" role="alert">{statusText()}</p>
+        {#if updaterState.errorDetails}
+          <p class="field__hint updateDetails">{updaterState.errorDetails}</p>
+        {/if}
+        <div class="releaseActions">
+          <Button onclick={() => void checkForUpdates()}>{t('updates.retry')}</Button>
+        </div>
+      </div>
+    {/if}
+
+    <p class="signedNote">{t('updates.signed')}</p>
   </section>
 
   <section class="meta">
@@ -258,5 +430,105 @@
     border-radius: var(--pp-radius);
     background: var(--pp-accent-soft);
     color: var(--pp-ink-soft);
+  }
+
+  /* --- Обновления --- */
+
+  .versionBlock {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex: none;
+  }
+
+  .field--stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--pp-space-3);
+  }
+
+  .releaseHead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--pp-space-3);
+  }
+
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pp-space-2);
+  }
+
+  .notes li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--pp-space-3);
+    color: var(--pp-ink-soft);
+    font-size: var(--pp-text-small);
+  }
+
+  .marker {
+    flex: none;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--pp-ink-muted);
+  }
+
+  .releaseActions {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-4);
+    flex-wrap: wrap;
+  }
+
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-3);
+  }
+
+  .progress__bar {
+    display: block;
+    flex: 1 1 auto;
+    height: 3px;
+    background: var(--pp-line);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .progress__fill {
+    display: block;
+    height: 100%;
+    background: var(--pp-ink);
+    transition: width var(--pp-transition);
+  }
+
+  .progress__text {
+    flex: none;
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    color: var(--pp-ink-soft);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .updateError {
+    color: var(--pp-accent);
+    font-size: var(--pp-text-small);
+  }
+
+  .updateDetails {
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+
+  .signedNote {
+    padding: var(--pp-space-3) var(--pp-space-5) var(--pp-space-4);
+    color: var(--pp-ink-muted);
+    font-size: 11px;
   }
 </style>

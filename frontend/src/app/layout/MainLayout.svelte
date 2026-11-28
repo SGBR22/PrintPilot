@@ -4,16 +4,22 @@
   import Sidebar from './Sidebar.svelte';
   import TopBar from './TopBar.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
+  import { updateBannerVisible } from '$lib/stores/updater.svelte';
+  import UpdateBanner from '$lib/ui/UpdateBanner.svelte';
 
   let { children }: { children?: Snippet } = $props();
 
   const collapsed = $derived(settingsState.values.sidebar_collapsed);
+  const showUpdate = $derived(updateBannerVisible());
 </script>
 
 <div class="shell" class:is-collapsed={collapsed}>
   <Sidebar />
   <div class="workspace">
     <TopBar />
+    {#if showUpdate}
+      <UpdateBanner />
+    {/if}
     <main class="workspace__content pp-scroll">
       {@render children?.()}
     </main>

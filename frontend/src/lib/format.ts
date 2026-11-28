@@ -122,6 +122,22 @@ export function formatPercentValue(value: number, locale: LocaleCode): string {
   }).format(rounded);
 }
 
+/**
+ * Размер в мегабайтах: для индикатора загрузки обновления.
+ *
+ * Байты приходят из плагина, но пользователю нужен сопоставимый масштаб,
+ * поэтому всё показывается в мегабайтах с одним знаком после запятой.
+ */
+export function formatMegabytes(
+  bytes: number,
+  locale: LocaleCode,
+  megabyteLabel: string,
+): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const megabytes = Math.round((bytes / (1024 * 1024)) * 10) / 10;
+  return `${formatNumber(megabytes, locale)} ${megabyteLabel}`;
+}
+
 /** Стоимость в валюте катушки; сумма хранится в минорных единицах. */
 export function formatMoney(
   amountMinor: number,

@@ -1,5 +1,10 @@
 name: Release
 
+# Релиз создаётся только тегом v*, тег обязан совпадать с версией приложения.
+# Сборка идёт из тегированного коммита, поэтому опубликованный установщик
+# соответствует исходному коду этой версии; к релизу прикладываются контрольные
+# суммы и сведения о сборке.
+
 on:
   push:
     tags:
@@ -12,9 +17,65 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  # Тег релиза-канала: приложение всегда читает latest.json отсюда,
+  # поэтому предварительные версии не ломают автообновление.
+  UPDATER_CHANNEL_TAG: latest
+
 jobs:
+  verify:
+    name: Проверка версии перед сборкой
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Версия совпадает с тегом
+        run: node scripts/check-versions.mjs --tag ${{ github.ref_name }}
+
+      - name: Канал обновлений настроен согласованно
+        run: node scripts/check-updater.mjs
+
+      - name: Зависимости интерфейса (lockfile)
+        run: npm ci --prefix frontend --no-fund --no-audit
+
+      - name: Типы и тесты интерфейса
+        run: |
+          npm run check
+          npm run test
+
+  tests:
+    name: Тесты ядра и оболочки
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Кэш Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Форматирование и линтер
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Тесты
+        run: cargo test --workspace --locked
+
   publish:
     name: Сборка и публикация (${{ matrix.label }})
+    needs: [verify, tests]
     runs-on: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -22,10 +83,12 @@ jobs:
         include:
           - platform: windows-latest
             label: Windows x64
-            bundles: nsis
+            # Артефакты обновления и подпись — только там, где обновление работает:
+            # на Windows это установленная копия NSIS.
+            args: --bundles nsis --config src-tauri/tauri.release.conf.json
           - platform: ubuntu-22.04
             label: Linux x64
-            bundles: deb,appimage
+            args: --bundles deb,appimage
 
     steps:
       - uses: actions/checkout@v4
@@ -66,27 +129,130 @@ jobs:
           npm ci --no-fund --no-audit
           npm ci --prefix frontend --no-fund --no-audit
 
-      - name: Проверка версии и тега
-        run: node scripts/check-versions.mjs --tag ${{ github.ref_name }}
-
-      - name: Сборка и публикация релиза
+      - name: Сборка, подпись и публикация
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Ключ подписи обновлений живёт только в секретах: в репозитории
+          # и в приложении его нет, встроен лишь открытый ключ.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: PrintPilot Studio ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
+          includeUpdaterJson: true
           releaseBody: |
-            Предварительная сборка PrintPilot Studio: локальное управление мастерской 3D-печати.
+            PrintPilot Studio ${{ github.ref_name }} — локальное управление мастерской 3D-печати.
 
             **Установка**
-            - Windows: скачайте `PrintPilot.Studio_..._x64-setup.exe` и запустите. Права администратора не нужны.
+            - Windows: `PrintPilot.Studio_..._x64-setup.exe`, права администратора не нужны.
             - Linux: `.deb` — `sudo apt install ./PrintPilot.Studio_..._amd64.deb`, либо `.AppImage` без установки.
 
-            **Что внутри:** ядро на Rust, локальная база SQLite, светлая/тёмная темы, RU/EN.
-            Разделы «Принтеры» и «Материалы» пока заглушки — см. README.
+            Обновление с предыдущей версии приходит автоматически: база, катушки, настройки и ярлыки сохраняются.
+            Установщики подписаны ключом проекта, подпись проверяется при обновлении.
 
-            **Данные** хранятся в `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio` и сохраняются при обновлении.
-            Сборки не подписаны сертификатом: SmartScreen может показать предупреждение.
-          args: --bundles ${{ matrix.bundles }}
+            Сборки не подписаны сертификатом Windows: SmartScreen может показать предупреждение.
+          args: ${{ matrix.args }}
+
+  provenance:
+    name: Контрольные суммы и сведения о сборке
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Скачать опубликованные установщики
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh release download "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --dir dist \
+            --pattern '*.exe' --pattern '*.exe.sig' \
+            --pattern '*.deb' --pattern '*.AppImage' --pattern '*.AppImage.sig'
+
+      - name: Посчитать суммы и записать сведения о сборке
+        run: |
+          cd dist
+          : > SHA256SUMS
+          # Имена установщиков содержат пробелы, поэтому обходим файлы через NUL.
+          find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name build-info.json -print0 \
+            | sort -z \
+            | while IFS= read -r -d '' file; do
+                sha256sum "$file" | sed 's|\./||' >> SHA256SUMS
+              done
+          cd ..
+          python3 - <<'PY'
+          import hashlib, json, os, datetime
+
+          root = 'dist'
+          artifacts = []
+          for name in sorted(os.listdir(root)):
+              if name in ('SHA256SUMS', 'build-info.json'):
+                  continue
+              path = os.path.join(root, name)
+              if not os.path.isfile(path):
+                  continue
+              digest = hashlib.sha256()
+              with open(path, 'rb') as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b''):
+                      digest.update(chunk)
+              artifacts.append({'name': name, 'sha256': digest.hexdigest()})
+
+          info = {
+              'tag': os.environ['GITHUB_REF_NAME'],
+              'version': os.environ['GITHUB_REF_NAME'].lstrip('v'),
+              'commit': os.environ['GITHUB_SHA'],
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'workflow_run': f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'built_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+              'artifacts': artifacts,
+          }
+          with open(os.path.join(root, 'build-info.json'), 'w', encoding='utf-8') as handle:
+              json.dump(info, handle, ensure_ascii=False, indent=2)
+              handle.write('\n')
+          print(json.dumps(info, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Приложить к релизу
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            dist/SHA256SUMS dist/build-info.json \
+            --repo "${{ github.repository }}" --clobber
+
+  channel:
+    name: Обновить канал автообновления
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Забрать latest.json из релиза
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p channel
+          gh release download "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" --dir channel --pattern 'latest.json'
+
+      - name: Опубликовать манифест в теге канала
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ env.UPDATER_CHANNEL_TAG }}"
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$tag" channel/latest.json \
+              --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$tag" channel/latest.json \
+              --repo "${{ github.repository }}" \
+              --title "Канал автообновления" \
+              --notes "Манифест latest.json, по которому установленные копии находят обновление. Файл перезаписывается при выпуске новой версии." \
+              --latest=false
+          fi

@@ -1,6 +1,10 @@
 {
   "identifier": "default",
-  "description": "Минимальные права оболочки: собственные IPC-команды и ядро приложения. Плагины файловой системы и shell не подключены.",
+  "description": "Минимальные права оболочки: собственные IPC-команды, ядро приложения и механизм обновления. Плагины файловой системы и shell не подключены.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

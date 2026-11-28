@@ -25,7 +25,10 @@ jobs:
           node-version: 22
 
       - name: Согласованность версии и ссылок README
-        run: node scripts/check-versions.mjs
+        run: node scripts/check-versions.mjs && node scripts/sync-version.mjs --check
+
+      - name: Канал обновлений, ключ подписи и права оболочки
+        run: node scripts/check-updater.mjs
 
   backend:
     name: Backend (Rust)

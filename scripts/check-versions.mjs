@@ -2,13 +2,16 @@
 /**
  * Проверка согласованности версии приложения и ссылок README на локальные ассеты.
  *
- * Версия должна совпадать в четырёх местах:
- *   Cargo.toml ([workspace.package].version), src-tauri/tauri.conf.json,
- *   package.json, frontend/package.json — и в Cargo.lock для крейтов pp-*.
+ * Единственный источник версии — `Cargo.toml` (`[workspace.package].version`):
+ * из него её берут ядро, оболочка Tauri и установщик (`version.workspace = true`
+ * в `src-tauri/Cargo.toml`). В `package.json` и `frontend/package.json` версия
+ * только дублируется скриптом `scripts/sync-version.mjs`, а `Cargo.lock`
+ * обновляет cargo. Если в `src-tauri/tauri.conf.json` версия указана явно,
+ * она обязана совпадать: двух источников быть не должно.
  *
  * Использование:
  *   node scripts/check-versions.mjs
- *   node scripts/check-versions.mjs --tag v0.1.0-alpha   # в релизном workflow
+ *   node scripts/check-versions.mjs --tag v0.2.0-alpha   # в релизном workflow
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -56,11 +59,16 @@ const frontendPackage = readJson('frontend/package.json');
 
 /** @type {Array<[string, string | undefined]>} */
 const sources = [
-  ['Cargo.toml [workspace.package]', cargoVersion],
-  ['src-tauri/tauri.conf.json', tauriConfig.version],
+  ['Cargo.toml [workspace.package] (источник)', cargoVersion],
   ['package.json', rootPackage.version],
   ['frontend/package.json', frontendPackage.version],
 ];
+
+// Версия в tauri.conf.json необязательна: без неё Tauri берёт её из Cargo.toml.
+// Если значение всё-таки указано, оно должно совпадать с источником.
+if (tauriConfig.version !== undefined) {
+  sources.push(['src-tauri/tauri.conf.json', tauriConfig.version]);
+}
 
 for (const [label, version] of sources) {
   if (typeof version !== 'string' || version.trim() === '') {

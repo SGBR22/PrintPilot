@@ -1,11 +1,13 @@
 {
   "name": "printpilot-studio",
   "private": true,
-  "version": "0.1.0-alpha",
+  "version": "0.2.0-alpha",
   "type": "module",
   "description": "PrintPilot Studio — десктопное приложение управления мастерской 3D-печати",
   "scripts": {
-    "versions:check": "node scripts/check-versions.mjs",
+    "versions:check": "node scripts/check-versions.mjs && node scripts/sync-version.mjs --check",
+    "versions:sync": "node scripts/sync-version.mjs",
+    "updates:check": "node scripts/check-updater.mjs",
     "frontend:install": "npm --prefix frontend install",
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
@@ -13,7 +15,8 @@
     "test": "npm --prefix frontend run test -- --run",
     "tauri": "tauri",
     "app:dev": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "tauri build",
+    "app:build:release": "tauri build --config src-tauri/tauri.release.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

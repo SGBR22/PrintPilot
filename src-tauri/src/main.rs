@@ -3,6 +3,10 @@
 //! Оболочка не содержит бизнес-логики: она поднимает ядро (`pp_app::bootstrap`),
 //! отдаёт фронтенду адрес API и токен локальной сессии и гарантирует корректное
 //! завершение ядра при закрытии окна.
+//!
+//! Обновления — задача оболочки: плагин Tauri Updater проверяет манифест
+//! `latest.json`, сверяет подпись встроенным открытым ключом и запускает
+//! установщик. Ядро о механизме обновления не знает.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -69,6 +73,8 @@ fn main() -> ExitCode {
     };
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(ShellState {
             info,
             core: Mutex::new(Some(core)),
