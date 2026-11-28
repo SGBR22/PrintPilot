@@ -4,7 +4,7 @@
   import MainLayout from '$app/layout/MainLayout.svelte';
   import { initRouter, routerState } from '$app/router.svelte';
   import { startSystemPolling } from '$lib/stores/system.svelte';
-  import { loadSettings } from '$lib/stores/settings.svelte';
+  import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { checkForUpdates } from '$lib/stores/updater.svelte';
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
   import Materials from '$routes/materials/Materials.svelte';
@@ -15,10 +15,13 @@
   onMount(() => {
     const stopRouter = initRouter();
     const stopPolling = startSystemPolling();
-    void loadSettings();
-    // Тихая проверка при запуске: без интернета интерфейс не должен пугать
-    // ошибкой, поэтому результат виден только при найденном обновлении.
-    void checkForUpdates({ silent: true });
+    // Проверка обновлений при запуске зависит от настройки, поэтому ждём её
+    // загрузки: иначе приложение сходило бы в сеть вопреки выбору пользователя.
+    void loadSettings().then(() => {
+      if (settingsState.values.auto_update_check) {
+        void checkForUpdates({ silent: true });
+      }
+    });
 
     return () => {
       stopRouter();

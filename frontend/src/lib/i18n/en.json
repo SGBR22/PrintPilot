@@ -167,6 +167,8 @@
     "updates.title": "Updates",
     "updates.hint": "Checked at startup and on demand. The installer is downloaded from GitHub Releases and verified against its digital signature.",
     "updates.currentVersion": "Current version",
+    "updates.autoCheck": "Check for updates at startup",
+    "updates.autoCheck.hint": "When off, the app never contacts the update server on its own. You can still check manually, and installation always requires confirmation.",
     "updates.source": "Update source",
     "updates.sourceValue": "GitHub Releases",
     "updates.status": "Status",

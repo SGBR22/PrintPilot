@@ -73,6 +73,7 @@ async fn settings_seed_is_idempotent_and_roundtrips() {
         sidebar_collapsed: true,
         reduce_motion: false,
         telemetry_enabled: false,
+        auto_update_check: false,
     };
     settings::save(&fixture.pool, &changed).await.expect("save");
     assert_eq!(

@@ -22,14 +22,17 @@ pub const KEY_SIDEBAR_COLLAPSED: &str = "sidebar_collapsed";
 pub const KEY_REDUCE_MOTION: &str = "reduce_motion";
 /// Ключ диагностической телеметрии (по умолчанию выключена).
 pub const KEY_TELEMETRY_ENABLED: &str = "telemetry_enabled";
+/// Ключ автоматической проверки обновлений при запуске.
+pub const KEY_AUTO_UPDATE_CHECK: &str = "auto_update_check";
 
 /// Все известные ключи настроек в стабильном порядке.
-pub const ALL_KEYS: [&str; 5] = [
+pub const ALL_KEYS: [&str; 6] = [
     KEY_THEME,
     KEY_LOCALE,
     KEY_SIDEBAR_COLLAPSED,
     KEY_REDUCE_MOTION,
     KEY_TELEMETRY_ENABLED,
+    KEY_AUTO_UPDATE_CHECK,
 ];
 
 /// Выбранная пользователем тема оформления.
@@ -114,6 +117,11 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Разрешена ли диагностическая телеметрия в локальный журнал.
     pub telemetry_enabled: bool,
+    /// Проверять ли обновления автоматически при запуске.
+    ///
+    /// Установка обновления в любом случае требует явного действия
+    /// пользователя: настройка выключает только фоновую проверку канала.
+    pub auto_update_check: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +132,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             reduce_motion: false,
             telemetry_enabled: false,
+            auto_update_check: true,
         }
     }
 }
@@ -146,6 +155,10 @@ impl Settings {
         entries.insert(
             KEY_TELEMETRY_ENABLED.to_owned(),
             Value::from(self.telemetry_enabled),
+        );
+        entries.insert(
+            KEY_AUTO_UPDATE_CHECK.to_owned(),
+            Value::from(self.auto_update_check),
         );
         entries
     }
@@ -178,6 +191,9 @@ impl Settings {
                 KEY_TELEMETRY_ENABLED => {
                     settings.telemetry_enabled = expect_bool(key, value)?;
                 }
+                KEY_AUTO_UPDATE_CHECK => {
+                    settings.auto_update_check = expect_bool(key, value)?;
+                }
                 other => {
                     return Err(DomainError::UnknownSetting {
                         key: other.to_owned(),
@@ -205,6 +221,9 @@ impl Settings {
         if let Some(telemetry_enabled) = patch.telemetry_enabled {
             self.telemetry_enabled = telemetry_enabled;
         }
+        if let Some(auto_update_check) = patch.auto_update_check {
+            self.auto_update_check = auto_update_check;
+        }
     }
 }
 
@@ -225,6 +244,8 @@ pub struct SettingsPatch {
     pub reduce_motion: Option<bool>,
     /// Новое разрешение телеметрии.
     pub telemetry_enabled: Option<bool>,
+    /// Новая настройка автоматической проверки обновлений.
+    pub auto_update_check: Option<bool>,
 }
 
 impl SettingsPatch {
@@ -236,6 +257,7 @@ impl SettingsPatch {
             && self.sidebar_collapsed.is_none()
             && self.reduce_motion.is_none()
             && self.telemetry_enabled.is_none()
+            && self.auto_update_check.is_none()
     }
 }
 
@@ -270,6 +292,43 @@ mod tests {
         assert!(!settings.sidebar_collapsed);
         assert!(!settings.reduce_motion);
         assert!(!settings.telemetry_enabled);
+        assert!(
+            settings.auto_update_check,
+            "проверка обновлений при запуске включена по умолчанию"
+        );
+    }
+
+    #[test]
+    fn auto_update_check_round_trips_and_can_be_disabled() {
+        let settings = Settings {
+            auto_update_check: false,
+            ..Settings::default()
+        };
+
+        let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
+        assert!(!restored.auto_update_check);
+
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"auto_update_check": false}"#).expect("patch");
+        let mut target = Settings::default();
+        target.apply_patch(&patch);
+        assert!(!target.auto_update_check);
+    }
+
+    #[test]
+    fn missing_auto_update_key_falls_back_to_enabled() {
+        // База, созданная до появления настройки, не содержит ключа:
+        // поведение должно остаться прежним, без падения.
+        let entries = Settings::default().entries();
+        let mut without: BTreeMap<String, Value> = entries
+            .into_iter()
+            .filter(|(key, _)| key != KEY_AUTO_UPDATE_CHECK)
+            .collect();
+        without.insert(KEY_THEME.to_owned(), Value::from("dark"));
+
+        let settings = Settings::from_entries(&without).expect("valid entries");
+        assert!(settings.auto_update_check);
+        assert_eq!(settings.theme, Theme::Dark);
     }
 
     #[test]
@@ -289,6 +348,7 @@ mod tests {
             sidebar_collapsed: true,
             reduce_motion: true,
             telemetry_enabled: false,
+            auto_update_check: false,
         };
         let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
         assert_eq!(restored, settings);

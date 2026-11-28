@@ -95,6 +95,10 @@
     void updateSetting('telemetry_enabled', !settingsState.values.telemetry_enabled);
   }
 
+  function toggleAutoUpdate(): void {
+    void updateSetting('auto_update_check', !settingsState.values.auto_update_check);
+  }
+
   function retry(): void {
     void loadSettings();
   }
@@ -194,6 +198,19 @@
         <span class="pp-label">API {apiVersion}</span>
       </div>
     </div>
+
+    <label class="field field--toggle">
+      <span class="field__text">
+        <span class="field__label">{t('updates.autoCheck')}</span>
+        <span class="field__hint">{t('updates.autoCheck.hint')}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={settingsState.values.auto_update_check}
+        onchange={toggleAutoUpdate}
+      />
+    </label>
 
     <div class="field">
       <div class="field__text">

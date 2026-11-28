@@ -16,6 +16,8 @@ export interface SettingsValues {
   sidebar_collapsed: boolean;
   reduce_motion: boolean;
   telemetry_enabled: boolean;
+  /** Проверять обновления автоматически при запуске. */
+  auto_update_check: boolean;
 }
 
 /** Частичное обновление настроек. */
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   sidebar_collapsed: false,
   reduce_motion: false,
   telemetry_enabled: false,
+  auto_update_check: true,
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
@@ -93,6 +96,7 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'sidebar_collapsed',
   'reduce_motion',
   'telemetry_enabled',
+  'auto_update_check',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */
