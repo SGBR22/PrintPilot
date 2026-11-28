@@ -117,6 +117,16 @@ async fn printer_registrations_survive_restart_without_disclosing_secrets() {
         .expect("duplicate");
     assert_eq!(duplicate.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
+    // Опечатка в имени поля — ошибка, а не тихо проигнорированное значение.
+    let mut unknown = input.as_object().expect("input object").clone();
+    unknown.insert("accesscode".into(), json!("typo"));
+    let response = request(&client, &core, Method::POST, "")
+        .json(&Value::Object(unknown))
+        .send()
+        .await
+        .expect("unknown field");
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
     let second = json!({
         "name": "Second", "serial": "01PTEST002", "model": "P1S",
         "connection": { "type": "local", "address": "127.0.0.1" },

@@ -169,6 +169,7 @@
     "printers.model": "Модель",
     "printers.serial": "Серийный номер",
     "printers.address": "IP-адрес",
+    "printers.access_code": "Код доступа",
     "printers.trust": "Я проверил отпечаток SHA-256 и доверяю сертификату",
     "printers.inspect": "Получить отпечаток сертификата",
     "printers.save": "Сохранить",
@@ -395,4 +396,5 @@
     ]
   }
 }
+
 

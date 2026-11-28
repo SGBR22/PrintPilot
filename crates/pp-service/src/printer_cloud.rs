@@ -14,6 +14,9 @@ use crate::printers::{PrinterError, PrinterService};
 
 const LOGIN: &str = "/v1/user-service/user/login";
 
+/// Сколько попыток ввода кода допускается для одного запроса подтверждения.
+const MAX_ATTEMPTS: u8 = 5;
+
 /// Параметры входа или подтверждения активного запроса.
 #[derive(Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
@@ -56,6 +59,7 @@ struct Challenge {
     account: String,
     tfa: Option<String>,
     expires: Instant,
+    attempts: u8,
 }
 
 /// Временные запросы подтверждения и HTTP-клиент облака.
@@ -165,6 +169,7 @@ impl CloudLogin {
                             account,
                             tfa,
                             expires: now + Duration::from_secs(300),
+                            attempts: 0,
                         },
                     );
                     return Ok(CloudResult::Verify { challenge, method });
@@ -176,11 +181,18 @@ impl CloudLogin {
                     return Err(PrinterError::Invalid);
                 }
                 let (host, account, tfa) = {
-                    let challenges = self.challenges.lock().await;
+                    let mut challenges = self.challenges.lock().await;
                     let active = challenges
-                        .get(&challenge)
+                        .get_mut(&challenge)
                         .filter(|item| item.expires > Instant::now())
                         .ok_or(PrinterError::Authentication)?;
+                    // Шесть неверных попыток — challenge сгорает: иначе код
+                    // можно перебирать без ограничений, пока он жив.
+                    active.attempts = active.attempts.saturating_add(1);
+                    if active.attempts > MAX_ATTEMPTS {
+                        challenges.remove(&challenge);
+                        return Err(PrinterError::Authentication);
+                    }
                     (
                         active.host.clone(),
                         active.account.clone(),
@@ -466,6 +478,42 @@ mod tests {
         assert!(!result.to_string().contains("local-secret"));
         assert!(matches!(
             cloud.login(&printers, code("123456")).await,
+            Err(PrinterError::Authentication)
+        ));
+
+        // Шесть неверных кодов сжигают запрос подтверждения: даже верный код
+        // после этого не принимается, иначе шестизначный код можно перебрать.
+        let CloudResult::Verify { challenge, .. } = cloud
+            .login(&printers, login("password"))
+            .await
+            .expect("second challenge")
+        else {
+            panic!("expected verification");
+        };
+        for _ in 0..6 {
+            assert!(matches!(
+                cloud
+                    .login(
+                        &printers,
+                        CloudInput::Verify {
+                            challenge: challenge.clone(),
+                            code: "000000".into()
+                        }
+                    )
+                    .await,
+                Err(PrinterError::Authentication)
+            ));
+        }
+        assert!(matches!(
+            cloud
+                .login(
+                    &printers,
+                    CloudInput::Verify {
+                        challenge,
+                        code: "123456".into()
+                    }
+                )
+                .await,
             Err(PrinterError::Authentication)
         ));
         printers.shutdown().await;

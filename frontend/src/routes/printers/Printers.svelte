@@ -16,6 +16,7 @@
   let serial = $state('');
   let model = $state('');
   let address = $state('');
+  let originalAddress = $state('');
   let accessCode = $state('');
   let pin = $state('');
   let trustedPin = $state(false);
@@ -48,6 +49,7 @@
     serial = printer?.serial ?? '';
     model = printer?.model ?? '';
     address = connection?.type === 'local' ? connection.address : '';
+    originalAddress = address;
     accountId = !reauth && connection?.type === 'cloud' ? connection.account_id : '';
     china = connection?.type === 'cloud' && connection.account_id.startsWith('china:');
     accessCode = password = code = pin = '';
@@ -91,7 +93,10 @@
   }
 
   async function submit() {
-    if (mode === 'local' && !trustedPin && (!editing || accessCode)) {
+    // Новый принтер, смена адреса или новый код доступа требуют заново
+    // получить отпечаток сертификата и подтвердить доверие к нему.
+    const addressChanged = mode === 'local' && address !== originalAddress;
+    if (mode === 'local' && !trustedPin && (!editing || addressChanged || accessCode)) {
       if (!pin) {
         await operation('checking', async () => { pin = await getPrinterCertificate(address); });
         return;
@@ -177,14 +182,18 @@
           <label>{t('printers.address')}
             <input bind:value={address} required oninput={() => { pin = ''; trustedPin = false; }} />
           </label>
-          <label>Access Code<input type="password" autocomplete="off" bind:value={accessCode} required={!editing} /></label>
+          <label>{t('printers.access_code')}<input type="password" autocomplete="off" bind:value={accessCode} required={!editing} /></label>
           {#if pin}
             <p class="pin"><code>{pin}</code></p>
             <label class="inline"><input type="checkbox" bind:checked={trustedPin} />{t('printers.trust')}</label>
           {/if}
         {/if}
         <button type="submit" disabled={busy || (!!pin && !trustedPin)}>
-          {t(mode === 'local' && !pin && (!editing || accessCode) ? 'printers.inspect' : 'printers.save')}
+          {t(
+            mode === 'local' && !pin && (!editing || address !== originalAddress || accessCode)
+              ? 'printers.inspect'
+              : 'printers.save',
+          )}
         </button>
       {/if}
       {#if phase}<p role="status">{t(`printers.${phase}`)}</p>{/if}

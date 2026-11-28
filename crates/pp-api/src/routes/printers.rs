@@ -21,7 +21,9 @@ fn service(state: &ApiState) -> Result<&PrinterService, ApiError> {
 fn error(error: PrinterError) -> ApiError {
     match error {
         PrinterError::NotFound => ApiError::NotFoundItem(error.to_string()),
-        PrinterError::Store(_) => ApiError::internal(&error),
+        // Сбой системного хранилища и базы — это сбой ядра, а не ошибка ввода:
+        // подробности уходят в журнал, наружу — обезличенный ответ.
+        PrinterError::Store(_) | PrinterError::Vault => ApiError::internal(&error),
         other => ApiError::Printer {
             code: match other {
                 PrinterError::Duplicate => "printer_duplicate",
@@ -29,7 +31,6 @@ fn error(error: PrinterError) -> ApiError {
                 PrinterError::Tls => "printer_tls",
                 PrinterError::Network => "printer_network",
                 PrinterError::Timeout => "printer_timeout",
-                PrinterError::Vault => "printer_vault",
                 _ => "validation_error",
             },
             message: other.to_string(),
