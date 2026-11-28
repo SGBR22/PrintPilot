@@ -36,6 +36,18 @@ pub enum DomainError {
         /// Идентификатор, по которому искали катушку.
         id: String,
     },
+
+    /// Раскладка рабочего пространства нарушает инварианты сетки.
+    ///
+    /// Такое значение не должно попасть ни в базу, ни на экран: раскладка
+    /// пришла бы с наложением виджетов или с размерами вне допустимых границ.
+    #[error("invalid dashboard field `{field}`: {reason}")]
+    InvalidDashboard {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
 }
 
 impl DomainError {
@@ -45,7 +57,8 @@ impl DomainError {
         match self {
             Self::UnknownSetting { .. }
             | Self::InvalidSettingValue { .. }
-            | Self::InvalidSpool { .. } => "validation_error",
+            | Self::InvalidSpool { .. }
+            | Self::InvalidDashboard { .. } => "validation_error",
             Self::SpoolNotFound { .. } => "not_found",
         }
     }
@@ -77,6 +90,16 @@ mod tests {
         };
         assert_eq!(missing.code(), "not_found");
         assert!(missing.to_string().contains("abc"));
+    }
+
+    #[test]
+    fn invalid_dashboard_maps_to_validation_code() {
+        let error = DomainError::InvalidDashboard {
+            field: "widgets",
+            reason: "виджеты пересекаются".to_owned(),
+        };
+        assert_eq!(error.code(), "validation_error");
+        assert!(error.to_string().contains("widgets"));
     }
 
     #[test]

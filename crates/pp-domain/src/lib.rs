@@ -4,12 +4,17 @@
 //! Слой не знает про HTTP, файловую систему и SQLite: его можно использовать
 //! из десктопной оболочки, headless-сервера и будущего мобильного клиента.
 
+pub mod dashboard;
 pub mod error;
 pub mod events;
 pub mod settings;
 pub mod spool;
 pub mod version;
 
+pub use dashboard::{
+    DashboardLayout, DashboardProfile, GRID_COLUMNS, GRID_MAX_ROWS, LowStockThreshold,
+    ThresholdUnit, WidgetInstance, WidgetKind, WidgetLimits, WidgetSettings, default_widgets,
+};
 pub use error::DomainError;
 pub use events::EventLevel;
 pub use settings::{ALL_KEYS, Locale, Settings, SettingsPatch, Theme};
