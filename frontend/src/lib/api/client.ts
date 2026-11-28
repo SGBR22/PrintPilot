@@ -6,6 +6,8 @@
  * вручную.
  */
 
+import type { CloudInput, CloudResult, Printer, PrinterInput, PrinterSnapshot } from './printers';
+import { createSseParser } from './sse';
 import { ensureEndpoint } from './endpoint';
 import { ApiError, errorFromResponse } from './errors';
 import type {
@@ -157,4 +159,63 @@ export function resetDashboardLayout(): Promise<DashboardView> {
 /** Корректное завершение ядра (dev/e2e). */
 export function shutdownCore(): Promise<{ status: string }> {
   return request<{ status: string }>('/app/shutdown', { method: 'POST' });
+}
+
+export function checkPrinter(input: PrinterInput): Promise<void> {
+  return request('/printers/check', { method: 'POST', body: input, timeoutMs: 14_000 });
+}
+
+export function savePrinter(input: PrinterInput, id?: string): Promise<Printer> {
+  const path = id ? `/printers/${encodeURIComponent(id)}` : '/printers';
+  return request(path, { method: id ? 'PATCH' : 'POST', body: input });
+}
+
+export function deletePrinter(id: string): Promise<void> {
+  return request(`/printers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getPrinterCertificate(address: string): Promise<string> {
+  return request(`/printers/certificate/${encodeURIComponent(address)}`);
+}
+
+export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
+  return request('/printers/cloud/login', { method: 'POST', body: input, timeoutMs: 14_000 });
+}
+
+export async function watchPrinters(signal: AbortSignal, update: (value: PrinterSnapshot[] | null) => void): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      const { baseUrl, token } = await ensureEndpoint();
+      const response = await fetch(`${baseUrl}${API_PREFIX}/printers/events`, {
+        signal,
+        headers: { [SESSION_HEADER]: token },
+        cache: 'no-store',
+      });
+      if (!response.ok || !response.body) throw new Error('Printer stream unavailable');
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      const push = createSseParser((payload) => {
+        try {
+          update(JSON.parse(payload) as PrinterSnapshot[]);
+        } catch {
+          // Битое событие пропускаем: следующее полное состояние придёт в
+          // следующем сообщении или после переподключения.
+        }
+      });
+      try {
+        while (!signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          push(value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    } catch {
+      // The next connection starts with a complete snapshot.
+    }
+    if (signal.aborted) return;
+    update(null);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+  }
 }

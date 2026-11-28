@@ -25,6 +25,9 @@ pub enum ApiError {
     /// Входные данные не прошли валидацию.
     #[error("{0}")]
     Validation(String),
+    /// Диагностика принтера с кодом для локализации.
+    #[error("{message}")]
+    Printer { code: &'static str, message: String },
 
     /// Внутренний сбой; детали пишутся в журнал, но не возвращаются клиенту.
     #[error("internal server error")]
@@ -63,6 +66,7 @@ impl ApiError {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::NotFound | Self::NotFoundItem(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Self::Printer { code, .. } => (StatusCode::UNPROCESSABLE_ENTITY, code),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }

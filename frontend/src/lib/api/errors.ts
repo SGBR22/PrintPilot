@@ -9,7 +9,13 @@ export type ApiErrorCode =
   | 'not_found'
   | 'internal'
   | 'network'
-  | 'timeout';
+  | 'timeout'
+  | 'printer_duplicate'
+  | 'printer_authentication'
+  | 'printer_tls'
+  | 'printer_network'
+  | 'printer_timeout'
+  | 'printer_vault';
 
 /** Ошибка запроса к ядру с машинным кодом. */
 export class ApiError extends Error {
@@ -31,6 +37,12 @@ const KNOWN_CODES: readonly ApiErrorCode[] = [
   'internal',
   'network',
   'timeout',
+  'printer_duplicate',
+  'printer_authentication',
+  'printer_tls',
+  'printer_network',
+  'printer_timeout',
+  'printer_vault',
 ];
 
 /** Приводит код из ответа ядра к известному значению. */
@@ -66,6 +78,12 @@ const MESSAGE_KEYS: Record<ApiErrorCode, TranslationKey> = {
   internal: 'error.internal',
   network: 'error.network',
   timeout: 'error.timeout',
+  printer_duplicate: 'printers.error_duplicate',
+  printer_authentication: 'printers.error_authentication',
+  printer_tls: 'printers.error_tls',
+  printer_network: 'printers.error_network',
+  printer_timeout: 'printers.error_timeout',
+  printer_vault: 'printers.error_vault',
 };
 
 /** Ключ локализации для ошибки. */

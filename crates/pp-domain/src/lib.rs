@@ -23,3 +23,6 @@ pub use spool::{
     percent_of,
 };
 pub use version::{API_VERSION, APP_NAME, APP_VERSION, SETTINGS_SCHEMA_VERSION, build_target};
+
+/// Регистрации и телеметрия оборудования.
+pub mod printers;
