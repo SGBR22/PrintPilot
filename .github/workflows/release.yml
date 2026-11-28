@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Сборка и публикация (${{ matrix.label }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            label: Windows x64
+            bundles: nsis
+          - platform: ubuntu-22.04
+            label: Linux x64
+            bundles: deb,appimage
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Системные зависимости Tauri (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2 \
+            build-essential \
+            curl \
+            file \
+            wget
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Кэш Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}
+
+      - name: Зависимости (lockfile)
+        run: |
+          npm ci --no-fund --no-audit
+          npm ci --prefix frontend --no-fund --no-audit
+
+      - name: Проверка версии и тега
+        run: node scripts/check-versions.mjs --tag ${{ github.ref_name }}
+
+      - name: Сборка и публикация релиза
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: PrintPilot Studio ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          releaseBody: |
+            Предварительная сборка PrintPilot Studio: локальное управление мастерской 3D-печати.
+
+            **Установка**
+            - Windows: скачайте `PrintPilot Studio_..._x64-setup.exe` и запустите. Права администратора не нужны.
+            - Linux: `.deb` — `sudo apt install ./PrintPilot-Studio_..._amd64.deb`, либо `.AppImage` без установки.
+
+            **Что внутри:** ядро на Rust, локальная база SQLite, светлая/тёмная темы, RU/EN.
+            Разделы «Принтеры» и «Материалы» пока заглушки — см. README.
+
+            **Данные** хранятся в `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio` и сохраняются при обновлении.
+            Сборки не подписаны сертификатом: SmartScreen может показать предупреждение.
+          args: --bundles ${{ matrix.bundles }}
