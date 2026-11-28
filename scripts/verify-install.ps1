@@ -411,8 +411,10 @@ try {
             Write-Host "ядро установленного приложения: $($app.BaseUrl), БД: $($health.db.path)"
 
             $settings = Get-Settings -App $app
-            $originalTheme = $settings.values.theme
-            Write-Host "исходная тема: $originalTheme"
+            # script:-область обязательна: блок Invoke-Step выполняется в дочерней
+            # области, и без префикса исходная тема не вернулась бы обратно.
+            $script:originalTheme = $settings.values.theme
+            Write-Host "исходная тема: $script:originalTheme"
         }
         finally {
             Stop-InstalledApp -App $app
@@ -440,8 +442,8 @@ try {
             $restored = Get-Settings -App $app
             Assert-True ($restored.values.theme -eq 'dark') 'настройка не пережила переустановку'
             Write-Host "после переустановки: theme=$($restored.values.theme), размер БД $dbBefore → $((Get-Item $dbPath).Length) байт"
-            if ($null -ne $originalTheme) {
-                Set-Settings -App $app -Patch @{ theme = $originalTheme }
+            if ($null -ne $script:originalTheme) {
+                Set-Settings -App $app -Patch @{ theme = $script:originalTheme }
             }
         }
         finally {
