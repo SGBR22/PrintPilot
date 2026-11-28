@@ -126,6 +126,11 @@ npm run app:build    # exe + установщик NSIS в target/release/bundle
 Релиз собирается workflow `.github/workflows/release.yml` из тегированного коммита; к релизу
 прикладываются `SHA256SUMS` и `build-info.json` с коммитом, версиями и суммами артефактов.
 
+<p align="center">
+  <img src="docs/screenshots/updates-light.png" alt="Раздел «Обновления», светлая тема" width="49%" />
+  <img src="docs/screenshots/updates-dark.png" alt="Раздел «Обновления», тёмная тема" width="49%" />
+</p>
+
 ## Статус
 
 Текущий этап — ядро, установка, релизная сборка, склад физических катушек и автоматическое обновление:
