@@ -1,10 +1,11 @@
 {
   "name": "printpilot-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.0-alpha",
   "type": "module",
   "description": "PrintPilot Studio — десктопное приложение управления мастерской 3D-печати",
   "scripts": {
+    "versions:check": "node scripts/check-versions.mjs",
     "frontend:install": "npm --prefix frontend install",
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",

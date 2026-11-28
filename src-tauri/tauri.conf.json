@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PrintPilot Studio",
-  "version": "0.1.0",
+  "mainBinaryName": "PrintPilot Studio",
+  "version": "0.1.0-alpha",
   "identifier": "dev.printpilot.studio",
   "build": {
     "frontendDist": "../frontend/dist",
@@ -32,6 +33,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "PrintPilot",
+    "copyright": "© 2026 PrintPilot",
+    "category": "Utility",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,6 +44,29 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Управление мастерской 3D-печати",
-    "longDescription": "PrintPilot Studio — локальное приложение для управления мастерской 3D-печати: принтеры, материалы, задания и аналитика. Работает без облака."
+    "longDescription": "PrintPilot Studio — локальное приложение для управления мастерской 3D-печати: принтеры, материалы, задания и аналитика. Работает без облака.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": true,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "nsis-header.bmp",
+        "sidebarImage": "nsis-sidebar.bmp",
+        "startMenuFolder": "PrintPilot Studio",
+        "compression": "lzma"
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1"
+        ]
+      }
+    }
   }
 }
