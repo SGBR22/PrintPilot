@@ -1,138 +1,106 @@
-# PrintPilot Studio
+<div align="center">
+  <img src="docs/icon.png" width="104" alt="PrintPilot Studio" />
+  <h1>PrintPilot Studio</h1>
+  <p><strong>Локальное управление мастерской 3D-печати</strong><br />
+  Состояние ядра, хранилище и настройки — на вашем компьютере. Без облака и подписок.</p>
+  <p><code>v0.1.0-alpha</code> · Windows 10/11 x64 · Linux</p>
+</div>
 
-Локальное десктопное приложение для управления мастерской 3D-печати.
-Ядро — Rust (Tokio + Axum + SQLite), интерфейс — Svelte 5 + TypeScript, оболочка — Tauri 2.
-Все данные остаются на компьютере: облако не требуется.
-
-Текущий этап — **рабочее ядро и минимальный интерфейс**. Разделы «Принтеры» и
-«Материалы» намеренно реализованы как явные заглушки: предметная логика
-(интеграции с оборудованием, учёт расхода, слайсеры) появится отдельными
-этапами и не потребует переработки ядра.
+<img src="docs/screenshots/dashboard-dark.png" alt="Обзор PrintPilot Studio в тёмной теме" width="100%" />
 
 ## Что уже работает
 
-- Запуск и корректное завершение ядра: миграции, PRAGMA-настройки SQLite, журнал событий, файловые логи.
-- HTTP API `/api/v1` на Axum с токеном локальной сессии, стабильными кодами ошибок и request-id.
-- Реальное взаимодействие интерфейса с ядром: здоровье, платформа, журнал событий, настройки.
-- Настройки (тема, язык, боковая навигация, режим анимации, телеметрия) хранятся в SQLite и переживают перезапуск.
-- Светлая и тёмная темы, русская и английская локализации.
-- Навигация: Обзор, Принтеры, Материалы, Настройки.
+- **Ядро на Rust** — запускается вместе с приложением, ведёт журнал событий, корректно завершается.
+- **Локальное хранилище** — SQLite в режиме WAL с миграциями; база и логи лежат в профиле пользователя.
+- **Реальный обмен с интерфейсом** — эндпоинты здоровья, платформы, журнала и настроек, а не демо-заглушки.
+- **Настройки, которые сохраняются** — тема, язык, поведение навигации и анимации.
+- **Две темы и два языка** — светлая/тёмная тема и русский/английский интерфейс.
 
-## Структура проекта
+Разделы «Принтеры» и «Материалы» пока обозначены как заглушки: в них явно перечислен состав следующего этапа,
+а не выдуманные данные.
+
+## Установка
+
+**Windows**
+
+1. Откройте [последний релиз](https://github.com/SGBR22/PrintPilot/releases/latest) и скачайте `PrintPilot Studio_..._x64-setup.exe`.
+2. Запустите установщик. Администратор не нужен: приложение ставится в профиль пользователя.
+3. После установки «PrintPilot Studio» доступен в меню «Пуск» и на рабочем столе.
+
+**Linux**
+
+В релизе доступны `.deb` и `.AppImage` для `x86_64`. Для `.deb`: `sudo apt install ./PrintPilot-Studio_..._amd64.deb`.
+
+**Требования:** Windows 10/11 x64 с WebView2 (есть в системе по умолчанию) или Linux с WebKitGTK 4.1.
+Сборки не подписаны сертификатом — Windows SmartScreen может показать предупреждение при первом запуске.
+
+Обновление — установка новой версии поверх: база и настройки в `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio`
+не затрагиваются.
+
+## Интерфейс
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-light.png" alt="Светлая тема" width="49%" />
+  <img src="docs/screenshots/settings-dark.png" alt="Настройки" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/installed-app.png" alt="Установленное приложение" width="72%" />
+</p>
+
+## Технологии
+
+| Слой | Технологии |
+| --- | --- |
+| Ядро | Rust, Tokio, Axum, SQLite (sqlx), `tracing` |
+| Интерфейс | Svelte 5 (runes), TypeScript, Vite |
+| Оболочка | Tauri 2, собственный API только на `127.0.0.1` |
 
 ```
 print-pilot/
-├─ Cargo.toml              # workspace: 5 крейтов + десктопная оболочка
-├─ migrations/             # SQL-миграции (встраиваются в бинарь)
 ├─ crates/
-│  ├─ pp-domain/           # типы, настройки, доменные ошибки; без I/O
-│  ├─ pp-store/            # SQLite: пул, PRAGMA, миграции, репозитории
-│  ├─ pp-service/          # прикладные сценарии поверх хранилища
-│  ├─ pp-api/              # Axum: маршруты, DTO, аутентификация сессии, ошибки
-│  └─ pp-app/              # пути, конфигурация, логирование, жизненный цикл (+ бинарь pp-serve)
-├─ src-tauri/              # десктопная оболочка Tauri 2 и её конфигурация
-├─ frontend/               # Svelte 5 + Vite: токены, layout, роутер, экраны, i18n
-└─ scripts/verify.ps1      # полная проверка: fmt/clippy/tests/check/build/smoke
+│  ├─ pp-domain/     типы, настройки, ошибки
+│  ├─ pp-store/      SQLite: пул, PRAGMA, миграции
+│  ├─ pp-service/    прикладные сценарии
+│  ├─ pp-api/        Axum: маршруты, DTO, сессия
+│  └─ pp-app/        конфигурация, логи, жизненный цикл
+├─ src-tauri/        десктопная оболочка
+├─ frontend/         Svelte 5 + Vite
+└─ migrations/       SQL-миграции
 ```
 
-Зависимости между слоями направлены только вниз: `pp-api → pp-service → pp-store → pp-domain`.
-SQL встречается только в `pp-store`.
-
-## Требования
-
-| Компонент | Версия |
-|---|---|
-| Rust (stable) | 1.85+ (`rustup`, компоненты `rustfmt`, `clippy`) |
-| MSVC Build Tools 2022 | рабочая нагрузка «Разработка классических приложений на C++» |
-| Node.js | 20+ (проверено на 24) |
-| WebView2 Runtime | есть в Windows 10/11 по умолчанию |
-
-## Установка и запуск
-
-```powershell
-npm install                        # Tauri CLI в корне
-npm run frontend:install           # зависимости интерфейса
-npm run app:dev                    # окно приложения (Vite + Tauri)
-```
-
-Сборка установщика и exe:
-
-```powershell
-npm run app:build                  # NSIS-установщик в target/release/bundle
-npm run app:build -- --no-bundle   # только target/release/printpilot-studio.exe
-```
-
-Запуск без десктопной оболочки (разработка и отладка API):
-
-```powershell
-cargo run -p pp-app --bin pp-serve
-# base_url=http://127.0.0.1:53124
-# session_token=<токен текущего запуска>
-```
-
-Браузерный режим против того же ядра:
-
-```powershell
-$env:VITE_API_BASE_URL='http://127.0.0.1:53124'; $env:VITE_API_TOKEN='<токен>'
-npm run dev:web
-```
-
-## Проверка
-
-```powershell
-pwsh -File scripts/verify.ps1              # всё, включая сборку desktop
-pwsh -File scripts/verify.ps1 -SkipDesktop # только ядро и frontend
-```
-
-Скрипт последовательно запускает `cargo fmt --check`, `cargo clippy -D warnings`,
-`cargo test --workspace`, установку зависимостей интерфейса, `svelte-check`, `vitest`,
-`vite build`, smoke-тест ядра по реальному HTTP (миграции, WAL, сохранение настроек,
-перезапуск, корректное завершение) и сборку/запуск десктопного приложения.
-
-Для чистой установки на CI используйте `npm ci --prefix frontend`: локально эта команда
-может падать с `EPERM`, если запущенный dev-сервер или антивирус держит нативные модули
-(`esbuild.exe`, `rollup.win32-x64-msvc.node`) — тогда достаточно остановить dev-сервер
-и повторить, либо использовать `npm install`.
-
-## Данные и логи
+## Данные и приватность
 
 | Что | Где |
-|---|---|
-| База данных | `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio\data\studio.sqlite3` |
-| Журналы | `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio\data\logs\studio.<дата>.log` |
+| --- | --- |
+| База данных | `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio\data\studio.sqlite3` (Linux: каталог данных XDG) |
+| Журналы | `…\data\logs\studio.<дата>.log` |
 
-Каталог данных можно переопределить переменной `PRINTPILOT_DATA_DIR`
-(используется тестами и smoke-проверкой).
+Приложение не отправляет данные в сеть и не требует учётной записи. HTTP API слушает только loopback
+и требует токен сессии, который живёт в памяти процесса. Базу предыдущей версии (`data/print_pilot.db`)
+приложение не открывает и не изменяет.
 
-Приложение **не открывает и не изменяет** базу прежней версии (`data/print_pilot.db`).
-Каталоги `data/` и `backups/` в репозитории игнорируются Git и остаются нетронутыми.
+## Сборка из исходников
 
-Другие переменные окружения: `PRINTPILOT_PORT` (по умолчанию `0` — свободный порт,
-только loopback), `PRINTPILOT_LOG` (фильтр в стиле `RUST_LOG`).
+Нужны Rust (stable), MSVC Build Tools 2022 или Linux-зависимости Tauri и Node.js 20+.
 
-`PRINTPILOT_BOOTSTRAP_FILE` — только для разработки и e2e: если задать путь, ядро
-запишет туда `{"base_url", "session_token", "pid", …}`. В обычном запуске и в
-десктопной оболочке токен на диск не попадает.
+```powershell
+npm install
+npm run frontend:install
+npm run app:dev      # окно приложения в dev-режиме
+npm run app:build    # exe + установщик NSIS в target/release/bundle
+```
 
-## API
+Проверки: `cargo test --workspace`, `npm run check`, `npm run test`, `npm run versions:check`,
+а также `pwsh -File scripts/verify.ps1` (полный прогон ядра и сборки) и
+`pwsh -File scripts/verify-install.ps1` (установка, ярлыки, иконка, сохранность данных).
 
-Все маршруты требуют заголовок `x-pp-session` с токеном текущей сессии; токен
-выдаётся фронтенду Tauri-командой `bootstrap_info` и живёт только в памяти процесса.
+## Статус
 
-| Метод | Путь | Назначение |
-|---|---|---|
-| GET | `/api/v1/meta/health` | статус, версия, uptime, состояние БД |
-| GET | `/api/v1/meta/system` | платформа, пути, режим работы |
-| GET | `/api/v1/meta/events?limit=` | журнал событий ядра |
-| GET | `/api/v1/settings` | текущие настройки |
-| PATCH | `/api/v1/settings` | частичное обновление (валидация, 422 на неизвестный ключ) |
-| POST | `/api/v1/app/shutdown` | корректное завершение |
+Текущий этап — рабочее ядро, установка и релизная сборка. Учёт принтеров, материалов и заданий,
+интеграции с оборудованием и слайсерами — следующие этапы; архитектура к ним готова,
+но в этой версии их нет.
 
-Ошибки единообразны: `{"error":{"code":"validation_error","message":"…"}}`,
-коды: `unauthorized`, `validation_error`, `not_found`, `internal`.
-
-## Границы текущего этапа
-
-Не реализовано намеренно: интеграции с принтерами (Bambu/Moonraker/OctoPrint),
-учёт материалов и заданий, парсинг слайсеров, расчёты стоимости, отчёты,
-мобильный клиент, серверная многопользовательская аутентификация.
+<p align="center">
+  <img src="docs/screenshots/printers-light.png" alt="Раздел «Принтеры» — заглушка с составом работ" width="72%" />
+</p>
