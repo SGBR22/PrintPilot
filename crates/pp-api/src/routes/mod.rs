@@ -3,6 +3,7 @@
 pub mod app;
 pub mod dashboard;
 pub mod meta;
+pub(crate) mod printers;
 pub mod settings;
 pub mod spools;
 

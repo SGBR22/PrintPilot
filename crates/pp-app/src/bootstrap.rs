@@ -61,6 +61,7 @@ pub struct Core {
     cancel: CancellationToken,
     server: JoinHandle<()>,
     pool: SqlitePool,
+    printers: pp_service::printers::PrinterService,
     _log_guard: LogGuard,
 }
 
@@ -129,6 +130,7 @@ impl Core {
             warn!(error = %error, "failed to record shutdown event");
         }
 
+        self.printers.shutdown().await;
         self.pool.close().await;
         info!("core stopped");
         Ok(())
@@ -168,7 +170,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
     let session_token = generate_session_token();
     let cancel = CancellationToken::new();
 
-    let state = ApiState::new(
+    let mut state = ApiState::new(
         SettingsService::new(pool.clone()),
         SpoolService::new(pool.clone()),
         DashboardService::new(pool.clone()),
@@ -176,7 +178,6 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
         session_token.clone(),
         cancel.clone(),
     );
-    let app = pp_api::router(state);
 
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, config.bind_port)))
         .await
@@ -185,6 +186,19 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
             source,
         })?;
     let addr = listener.local_addr()?;
+    let install_id = meta::get(&pool, meta::KEY_INSTALL_ID)
+        .await?
+        .ok_or(pp_service::printers::PrinterError::Vault)?;
+    let cloud_login = pp_service::printer_cloud::CloudLogin::new()?;
+    let printers = pp_service::printers::PrinterService::start(
+        pool.clone(),
+        format!("PrintPilot Studio/{install_id}"),
+        cancel.child_token(),
+    )
+    .await?;
+    state.printers = Some(printers.clone());
+    state.cloud_login = Some(std::sync::Arc::new(cloud_login));
+    let app = pp_api::router(state);
 
     let server_cancel = cancel.clone();
     let server = tokio::spawn(async move {
@@ -240,6 +254,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
         cancel,
         server,
         pool,
+        printers,
         _log_guard: log_guard,
     })
 }

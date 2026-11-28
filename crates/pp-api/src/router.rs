@@ -62,6 +62,21 @@ pub fn router(state: ApiState) -> Router {
             get(routes::dashboard::read).put(routes::dashboard::save),
         )
         .route("/dashboard/layout/reset", post(routes::dashboard::reset))
+        .route(
+            "/printers",
+            get(routes::printers::list).post(routes::printers::create),
+        )
+        .route(
+            "/printers/{id}",
+            axum::routing::patch(routes::printers::update).delete(routes::printers::remove),
+        )
+        .route("/printers/events", get(routes::printers::events))
+        .route("/printers/check", post(routes::printers::check))
+        .route(
+            "/printers/certificate/{address}",
+            get(routes::printers::certificate),
+        )
+        .route("/printers/cloud/login", post(routes::printers::cloud))
         .route("/app/shutdown", post(routes::app::shutdown))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
