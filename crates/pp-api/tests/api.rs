@@ -9,7 +9,9 @@ use chrono::Utc;
 use http_body_util::BodyExt;
 use pp_api::{ApiState, router};
 use pp_domain::Settings;
-use pp_service::{SettingsService, SpoolService, SystemDescriptor, SystemService};
+use pp_service::{
+    DashboardService, SettingsService, SpoolService, SystemDescriptor, SystemService,
+};
 use pp_store::{connect, migrate, settings};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -48,6 +50,7 @@ async fn harness() -> Harness {
     let state = ApiState::new(
         SettingsService::new(pool.clone()),
         SpoolService::new(pool.clone()),
+        DashboardService::new(pool.clone()),
         SystemService::new(pool.clone(), descriptor),
         TOKEN,
         shutdown.clone(),
@@ -567,4 +570,285 @@ async fn spool_changes_are_recorded_in_the_event_log() {
     assert_eq!(body["total"], 2);
     assert_eq!(body["items"][0]["kind"], "spool_deleted");
     assert_eq!(body["items"][1]["kind"], "spool_added");
+}
+
+// --- Рабочее пространство главной страницы ---
+
+async fn read_layout(app: &Router) -> Value {
+    let (status, body) = send(
+        app,
+        request(Method::GET, "/api/v1/dashboard/layout", None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "чтение раскладки: {body}");
+    body
+}
+
+async fn save_layout(app: &Router, layout: &Value) -> (StatusCode, Value) {
+    // Ответ чтения содержит метаданные библиотеки (`kinds`); сохранение
+    // принимает только саму раскладку — так контракт остаётся строгим.
+    let mut body = layout.clone();
+    if let Value::Object(map) = &mut body {
+        map.remove("kinds");
+    }
+    send(
+        app,
+        request(
+            Method::PUT,
+            "/api/v1/dashboard/layout",
+            Some(&body.to_string()),
+            Some(TOKEN),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn dashboard_layout_is_created_on_first_read() {
+    let harness = harness().await;
+    let layout = read_layout(&harness.app).await;
+
+    assert_eq!(
+        layout["profiles"].as_array().map(Vec::len),
+        Some(1),
+        "первый запуск создаёт один профиль"
+    );
+    assert_eq!(
+        layout["profiles"][0]["id"], layout["active_profile_id"],
+        "единственный профиль активен"
+    );
+    assert_eq!(
+        layout["profiles"][0]["widgets"].as_array().map(Vec::len),
+        Some(5),
+        "стандартная компоновка содержит пять виджетов"
+    );
+    assert_eq!(
+        layout["kinds"].as_array().map(Vec::len),
+        Some(5),
+        "библиотека знает пять типов виджетов"
+    );
+    assert_eq!(layout["kinds"][0]["kind"], "stock_summary");
+    assert_eq!(layout["kinds"][0]["min_width"], 4);
+    assert!(layout["kinds"][0]["max_height"].as_u64().unwrap_or(0) >= 3);
+}
+
+#[tokio::test]
+async fn dashboard_layout_requires_session_token() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/dashboard/layout", None, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn dashboard_layout_survives_round_trip() {
+    let harness = harness().await;
+    let mut layout = read_layout(&harness.app).await;
+
+    // Второй профиль с одним виджетом и активным становится он.
+    let mut second = layout["profiles"][0].clone();
+    second["id"] = Value::from("2f0c95f0-43b3-4d65-9c47-1f2a1a6e5a01");
+    second["name"] = Value::from("Печатный цех");
+    second["position"] = Value::from(1);
+    second["widgets"] = Value::Array(vec![serde_json::json!({
+        "id": "9b0a5e8e-1c0c-4f43-9f6c-3f0b2f8e1b21",
+        "kind": "quick_actions",
+        "column": 0,
+        "row": 0,
+        "width": 3,
+        "height": 2,
+        "hidden": false,
+        "settings": {}
+    })]);
+    layout["profiles"]
+        .as_array_mut()
+        .expect("profiles")
+        .push(second);
+    layout["active_profile_id"] = Value::from("2f0c95f0-43b3-4d65-9c47-1f2a1a6e5a01");
+
+    let (status, saved) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::OK, "сохранение: {saved}");
+    assert_eq!(
+        saved["active_profile_id"],
+        "2f0c95f0-43b3-4d65-9c47-1f2a1a6e5a01"
+    );
+
+    let restored = read_layout(&harness.app).await;
+    assert_eq!(
+        restored["profiles"].as_array().map(Vec::len),
+        Some(2),
+        "оба профиля сохранены"
+    );
+    assert_eq!(
+        restored["active_profile_id"],
+        "2f0c95f0-43b3-4d65-9c47-1f2a1a6e5a01"
+    );
+    assert_eq!(restored["profiles"][1]["name"], "Печатный цех");
+    assert_eq!(
+        restored["profiles"][1]["widgets"][0]["settings"],
+        serde_json::json!({}),
+        "пустые настройки виджета не превращаются в null"
+    );
+}
+
+#[tokio::test]
+async fn dashboard_layout_rejects_overlapping_widgets() {
+    let harness = harness().await;
+    let mut layout = read_layout(&harness.app).await;
+    let widget = serde_json::json!({
+        "id": "6d1c2a44-8f0f-4f0e-8b3e-1a4c9d2b7f10",
+        "kind": "quick_actions",
+        "column": 0,
+        "row": 0,
+        "width": 3,
+        "height": 2
+    });
+    layout["profiles"][0]["widgets"]
+        .as_array_mut()
+        .expect("widgets")
+        .push(widget);
+
+    let (status, body) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("пересекаются"),
+        "сообщение должно объяснять причину: {body}"
+    );
+}
+
+#[tokio::test]
+async fn dashboard_layout_rejects_widget_out_of_grid() {
+    let harness = harness().await;
+    let mut layout = read_layout(&harness.app).await;
+    layout["profiles"][0]["widgets"][0]["column"] = Value::from(11);
+    layout["profiles"][0]["widgets"][0]["width"] = Value::from(4);
+
+    let (status, body) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
+async fn dashboard_layout_rejects_unknown_kind_and_bad_settings() {
+    let harness = harness().await;
+
+    let mut layout = read_layout(&harness.app).await;
+    layout["profiles"][0]["widgets"][0]["kind"] = Value::from("printer_status");
+    let (status, _) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut layout = read_layout(&harness.app).await;
+    let low_stock = layout["profiles"][0]["widgets"]
+        .as_array_mut()
+        .expect("widgets")
+        .iter_mut()
+        .find(|widget| widget["kind"] == "low_stock")
+        .expect("low stock widget");
+    low_stock["settings"]["threshold"] = serde_json::json!({ "value": 150, "unit": "percent" });
+    let (status, body) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
+async fn dashboard_layout_rejects_malformed_body() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::PUT,
+            "/api/v1/dashboard/layout",
+            Some("{oops"),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
+async fn dashboard_reset_restores_standard_widgets() {
+    let harness = harness().await;
+    let mut layout = read_layout(&harness.app).await;
+    let small = serde_json::json!({
+        "id": "0c8f5b6c-6e76-4d7c-8a0a-2b2b8c5d3e01",
+        "kind": "quick_actions",
+        "column": 0,
+        "row": 0,
+        "width": 3,
+        "height": 2
+    });
+    layout["profiles"][0]["widgets"] = Value::Array(vec![small]);
+    let (status, _) = save_layout(&harness.app, &layout).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, reset) = send(
+        &harness.app,
+        request(
+            Method::POST,
+            "/api/v1/dashboard/layout/reset",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        reset["profiles"][0]["widgets"].as_array().map(Vec::len),
+        Some(5)
+    );
+    assert_eq!(
+        reset["active_profile_id"], reset["profiles"][0]["id"],
+        "сброс не переключает профиль"
+    );
+}
+
+#[tokio::test]
+async fn dashboard_recovers_from_corrupted_layout() {
+    let harness = harness().await;
+    let _ = read_layout(&harness.app).await;
+
+    // Сужаем сохранённый виджет в обход API: схема это пропускает,
+    // доменные ограничения — нет.
+    sqlx::query("UPDATE dashboard_widgets SET width = 1 WHERE kind = 'stock_summary'")
+        .execute(&harness.pool)
+        .await
+        .expect("corrupt width");
+
+    let layout = read_layout(&harness.app).await;
+    assert_eq!(
+        layout["profiles"][0]["widgets"].as_array().map(Vec::len),
+        Some(5),
+        "повреждённая раскладка заменена стандартной"
+    );
+
+    let (_, events) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            "/api/v1/meta/events?limit=5",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    let kinds: Vec<&str> = events["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter_map(|item| item["kind"].as_str())
+        .collect();
+    assert!(
+        kinds.contains(&"dashboard_layout_recovered"),
+        "восстановление должно попадать в журнал: {kinds:?}"
+    );
 }

@@ -4,11 +4,13 @@
 //! состояние ядра, журнал событий. Они не знают про HTTP и не форматируют
 //! ответы — этим занимается `pp-api`.
 
+pub mod dashboard_service;
 pub mod error;
 pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
 
+pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
 pub use pp_store::AppEvent;
 pub use settings_service::{SettingsService, SettingsView};

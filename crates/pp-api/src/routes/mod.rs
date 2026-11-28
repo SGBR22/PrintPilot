@@ -1,6 +1,7 @@
 //! HTTP-обработчики, сгруппированные по назначению.
 
 pub mod app;
+pub mod dashboard;
 pub mod meta;
 pub mod settings;
 pub mod spools;

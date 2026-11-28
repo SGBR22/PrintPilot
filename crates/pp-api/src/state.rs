@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pp_service::{SettingsService, SpoolService, SystemService};
+use pp_service::{DashboardService, SettingsService, SpoolService, SystemService};
 use tokio_util::sync::CancellationToken;
 
 /// Состояние, доступное каждому обработчику.
@@ -12,6 +12,8 @@ pub struct ApiState {
     pub settings: SettingsService,
     /// Сервис склада катушек.
     pub spools: SpoolService,
+    /// Сервис рабочего пространства главной страницы.
+    pub dashboard: DashboardService,
     /// Сервис диагностики ядра.
     pub system: SystemService,
     /// Токен текущей локальной сессии.
@@ -30,6 +32,7 @@ impl ApiState {
     pub fn new(
         settings: SettingsService,
         spools: SpoolService,
+        dashboard: DashboardService,
         system: SystemService,
         session_token: impl Into<Arc<str>>,
         shutdown: CancellationToken,
@@ -37,6 +40,7 @@ impl ApiState {
         Self {
             settings,
             spools,
+            dashboard,
             system,
             session_token: session_token.into(),
             shutdown,
