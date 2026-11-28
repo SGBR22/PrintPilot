@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Рамка виджета: подпись, инструменты режима редактирования и область
-   * содержимого. Сама композиция содержимого живёт в конкретном виджете,
-   * поэтому рамка намеренно нейтральна и не навязывает общий шаблон.
+   * Рамка виджета: «приборная» шапка с индексом типа, инструменты режима
+   * редактирования и область содержимого. Композицию содержимого задаёт
+   * конкретный виджет, поэтому рамка остаётся нейтральной.
    */
 
   import type { Snippet } from 'svelte';
@@ -11,6 +11,7 @@
   import { t } from '$lib/i18n';
 
   let {
+    index,
     code,
     title,
     editing,
@@ -22,6 +23,8 @@
     onresizestart,
     children,
   }: {
+    /** Порядковый номер типа: 01…05. */
+    index: string;
     code: string;
     title: string;
     editing: boolean;
@@ -50,6 +53,7 @@
           <span></span><span></span><span></span><span></span><span></span><span></span>
         </span>
       {/if}
+      <span class="pp-widget__index">{index}</span>
       <span class="pp-widget__label">{code}</span>
       <span class="pp-widget__title">{title}</span>
     </button>
@@ -138,6 +142,7 @@
     gap: 2px;
     flex: none;
     opacity: 0.55;
+    padding-left: 4px;
   }
 
   .drag span {

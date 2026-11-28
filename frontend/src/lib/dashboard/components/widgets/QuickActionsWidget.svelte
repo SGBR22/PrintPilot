@@ -2,13 +2,14 @@
   /**
    * Виджет «Быстрые действия».
    *
-   * Два действия, которые нужны перед печатью: добавить катушку и открыть
-   * склад. Никаких выдуманных команд — только существующие сценарии.
+   * Две «аппаратные» клавиши: добавить катушку и открыть склад. Действия
+   * настоящие — существующие сценарии склада, без выдуманных команд.
    */
 
   import type { ContentDensity } from '$lib/dashboard/grid';
   import { t } from '$lib/i18n';
   import { spoolsState } from '$lib/stores/spools.svelte';
+  import AnimatedNumber from '$lib/ui/AnimatedNumber.svelte';
 
   let {
     density,
@@ -19,35 +20,45 @@
     onadd: () => void;
     onopenstock: () => void;
   } = $props();
+
+  const asCount = (value: number): string => String(Math.round(value));
 </script>
 
-<div class="actions" data-density={density}>
-  <button type="button" class="action action--primary" onclick={onadd}>
-    <span class="action__glyph" aria-hidden="true">+</span>
-    <span class="action__text">
-      <span class="action__label">{t('dashboard.widget.quick.add')}</span>
+<div class="qa" data-density={density}>
+  <button type="button" class="qa__tile qa__tile--primary" onclick={onadd}>
+    <span class="qa__glyph" aria-hidden="true">+</span>
+    <span class="qa__text">
+      <span class="qa__label">{t('dashboard.widget.quick.add')}</span>
       {#if density !== 'compact'}
-        <span class="action__hint">{t('dashboard.widget.quick.addHint')}</span>
+        <span class="qa__hint">{t('dashboard.widget.quick.addHint')}</span>
       {/if}
     </span>
-    <span class="action__count pp-w-caption">
-      {spoolsState.summary.count}
+    <span class="qa__count">
+      <AnimatedNumber value={spoolsState.summary.count} format={asCount} />
     </span>
   </button>
 
-  <button type="button" class="action" onclick={onopenstock}>
-    <span class="action__glyph" aria-hidden="true">→</span>
-    <span class="action__text">
-      <span class="action__label">{t('dashboard.widget.quick.stock')}</span>
+  <button type="button" class="qa__tile" onclick={onopenstock}>
+    <span class="qa__glyph" aria-hidden="true">→</span>
+    <span class="qa__text">
+      <span class="qa__label">{t('dashboard.widget.quick.stock')}</span>
       {#if density !== 'compact'}
-        <span class="action__hint">{t('dashboard.widget.quick.stockHint')}</span>
+        <span class="qa__hint">{t('dashboard.widget.quick.stockHint')}</span>
       {/if}
     </span>
   </button>
+
+  <div class="pp-widget__strip">
+    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
+    <span>{t('dashboard.widget.stock.spools')}</span>
+    <span class="pp-widget__strip-value">
+      <AnimatedNumber value={spoolsState.summary.count} format={asCount} />
+    </span>
+  </div>
 </div>
 
 <style>
-  .actions {
+  .qa {
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-2);
@@ -55,7 +66,7 @@
     min-height: 0;
   }
 
-  .action {
+  .qa__tile {
     display: flex;
     align-items: center;
     gap: var(--pp-space-3);
@@ -66,27 +77,33 @@
     border-radius: var(--pp-radius-sm);
     text-align: left;
     color: var(--pp-ink);
-    transition: border-color var(--pp-transition), background var(--pp-transition),
-      color var(--pp-transition);
+    transition: border-color var(--pp-motion-fast) var(--pp-ease),
+      background var(--pp-motion-fast) var(--pp-ease),
+      color var(--pp-motion-fast) var(--pp-ease),
+      transform 90ms var(--pp-ease);
   }
 
-  .action:hover {
+  .qa__tile:hover {
     border-color: var(--pp-ink);
   }
 
-  .action--primary {
+  .qa__tile:active {
+    transform: translateY(1px) scale(0.996);
+  }
+
+  .qa__tile--primary {
     background: var(--pp-ink);
     border-color: var(--pp-ink);
     color: var(--pp-ink-inverse);
   }
 
-  .action--primary:hover {
+  .qa__tile--primary:hover {
     background: var(--pp-accent);
     border-color: var(--pp-accent);
     color: var(--pp-accent-ink);
   }
 
-  .action__glyph {
+  .qa__glyph {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -99,9 +116,18 @@
     font-size: 13px;
     line-height: 1;
     opacity: 0.9;
+    transition: transform var(--pp-motion-base) var(--pp-ease-out);
   }
 
-  .action__text {
+  .qa__tile:hover .qa__glyph {
+    transform: rotate(90deg);
+  }
+
+  .qa__tile:not(.qa__tile--primary):hover .qa__glyph {
+    transform: translateX(2px);
+  }
+
+  .qa__text {
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -109,7 +135,7 @@
     flex: 1 1 auto;
   }
 
-  .action__label {
+  .qa__label {
     font-size: 13px;
     font-weight: 500;
     line-height: 1.2;
@@ -118,7 +144,7 @@
     white-space: nowrap;
   }
 
-  .action__hint {
+  .qa__hint {
     font-family: var(--pp-font-mono);
     font-size: 10px;
     letter-spacing: 0.06em;
@@ -128,38 +154,31 @@
     white-space: nowrap;
   }
 
-  .action__count {
-    color: inherit;
-    opacity: 0.7;
+  .qa__count {
     flex: none;
+    font-family: var(--pp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    opacity: 0.75;
   }
 
-  [data-density='compact'] .action {
-    padding: 6px 8px;
-  }
-
-  [data-density='compact'] .action__label {
-    font-size: 12px;
-  }
-
-  /* Узкая карточка: счётчик уступает место подписи действия. */
   @container (max-width: 250px) {
-    .action__count {
+    .qa__count {
       display: none;
     }
 
-    .action {
+    .qa__tile {
       gap: var(--pp-space-2);
       padding: 6px 8px;
     }
 
-    .action__glyph {
+    .qa__glyph {
       width: 20px;
       height: 20px;
       font-size: 12px;
     }
 
-    .action__label {
+    .qa__label {
       font-size: 12px;
     }
   }

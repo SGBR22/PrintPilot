@@ -4,7 +4,8 @@
    *
    * Главный визуальный элемент катушки: процент, фактический остаток в
    * граммах и цвет материала. Заполнение считается строго по проценту,
-   * поэтому индикатор совпадает с числом рядом.
+   * поэтому индикатор совпадает с числом рядом. Сегменты появляются
+   * каскадом, внешнее тиковое кольцо медленно вращается как циферблат.
    */
 
   import { formatNumber, formatPercentValue } from '$lib/format';
@@ -41,12 +42,13 @@
 <figure class="ring" style="--ring-size: {size}px" class:ring--low={low}>
   <svg viewBox="-50 -50 100 100" role="img" aria-hidden="true" focusable="false">
     <circle class="ring__hairline" r="47.5" />
-    {#each segments as segment (segment.index)}
+    <circle class="ring__dial" r="47.5" />
+    {#each segments as segment, index (segment.index)}
       <path
         class="ring__segment"
         class:ring__segment--filled={segment.filled}
         d={segment.path}
-        style={segment.filled ? `stroke: ${stroke}` : undefined}
+        style={segment.filled ? `stroke: ${stroke}; --i: ${index}` : `--i: ${index}`}
       />
     {/each}
     <circle class="ring__hairline ring__hairline--inner" r="38" />
@@ -96,13 +98,39 @@
     opacity: 0.7;
   }
 
+  /* Тиковое кольцо: медленный «циферблат» вокруг основной шкалы. */
+  .ring__dial {
+    stroke: var(--pp-ink-muted);
+    stroke-width: 0.7;
+    stroke-dasharray: 1 3.97;
+    opacity: 0.3;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: dial-spin 32s linear infinite;
+  }
+
+  @keyframes dial-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .ring__segment {
     stroke: var(--pp-line-strong);
     stroke-width: 6.5;
     stroke-linecap: butt;
     /* Дорожка намеренно тише заливки: пустая катушка не должна выглядеть полной. */
     opacity: 0.32;
-    transition: stroke var(--pp-transition), opacity var(--pp-transition);
+    transition: stroke var(--pp-motion-base) var(--pp-ease),
+      opacity var(--pp-motion-base) var(--pp-ease);
+    animation: segment-in var(--pp-motion-base) var(--pp-ease) both;
+    animation-delay: calc(var(--i) * 5ms);
+  }
+
+  @keyframes segment-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .ring__segment--filled {

@@ -19,6 +19,8 @@ export interface WidgetDefinition {
   kind: WidgetKind;
   /** Техническая подпись в шапке виджета: короткая и одинаково читаемая. */
   code: string;
+  /** Порядковый номер типа в «приборной» шапке: 01…05. */
+  index: string;
   /** Ключ заголовка. */
   titleKey: TranslationKey;
   /** Ключ краткого описания. */
@@ -35,9 +37,10 @@ const CODES: Record<WidgetKind, string> = {
 };
 
 /** Библиотека доступных виджетов в порядке отображения. */
-export const WIDGET_LIBRARY: readonly WidgetDefinition[] = WIDGET_KINDS.map((kind) => ({
+export const WIDGET_LIBRARY: readonly WidgetDefinition[] = WIDGET_KINDS.map((kind, position) => ({
   kind,
   code: CODES[kind],
+  index: String(position + 1).padStart(2, '0'),
   titleKey: `dashboard.kind.${kind}.title` as TranslationKey,
   descriptionKey: `dashboard.kind.${kind}.description` as TranslationKey,
 }));
@@ -50,6 +53,7 @@ export function definitionFor(kind: WidgetKind): WidgetDefinition {
   return {
     kind,
     code: 'WIDGET',
+    index: '--',
     titleKey: 'dashboard.widget.empty' as TranslationKey,
     descriptionKey: 'dashboard.widget.empty' as TranslationKey,
   };

@@ -2,15 +2,20 @@
   let {
     status,
     label,
+    compact = false,
   }: {
     status: 'online' | 'offline' | 'connecting';
     label: string;
+    /** Только точка: для свёрнутого сайдбара. */
+    compact?: boolean;
   } = $props();
 </script>
 
-<span class="status" data-status={status}>
+<span class="status" data-status={status} title={compact ? label : undefined}>
   <span class="status__dot" aria-hidden="true"></span>
-  <span class="status__text">{label}</span>
+  {#if !compact}
+    <span class="status__text">{label}</span>
+  {/if}
 </span>
 
 <style>

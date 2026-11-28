@@ -57,6 +57,7 @@
 
   let board = $state<HTMLElement | null>(null);
   let metrics = $state({ cell: 72, row: 72, gap: 12 });
+  let rowHeight = $state(72);
   let drag = $state<DragState | null>(null);
   let ghost = $state<GridRect | null>(null);
 
@@ -64,20 +65,30 @@
   const visible = $derived(widgets.filter((widget) => !widget.hidden));
 
   function measure(): void {
-    if (!board) return;
+    if (!board || typeof window === 'undefined') return;
     const style = getComputedStyle(board);
     const gap = Number.parseFloat(style.rowGap);
-    const row = Number.parseFloat(style.gridAutoRows);
     const firstColumn = Number.parseFloat(style.gridTemplateColumns.split(' ')[0] ?? '');
     const cell = Number.isFinite(firstColumn) ? firstColumn : 72;
-    metrics = {
-      cell,
-      row: Number.isFinite(row) ? row : 72,
-      gap: Number.isFinite(gap) ? gap : 12,
-    };
-    board.style.setProperty('--cell-width', `${metrics.cell}px`);
-    board.style.setProperty('--row-height', `${metrics.row}px`);
-    board.style.setProperty('--gap', `${metrics.gap}px`);
+    const safeGap = Number.isFinite(gap) ? gap : 12;
+
+    // Высота строки подстраивается под окно: на большом мониторе модули
+    // получают больше воздуха, в узком окне остаётся компактная сетка.
+    const parent = board.parentElement;
+    const parentHeight = parent?.clientHeight ?? window.innerHeight;
+    const offset = parent
+      ? board.getBoundingClientRect().top - parent.getBoundingClientRect().top
+      : 0;
+    const count = Math.max(1, rows);
+    const available = parentHeight - offset - 16;
+    const fitted = Math.floor((available - (count - 1) * safeGap) / count);
+    const nextRow = Math.min(112, Math.max(72, Number.isFinite(fitted) ? fitted : 72));
+
+    rowHeight = nextRow;
+    metrics = { cell, row: nextRow, gap: safeGap };
+    board.style.setProperty('--cell-width', `${cell}px`);
+    board.style.setProperty('--row-height', `${nextRow}px`);
+    board.style.setProperty('--gap', `${safeGap}px`);
   }
 
   onMount(() => {
@@ -85,10 +96,19 @@
     if (!board) return;
     const observer = new ResizeObserver(measure);
     observer.observe(board);
+    if (board.parentElement) observer.observe(board.parentElement);
     return () => {
       observer.disconnect();
       stopListening();
     };
+  });
+
+  // Число строк и полоса редактирования меняют доступную высоту: пересчитываем,
+  // когда они появляются или исчезают.
+  $effect(() => {
+    void rows;
+    void editing;
+    queueMicrotask(measure);
   });
 
   function stopListening(): void {
@@ -206,7 +226,10 @@
   );
 
   const boardStyle = $derived(
-    `min-height: ${rows * (metrics.row + metrics.gap) - metrics.gap}px`,
+    [
+      `min-height: ${rows * (rowHeight + metrics.gap) - metrics.gap}px`,
+      `grid-auto-rows: ${rowHeight}px`,
+    ].join('; '),
   );
 </script>
 
@@ -215,16 +238,17 @@
     <div class="pp-board__guide" aria-hidden="true"></div>
   {/if}
 
-  {#each visible as widget (widget.id)}
+  {#each visible as widget, position (widget.id)}
     {@const definition = definitionFor(widget.kind)}
     {@const density = contentDensity(widget.width, widget.height)}
     <div
       class="pp-board__cell"
       class:is-dragging={drag?.id === widget.id}
       use:register={widget.id}
-      style="grid-column: {widget.column + 1} / span {widget.width}; grid-row: {widget.row + 1} / span {widget.height}"
+      style="grid-column: {widget.column + 1} / span {widget.width}; grid-row: {widget.row + 1} / span {widget.height}; --enter: {position}"
     >
       <WidgetFrame
+        index={definition.index}
         code={definition.code}
         title={t(definition.titleKey)}
         {editing}

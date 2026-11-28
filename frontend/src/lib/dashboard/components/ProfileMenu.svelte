@@ -5,9 +5,14 @@
    * Профиль — это именованный набор виджетов. Переключение, создание,
    * переименование и удаление сохраняются сразу: пользователь работает
    * с профилями, а не с черновиком раскладки.
+   *
+   * Панель списка рисуется в `position: fixed` и позиционируется по
+   * измеренному якорю: рабочий стол прокручивается (`overflow-y: auto`),
+   * поэтому абсолютное позиционирование внутри него обрезалось бы.
    */
 
   import { t } from '$lib/i18n';
+  import { placePanel, type PanelPlacement } from '$lib/ui/anchor';
   import {
     createProfile,
     currentProfile,
@@ -27,11 +32,52 @@
   let renameId = $state<string | null>(null);
   let pendingDelete = $state<string | null>(null);
   let nameInput = $state<HTMLInputElement | null>(null);
+  let buttonEl = $state<HTMLButtonElement | null>(null);
+  let popEl = $state<HTMLDivElement | null>(null);
+  let placement = $state<PanelPlacement>({
+    top: 0,
+    left: 0,
+    width: 280,
+    placement: 'below',
+  });
+
+  const menuStyle = $derived(
+    `top: ${placement.top}px; left: ${placement.left}px; width: ${placement.width}px;`,
+  );
 
   // Поле имени должно получать фокус сразу: иначе режим переименования
   // выглядит как «ничего не произошло».
   $effect(() => {
     if (mode !== 'list') nameInput?.focus();
+  });
+
+  // Пересчёт позиции после отрисовки панели, при прокрутке, ресайзе и
+  // изменении её размеров: панель не должна уезжать от кнопки.
+  $effect(() => {
+    if (!open) return;
+
+    const reposition = () => updatePlacement();
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
+    };
+    const observer = new ResizeObserver(reposition);
+    const frame = requestAnimationFrame(reposition);
+
+    if (popEl) observer.observe(popEl);
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('keydown', onKeydown);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('keydown', onKeydown);
+    };
   });
 
   const profiles = $derived(currentState().profiles);
@@ -41,9 +87,43 @@
     active ? profileName(active, t('dashboard.profile.default')) : t('dashboard.profile.default'),
   );
 
+  function updatePlacement(): void {
+    if (!buttonEl || typeof window === 'undefined') return;
+
+    const anchor = buttonEl.getBoundingClientRect();
+    const workspace = buttonEl.closest('.workspace__content');
+    const boundary = workspace?.getBoundingClientRect();
+    const next = placePanel(
+      anchor,
+      {
+        width: popEl?.offsetWidth || 280,
+        height: popEl?.offsetHeight || 320,
+      },
+      { width: window.innerWidth, height: window.innerHeight },
+      boundary ? { left: boundary.left, right: boundary.right } : undefined,
+    );
+
+    if (
+      next.top !== placement.top ||
+      next.left !== placement.left ||
+      next.width !== placement.width ||
+      next.placement !== placement.placement
+    ) {
+      placement = next;
+    }
+  }
+
   function toggle(): void {
-    open = !open;
-    if (!open) resetForm();
+    if (open) {
+      close();
+      return;
+    }
+    open = true;
+  }
+
+  function close(): void {
+    open = false;
+    resetForm();
   }
 
   function resetForm(): void {
@@ -54,8 +134,7 @@
 
   function choose(profileId: string): void {
     selectProfile(profileId);
-    open = false;
-    resetForm();
+    close();
   }
 
   function startCreate(): void {
@@ -73,8 +152,7 @@
     event.preventDefault();
     if (mode === 'create') {
       if (createProfile(draftName)) {
-        open = false;
-        resetForm();
+        close();
       }
       return;
     }
@@ -95,9 +173,7 @@
     if (!pendingDelete) return;
     if (deleteProfile(pendingDelete)) {
       pendingDelete = null;
-      // Удаление завершено — меню больше не нужно.
-      open = false;
-      resetForm();
+      close();
       return;
     }
     pendingDelete = null;
@@ -111,6 +187,7 @@
 
 <div class="pp-profile">
   <button
+    bind:this={buttonEl}
     type="button"
     class="pp-profile__button"
     aria-haspopup="listbox"
@@ -121,7 +198,7 @@
   >
     <span class="pp-label">{t('dashboard.profile.label')}</span>
     <span class="pp-profile__name">{displayName}</span>
-    <span aria-hidden="true">▾</span>
+    <span class="pp-profile__chevron" aria-hidden="true">▾</span>
   </button>
 
   {#if open}
@@ -129,13 +206,18 @@
       type="button"
       class="backdrop"
       aria-label={t('dashboard.library.close')}
-      onclick={() => {
-        open = false;
-        resetForm();
-      }}
+      tabindex="-1"
+      onclick={() => close()}
     ></button>
 
-    <div class="pp-profile__pop" role="listbox" aria-label={t('dashboard.profile.label')}>
+    <div
+      bind:this={popEl}
+      class="pp-profile__pop"
+      data-placement={placement.placement}
+      style={menuStyle}
+      role="listbox"
+      aria-label={t('dashboard.profile.label')}
+    >
       {#if mode === 'list'}
         {#each profiles as profile (profile.id)}
           <div class="pp-profile__item" class:is-active={profile.id === active?.id}>
@@ -233,12 +315,16 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    z-index: 45;
+    z-index: 60;
     cursor: default;
   }
 
   .pp-profile__pop {
-    z-index: 50;
+    position: fixed;
+    z-index: 61;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .form {
@@ -256,5 +342,14 @@
   .pp-profile__icon:disabled {
     opacity: 0.3;
     cursor: not-allowed;
+  }
+
+  .pp-profile__chevron {
+    font-size: 10px;
+    transition: transform var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  .pp-profile__button[aria-expanded='true'] .pp-profile__chevron {
+    transform: rotate(180deg);
   }
 </style>

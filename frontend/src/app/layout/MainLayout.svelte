@@ -2,7 +2,6 @@
   import type { Snippet } from 'svelte';
 
   import Sidebar from './Sidebar.svelte';
-  import TopBar from './TopBar.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { updateBannerVisible } from '$lib/stores/updater.svelte';
   import UpdateBanner from '$lib/ui/UpdateBanner.svelte';
@@ -16,7 +15,6 @@
 <div class="shell" class:is-collapsed={collapsed}>
   <Sidebar />
   <div class="workspace">
-    <TopBar />
     {#if showUpdate}
       <UpdateBanner />
     {/if}

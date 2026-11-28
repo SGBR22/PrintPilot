@@ -6,6 +6,8 @@
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
+  import { systemState } from '$lib/stores/system.svelte';
+  import StatusDot from '$lib/ui/StatusDot.svelte';
 
   interface NavItem {
     route: RouteId;
@@ -38,6 +40,13 @@
 
   const collapsed = $derived(settingsState.values.sidebar_collapsed);
   const section = $derived(routeSection(routerState.route));
+  const statusKey = $derived<TranslationKey>(
+    systemState.status === 'online'
+      ? 'status.online'
+      : systemState.status === 'offline'
+        ? 'status.offline'
+        : 'status.connecting',
+  );
 
   function toggle(): void {
     void updateSetting('sidebar_collapsed', !collapsed);
@@ -73,16 +82,27 @@
     </ul>
   </nav>
 
-  <button
-    type="button"
-    class="collapse"
-    onclick={toggle}
-    aria-label={collapsed ? t('nav.expand') : t('nav.collapse')}
-    title={collapsed ? t('nav.expand') : t('nav.collapse')}
-  >
-    <span class="collapse__glyph" aria-hidden="true">{collapsed ? '+' : '−'}</span>
-    <span class="nav__label">{t('nav.collapse')}</span>
-  </button>
+  <div class="footer">
+    <a
+      class="status-link"
+      href={routeHref('settings-diagnostics')}
+      title={t(statusKey)}
+      aria-label={`${t('diagnostics.title')}: ${t(statusKey)}`}
+    >
+      <StatusDot status={systemState.status} label={t(statusKey)} compact={collapsed} />
+    </a>
+
+    <button
+      type="button"
+      class="collapse"
+      onclick={toggle}
+      aria-label={collapsed ? t('nav.expand') : t('nav.collapse')}
+      title={collapsed ? t('nav.expand') : t('nav.collapse')}
+    >
+      <span class="collapse__glyph" aria-hidden="true">{collapsed ? '+' : '−'}</span>
+      <span class="nav__label">{t('nav.collapse')}</span>
+    </button>
+  </div>
 </aside>
 
 <style>
@@ -198,8 +218,32 @@
     padding-inline: 0;
   }
 
-  .collapse {
+  .footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pp-space-1);
     margin-top: auto;
+  }
+
+  .status-link {
+    display: flex;
+    align-items: center;
+    padding: 10px var(--pp-space-3);
+    border-top: 1px solid var(--pp-line);
+    color: var(--pp-ink-muted);
+    transition: color var(--pp-transition);
+  }
+
+  .status-link:hover {
+    color: var(--pp-ink);
+  }
+
+  .is-collapsed .status-link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .collapse {
     display: flex;
     align-items: center;
     gap: var(--pp-space-3);

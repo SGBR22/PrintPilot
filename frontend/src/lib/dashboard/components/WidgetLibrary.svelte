@@ -52,10 +52,10 @@
   </header>
 
   <div class="pp-drawer__list pp-scroll">
-    {#each WIDGET_LIBRARY as definition (definition.kind)}
+    {#each WIDGET_LIBRARY as definition, position (definition.kind)}
       {@const info = dashboardState.limits[definition.kind]}
       {@const count = countWidgets(currentState(), definition.kind)}
-      <article class="pp-lib-card">
+      <article class="pp-lib-card" style="--enter: {position}">
         <WidgetPreview kind={definition.kind} />
 
         <div class="pp-lib-card__body">

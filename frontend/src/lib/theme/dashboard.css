@@ -1,9 +1,10 @@
 /**
- * Рабочее пространство главной страницы: сетка и типографика виджетов.
+ * Рабочее пространство главной страницы: сетка, «приборный» каркас виджетов
+ * и типографика Nothing.
  *
- * Принципы те же, что и во всём приложении: монохром, hairline-линии,
- * моно-подписи капсом, крупные числовые показатели, один красный акцент
- * (только для предупреждений). Никаких теней, свечений и вложенных карточек.
+ * Правила движения: анимируются только transform/opacity/цвет; появление
+ * модулей — один раз при монтировании, каскад с задержкой по позиции;
+ * режим уменьшенной анимации отключает всё через `data-motion='reduced'`.
  */
 
 /* --- Страница --- */
@@ -14,7 +15,7 @@
   gap: var(--pp-space-4);
   width: 100%;
   min-height: 100%;
-  padding: var(--pp-space-5) var(--pp-space-6) var(--pp-space-6);
+  padding: var(--pp-space-4) var(--pp-space-6) var(--pp-space-6);
 }
 
 .pp-workspace__header {
@@ -79,6 +80,7 @@
   border: 1px dashed var(--pp-line-strong);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
+  animation: editbar-in var(--pp-motion-base) var(--pp-ease-out) both;
 }
 
 .pp-workspace__editbar-text {
@@ -88,6 +90,17 @@
   min-width: 0;
   color: var(--pp-ink-muted);
   font-size: 12px;
+}
+
+.editbar__counter {
+  margin-left: auto;
+}
+
+@keyframes editbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 /* --- Рабочая сетка --- */
@@ -108,12 +121,22 @@
   min-width: 0;
   min-height: 0;
   z-index: 1;
+  animation: cell-in var(--pp-motion-slow) var(--pp-ease-out) both;
+  animation-delay: calc(var(--enter, 0) * 36ms);
+}
+
+@keyframes cell-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 .pp-board__cell.is-dragging {
   z-index: 30;
   /* Пока тянем, виджет следует за курсором без анимации: иначе он «плывёт». */
   transition: none !important;
+  animation: none;
 }
 
 .pp-board__cell.is-dragging .pp-widget {
@@ -150,9 +173,16 @@
   background: var(--pp-accent-soft);
   pointer-events: none;
   transition: left 90ms linear, top 90ms linear, width 90ms linear, height 90ms linear;
+  animation: ghost-pulse 1.6s var(--pp-ease) infinite;
 }
 
-/* --- Виджет --- */
+@keyframes ghost-pulse {
+  50% {
+    border-color: var(--pp-accent);
+  }
+}
+
+/* --- Каркас виджета --- */
 
 .pp-widget {
   position: relative;
@@ -165,19 +195,49 @@
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   overflow: hidden;
-  transition: border-color var(--pp-transition);
+  transition: border-color var(--pp-motion-base) var(--pp-ease);
 }
 
 .pp-widget:hover {
   border-color: var(--pp-line-strong);
 }
 
-.pp-widget.is-editing {
-  border-color: var(--pp-line-strong);
+/* Угловые засечки: приборная рамка, а не ещё одна карточка. */
+.pp-widget::before,
+.pp-widget::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--pp-motion-base) var(--pp-ease);
 }
 
-.pp-widget.is-alert {
-  border-color: var(--pp-accent);
+.pp-widget::before {
+  top: 0;
+  left: 0;
+  border-top: 1px solid var(--pp-ink);
+  border-left: 1px solid var(--pp-ink);
+}
+
+.pp-widget::after {
+  right: 0;
+  bottom: 0;
+  border-right: 1px solid var(--pp-ink);
+  border-bottom: 1px solid var(--pp-ink);
+}
+
+.pp-widget:hover::before,
+.pp-widget:hover::after,
+.pp-widget.is-editing::before,
+.pp-widget.is-editing::after {
+  opacity: 0.55;
+}
+
+.pp-widget.is-editing {
+  border-color: var(--pp-line-strong);
 }
 
 .pp-widget__head {
@@ -185,19 +245,39 @@
   align-items: center;
   gap: var(--pp-space-2);
   flex: none;
-  min-height: 36px;
-  padding: 8px 10px 8px 12px;
+  min-height: 38px;
+  padding: 7px 10px 7px 0;
   border-bottom: 1px solid var(--pp-line);
 }
 
-.pp-widget.is-editing .pp-widget__head {
-  border-bottom-color: var(--pp-line-strong);
+.pp-widget__head::before {
+  content: '';
+  width: 2px;
+  height: 14px;
+  flex: none;
+  background: var(--pp-line-strong);
+  transition: background var(--pp-motion-base) var(--pp-ease);
+}
+
+.pp-widget:hover .pp-widget__head::before,
+.pp-widget.is-editing .pp-widget__head::before {
+  background: var(--pp-accent);
+}
+
+.pp-widget__index {
+  flex: none;
+  padding-left: 8px;
+  font-family: var(--pp-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--pp-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .pp-widget__label {
   font-family: var(--pp-font-mono);
   font-size: 10px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--pp-ink-muted);
   white-space: nowrap;
@@ -218,6 +298,13 @@
   gap: 2px;
   margin-left: auto;
   flex: none;
+  animation: tools-in var(--pp-motion-fast) var(--pp-ease) both;
+}
+
+@keyframes tools-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .pp-widget__tool {
@@ -229,12 +316,18 @@
   border: 1px solid transparent;
   border-radius: var(--pp-radius-sm);
   color: var(--pp-ink-muted);
-  transition: color var(--pp-transition), border-color var(--pp-transition);
+  transition: color var(--pp-motion-fast) var(--pp-ease),
+    border-color var(--pp-motion-fast) var(--pp-ease),
+    transform var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-widget__tool:hover {
   color: var(--pp-ink);
   border-color: var(--pp-line-strong);
+}
+
+.pp-widget__tool:active {
+  transform: scale(0.92);
 }
 
 .pp-widget__tool--danger:hover {
@@ -255,14 +348,60 @@
 .pp-widget__body {
   display: flex;
   flex-direction: column;
-  gap: var(--pp-space-2);
+  gap: 10px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: 12px 14px 0;
   overflow: hidden;
   /* Содержимое подстраивается под фактическую ширину карточки, а не только
      под число колонок: в узком окне одна колонка заметно уже. */
   container-type: inline-size;
+}
+
+/* Служебная строка внизу модуля: техническая подпись состояния. */
+.pp-widget__strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-top: auto;
+  margin-inline: -14px;
+  padding: 7px 14px 8px;
+  border-top: 1px solid var(--pp-line);
+  font-family: var(--pp-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--pp-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pp-widget__strip-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pp-ink-muted);
+}
+
+.pp-widget__strip[data-state='alert'] .pp-widget__strip-dot {
+  background: var(--pp-accent);
+  animation: dot-pulse 1.8s var(--pp-ease) infinite;
+}
+
+@keyframes dot-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.pp-widget__strip-value {
+  margin-left: auto;
+  color: var(--pp-ink-soft);
+  text-transform: none;
+  letter-spacing: 0.05em;
 }
 
 .pp-widget__resize {
@@ -297,39 +436,6 @@
 }
 
 /* --- Типографика содержимого --- */
-
-.pp-w-num {
-  font-family: var(--pp-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-  line-height: 0.95;
-  letter-spacing: -0.035em;
-  color: var(--pp-ink);
-  white-space: nowrap;
-}
-
-.pp-w-num--xl {
-  font-size: clamp(30px, 3.4vw, 48px);
-}
-
-.pp-w-num--lg {
-  font-size: clamp(22px, 2.4vw, 34px);
-}
-
-.pp-w-num--md {
-  font-size: 18px;
-}
-
-.pp-w-num--sm {
-  font-size: 14px;
-}
-
-.pp-w-unit {
-  font-size: 0.42em;
-  letter-spacing: 0;
-  color: var(--pp-ink-muted);
-  margin-left: 2px;
-}
 
 .pp-w-caption {
   font-family: var(--pp-font-mono);
@@ -370,6 +476,51 @@
   opacity: 0.22;
 }
 
+/* Крупный показатель: число живёт на базовой линии с единицей измерения. */
+.pp-w-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pp-w-hero__num {
+  font-family: var(--pp-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  line-height: 0.84;
+  letter-spacing: -0.05em;
+  color: var(--pp-ink);
+  white-space: nowrap;
+}
+
+.pp-w-hero__unit {
+  font-family: var(--pp-font-mono);
+  font-size: 12px;
+  color: var(--pp-ink-muted);
+  padding-bottom: 5px;
+}
+
+.pp-w-num {
+  font-family: var(--pp-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--pp-ink);
+  white-space: nowrap;
+}
+
+.pp-w-num--md {
+  font-size: 18px;
+}
+
+.pp-w-num--sm {
+  font-size: 13px;
+}
+
+/* --- Пустые и офлайн-состояния --- */
+
 .pp-w-empty {
   display: flex;
   flex-direction: column;
@@ -378,6 +529,15 @@
   gap: var(--pp-space-2);
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.pp-w-empty__mark {
+  font-family: var(--pp-font-mono);
+  font-size: clamp(24px, 3.2vw, 38px);
+  line-height: 0.9;
+  letter-spacing: -0.05em;
+  color: var(--pp-ink-muted);
+  opacity: 0.55;
 }
 
 .pp-w-empty h3 {
@@ -389,7 +549,7 @@
 .pp-w-empty p {
   font-size: 12px;
   color: var(--pp-ink-muted);
-  max-width: 34ch;
+  max-width: 36ch;
 }
 
 .pp-w-offline {
@@ -422,15 +582,19 @@
   color: var(--pp-ink-soft);
   border-bottom: 1px solid var(--pp-line-strong);
   padding-bottom: 1px;
-  transition: color var(--pp-transition), border-color var(--pp-transition);
+  transition: color var(--pp-motion-fast) var(--pp-ease),
+    border-color var(--pp-motion-fast) var(--pp-ease),
+    letter-spacing var(--pp-motion-base) var(--pp-ease);
 }
 
 .pp-w-link:hover {
   color: var(--pp-ink);
   border-color: var(--pp-ink);
+  letter-spacing: 0.17em;
 }
 
-/* Текстура материала в распределении: только чернила и штриховки. */
+/* --- Материал: только чернила, штриховки и точки --- */
+
 .pp-mat {
   background-color: var(--pp-ink-soft);
 }
@@ -474,38 +638,35 @@
   background-color: var(--pp-ink-muted);
 }
 
+.pp-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--pp-line-strong);
+  background: var(--swatch, var(--pp-ink-muted));
+}
+
 /* --- Панель библиотеки --- */
 
 .pp-drawer {
   position: fixed;
-  top: var(--pp-topbar-height);
+  top: 0;
   right: 0;
   bottom: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: min(420px, calc(100vw - 48px));
+  width: min(440px, calc(100vw - 48px));
   border-left: 1px solid var(--pp-line-strong);
   background: var(--pp-bg);
-  box-shadow: none;
-  animation: drawer-in 180ms cubic-bezier(0.2, 0, 0, 1);
+  animation: drawer-in var(--pp-motion-base) var(--pp-ease-out);
 }
 
 @keyframes drawer-in {
   from {
-    transform: translateX(12px);
-    opacity: 0.6;
-  }
-
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pp-drawer {
-    animation: none;
+    transform: translateX(16px);
+    opacity: 0.5;
   }
 }
 
@@ -541,12 +702,26 @@
 
 .pp-lib-card {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: 104px 1fr;
   gap: var(--pp-space-3);
   padding: var(--pp-space-3);
   border: 1px solid var(--pp-line);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
+  animation: lib-card-in var(--pp-motion-slow) var(--pp-ease-out) both;
+  animation-delay: calc(var(--enter, 0) * 45ms);
+  transition: border-color var(--pp-motion-fast) var(--pp-ease);
+}
+
+.pp-lib-card:hover {
+  border-color: var(--pp-line-strong);
+}
+
+@keyframes lib-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
 }
 
 .pp-lib-card__body {
@@ -598,6 +773,8 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--pp-ink-soft);
+  transition: color var(--pp-motion-fast) var(--pp-ease),
+    border-color var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-profile__button:hover {
@@ -611,18 +788,27 @@
   white-space: nowrap;
 }
 
+/* Панель живёт в fixed-слое: позиционирование считает anchor.ts. */
 .pp-profile__pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 50;
+  position: fixed;
+  z-index: 61;
   display: flex;
   flex-direction: column;
-  width: 280px;
+  max-height: calc(100vh - 16px);
   padding: var(--pp-space-2);
   border: 1px solid var(--pp-line-strong);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: pop-in var(--pp-motion-fast) var(--pp-ease-out);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 .pp-profile__item {
@@ -645,6 +831,7 @@
 .pp-profile__item.is-active {
   color: var(--pp-ink);
   font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--pp-accent);
 }
 
 .pp-profile__item-name {
@@ -659,6 +846,7 @@
   display: flex;
   gap: 2px;
   opacity: 0.6;
+  transition: opacity var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-profile__item:hover .pp-profile__actions {
@@ -673,6 +861,8 @@
   height: 22px;
   border-radius: var(--pp-radius-sm);
   color: var(--pp-ink-muted);
+  transition: color var(--pp-motion-fast) var(--pp-ease),
+    background var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-profile__icon:hover {
@@ -682,6 +872,11 @@
 
 .pp-profile__icon--danger:hover {
   color: var(--pp-accent);
+}
+
+.pp-profile__icon:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .pp-profile__icon svg {
@@ -741,6 +936,8 @@
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
+  transition: color var(--pp-motion-fast) var(--pp-ease),
+    border-color var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-hidden-chip:hover {
@@ -757,6 +954,14 @@
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   color: var(--pp-ink);
+  animation: dialog-in var(--pp-motion-base) var(--pp-ease-out);
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
 }
 
 .pp-settings::backdrop {
@@ -850,15 +1055,6 @@
   color: var(--pp-ink-muted);
 }
 
-.pp-swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1px solid var(--pp-line-strong);
-  background: var(--swatch, var(--pp-ink-muted));
-}
-
 .pp-unit-toggle {
   display: inline-flex;
   border: 1px solid var(--pp-line-strong);
@@ -872,6 +1068,8 @@
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
+  transition: background var(--pp-motion-fast) var(--pp-ease),
+    color var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-unit-toggle button.is-active {
@@ -890,17 +1088,7 @@
   font-size: 14px;
 }
 
-@media (min-height: 950px) {
-  .pp-board {
-    grid-auto-rows: 84px;
-  }
-}
-
-@media (min-height: 1150px) {
-  .pp-board {
-    grid-auto-rows: 96px;
-  }
-}
+/* --- Большие экраны: строки выше, движение то же --- */
 
 @media (max-width: 900px) {
   .pp-workspace {
@@ -909,7 +1097,6 @@
 
   .pp-board,
   .pp-board__guide {
-    grid-auto-rows: 64px;
     gap: var(--pp-space-2);
   }
 }
