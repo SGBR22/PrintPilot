@@ -85,6 +85,27 @@ async fn empty_patch_is_a_noop() {
     assert_eq!(service_recent_events(&fixture).await, 0);
 }
 
+#[tokio::test]
+async fn patch_with_unchanged_values_does_not_record_event() {
+    let fixture = fixture().await;
+    let service = SettingsService::new(fixture.pool.clone());
+
+    let current = service.read().await.expect("read").values;
+    let patch = SettingsPatch {
+        theme: Some(current.theme),
+        locale: Some(current.locale),
+        ..SettingsPatch::default()
+    };
+
+    let after = service.update(patch).await.expect("no-op update");
+    assert_eq!(after.values, current);
+    assert_eq!(
+        service_recent_events(&fixture).await,
+        0,
+        "повторное значение не должно попадать в журнал"
+    );
+}
+
 async fn service_recent_events(fixture: &Fixture) -> usize {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_events")
         .fetch_one(&fixture.pool)

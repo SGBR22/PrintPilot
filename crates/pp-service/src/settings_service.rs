@@ -45,6 +45,9 @@ impl SettingsService {
     }
 
     /// Применяет частичное обновление и фиксирует событие в журнале.
+    ///
+    /// Если патч не меняет значений, запись в БД и журнал не выполняются:
+    /// иначе повторное применение того же значения засоряло бы историю.
     pub async fn update(&self, patch: SettingsPatch) -> Result<SettingsView, ServiceError> {
         if patch.is_empty() {
             return self.read().await;
@@ -55,6 +58,10 @@ impl SettingsService {
         after.apply_patch(&patch);
 
         let changed = changed_keys(&before, &after);
+        if changed.is_empty() {
+            return self.read().await;
+        }
+
         settings::save(&self.pool, &after).await?;
 
         let payload = Value::from(changed.clone());
