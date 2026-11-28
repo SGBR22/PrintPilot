@@ -2,21 +2,22 @@
   /**
    * Виджет «Отдельная катушка».
    *
-   * Главный элемент — сегментированное кольцо остатка: оно же используется
-   * в складе, поэтому показатель читается одинаково в обоих разделах.
-   * Компактный вариант оставляет кольцо и подпись, широкий добавляет сведения
-   * о материале и переход в склад.
+   * Крупное сегментированное кольцо и «шильдик» с данными: производитель,
+   * материал, цвет и полоса остатка от номинала. Компактный вариант
+   * оставляет кольцо и подпись, широкий добавляет номинал и переход в склад.
    */
 
   import type { LocaleCode, WidgetInstance } from '$lib/api/types';
   import { findSpool, spoolTitle } from '$lib/dashboard/data';
   import type { ContentDensity } from '$lib/dashboard/grid';
-  import { formatNumber } from '$lib/format';
+  import { formatNumber, formatPercentValue } from '$lib/format';
   import { t } from '$lib/i18n';
   import { materialLabel } from '$lib/spools/labels';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
   import SpoolRing from '$lib/ui/SpoolRing.svelte';
+
+  import SegmentedBar from '../SegmentedBar.svelte';
 
   let {
     widget,
@@ -36,110 +37,160 @@
   const missing = $derived(
     Boolean(widget.settings.spool_id) && spoolsState.loaded && !spool,
   );
+  const low = $derived((spool?.remaining_percent ?? 100) <= 20);
   const ringSize = $derived(density === 'wide' ? 144 : density === 'compact' ? 92 : 120);
 </script>
 
-{#if offline}
-  <div class="pp-w-offline">
-    <h3>{t('dashboard.widget.offline')}</h3>
-    <p>{spoolsState.error ?? t('stock.offline.hint')}</p>
-    <button type="button" class="pp-w-link" onclick={() => void loadSpools()}>
-      {t('dashboard.widget.retry')}
-    </button>
-  </div>
-{:else if !widget.settings.spool_id}
-  <div class="pp-w-empty">
-    <span class="pp-w-caption">SPOOL</span>
-    <h3>{t('dashboard.widget.spool.none')}</h3>
-    <p>{t('dashboard.widget.spool.noneHint')}</p>
-    <button type="button" class="pp-w-link" onclick={onconfigure}>
-      {t('dashboard.widget.spool.choose')}
-    </button>
-  </div>
-{:else if missing}
-  <div class="pp-w-empty">
-    <span class="pp-w-caption">SPOOL</span>
-    <h3>{t('dashboard.widget.spool.missing')}</h3>
-    <p>{t('dashboard.widget.spool.missingHint')}</p>
-    <button type="button" class="pp-w-link" onclick={onconfigure}>
-      {t('dashboard.widget.spool.choose')}
-    </button>
-  </div>
-{:else if spool}
-  <div class="detail" data-density={density}>
-    <SpoolRing
-      percent={spool.remaining_percent}
-      remainingG={spool.remaining_weight_g}
-      nominalG={spool.nominal_weight_g}
-      colorHex={spool.color_hex}
-      size={ringSize}
-      {locale}
-      low={spool.remaining_percent <= 20}
-    />
+<div class="spool-widget" data-density={density}>
+  {#if offline}
+    <div class="pp-w-offline">
+      <h3>{t('dashboard.widget.offline')}</h3>
+      <p>{spoolsState.error ?? t('stock.offline.hint')}</p>
+      <button type="button" class="pp-w-link" onclick={() => void loadSpools()}>
+        {t('dashboard.widget.retry')}
+      </button>
+    </div>
+  {:else if !widget.settings.spool_id}
+    <div class="empty-spool">
+      <span class="empty-spool__ring" aria-hidden="true">
+        <span class="empty-spool__dot"></span>
+      </span>
+      <div class="pp-w-empty">
+        <h3>{t('dashboard.widget.spool.none')}</h3>
+        <p>{t('dashboard.widget.spool.noneHint')}</p>
+        <button type="button" class="pp-w-link" onclick={onconfigure}>
+          {t('dashboard.widget.spool.choose')}
+        </button>
+      </div>
+    </div>
+  {:else if missing}
+    <div class="empty-spool">
+      <span class="empty-spool__ring empty-spool__ring--broken" aria-hidden="true">
+        <span class="empty-spool__dot"></span>
+      </span>
+      <div class="pp-w-empty">
+        <h3>{t('dashboard.widget.spool.missing')}</h3>
+        <p>{t('dashboard.widget.spool.missingHint')}</p>
+        <button type="button" class="pp-w-link" onclick={onconfigure}>
+          {t('dashboard.widget.spool.choose')}
+        </button>
+      </div>
+    </div>
+  {:else if spool}
+    <div class="spool-body">
+      <SpoolRing
+        percent={spool.remaining_percent}
+        remainingG={spool.remaining_weight_g}
+        nominalG={spool.nominal_weight_g}
+        colorHex={spool.color_hex}
+        size={ringSize}
+        {locale}
+        {low}
+      />
 
-    <div class="detail__text">
-      <span class="pp-w-caption" title={spool.manufacturer}>{spool.manufacturer}</span>
-      <h3 class="detail__name" title={spoolTitle(spool)}>{spool.name}</h3>
-      <div class="detail__tags">
-        <span class="pp-w-caption">{materialLabel(spool.material)}</span>
-        <span class="swatch" style="--swatch: {spool.color_hex}" aria-hidden="true"></span>
-        {#if spool.color_name && density !== 'compact'}
-          <span class="pp-w-value">{spool.color_name}</span>
+      <div class="spool-plate">
+        <span class="pp-w-caption spool-plate__maker" title={spool.manufacturer}>
+          {spool.manufacturer}
+        </span>
+        <h3 class="spool-plate__name" title={spoolTitle(spool)}>{spool.name}</h3>
+
+        <div class="spool-plate__tags">
+          <span class="pp-w-caption">{materialLabel(spool.material)}</span>
+          <span class="pp-swatch" style="--swatch: {spool.color_hex}" aria-hidden="true"></span>
+          {#if spool.color_name && density !== 'compact'}
+            <span class="pp-w-value">{spool.color_name}</span>
+          {/if}
+        </div>
+
+        <div class="spool-plate__bar">
+          <SegmentedBar
+            percent={spool.remaining_percent}
+            segments={density === 'compact' ? 12 : 18}
+            height={4}
+            tone={low ? 'accent' : 'ink'}
+            label={`${formatPercentValue(spool.remaining_percent, locale)}%`}
+          />
+          <div class="pp-w-row">
+            <span class="pp-w-caption">{t('dashboard.widget.stock.remaining')}</span>
+            <span class="pp-w-value">
+              {formatNumber(spool.remaining_weight_g, locale)}
+              {t('unit.grams')}
+            </span>
+          </div>
+        </div>
+
+        {#if density !== 'compact'}
+          <button type="button" class="pp-w-link" onclick={() => onopen(spool.id)}>
+            {t('dashboard.widget.spool.open')} →
+          </button>
         {/if}
       </div>
-
-      {#if density === 'wide'}
-        <div class="pp-w-rule"></div>
-        <div class="detail__row">
-          <span class="pp-w-caption">{t('dashboard.widget.stock.nominal')}</span>
-          <span class="pp-w-value">
-            {formatNumber(spool.nominal_weight_g, locale)} {t('unit.grams')}
-          </span>
-        </div>
-        <button type="button" class="pp-w-link" onclick={() => onopen(spool.id)}>
-          {t('dashboard.widget.spool.open')} →
-        </button>
-      {:else if density === 'regular'}
-        <button type="button" class="pp-w-link" onclick={() => onopen(spool.id)}>
-          {t('dashboard.widget.spool.open')} →
-        </button>
-      {/if}
     </div>
+  {/if}
+
+  <div class="pp-widget__strip" data-state={offline ? 'alert' : low && spool ? 'alert' : 'ok'}>
+    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
+    <span>{spool ? materialLabel(spool.material) : 'SPOOL'}</span>
+    <span class="pp-widget__strip-value">
+      {#if spool}
+        {formatPercentValue(spool.remaining_percent, locale)}% · {formatNumber(
+          spool.nominal_weight_g,
+          locale,
+        )}
+        {t('unit.grams')}
+      {:else if missing}
+        {t('dashboard.widget.spool.missing')}
+      {:else}
+        {t('dashboard.widget.spool.none')}
+      {/if}
+    </span>
   </div>
-{/if}
+</div>
 
 <style>
-  .detail {
+  .spool-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .spool-body {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: var(--pp-space-3);
-    min-height: 0;
+    gap: var(--pp-space-4);
     flex: 1 1 auto;
+    min-height: 0;
     overflow: hidden;
   }
 
-  [data-density='compact'] {
+  [data-density='compact'] .spool-body {
     flex-direction: column;
-    gap: 2px;
-  }
-
-  .detail__text {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
+    gap: var(--pp-space-2);
     justify-content: center;
   }
 
-  [data-density='compact'] .detail__text {
-    align-items: center;
-    text-align: center;
-    width: 100%;
+  .spool-plate {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
-  .detail__name {
-    font-size: 14px;
+  [data-density='compact'] .spool-plate {
+    align-items: center;
+    text-align: center;
+  }
+
+  .spool-plate__maker {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .spool-plate__name {
+    font-size: 15px;
     font-weight: 500;
     line-height: 1.25;
     overflow: hidden;
@@ -149,7 +200,7 @@
     -webkit-box-orient: vertical;
   }
 
-  .detail__tags {
+  .spool-plate__tags {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -157,19 +208,59 @@
     flex-wrap: wrap;
   }
 
-  .swatch {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--swatch, var(--pp-ink-muted));
-    border: 1px solid var(--pp-line-strong);
-    flex: none;
+  [data-density='compact'] .spool-plate__tags {
+    justify-content: center;
   }
 
-  .detail__row {
+  .spool-plate__bar {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--pp-space-2);
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding-top: 2px;
+  }
+
+  .empty-spool {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-4);
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .empty-spool__ring {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 92px;
+    height: 92px;
+    flex: none;
+    border: 1px dashed var(--pp-line-strong);
+    border-radius: 50%;
+  }
+
+  .empty-spool__ring--broken {
+    border-color: var(--pp-accent);
+  }
+
+  .empty-spool__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pp-ink-muted);
+    animation: dot-pulse 2.4s var(--pp-ease) infinite;
+  }
+
+  @container (max-width: 250px) {
+    .empty-spool {
+      flex-direction: column;
+      justify-content: center;
+      gap: var(--pp-space-2);
+    }
+
+    .empty-spool__ring {
+      width: 68px;
+      height: 68px;
+    }
   }
 </style>

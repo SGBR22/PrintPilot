@@ -48,9 +48,18 @@
 
   --pp-transition: 140ms cubic-bezier(0.2, 0, 0, 1);
 
+  /* --- Движение ---
+     Функциональные анимации: появление модулей, счётчики, шкалы.
+     Длительности и кривые собраны здесь, чтобы стиль движения был единым,
+     а режим уменьшенной анимации отключал его целиком. */
+  --pp-motion-fast: 120ms;
+  --pp-motion-base: 200ms;
+  --pp-motion-slow: 420ms;
+  --pp-ease: cubic-bezier(0.2, 0, 0, 1);
+  --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
   --pp-sidebar-width: 248px;
   --pp-sidebar-width-collapsed: 72px;
-  --pp-topbar-height: 64px;
 }
 
 [data-theme='dark'] {
