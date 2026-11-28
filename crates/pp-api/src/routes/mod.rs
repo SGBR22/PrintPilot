@@ -3,6 +3,7 @@
 pub mod app;
 pub mod meta;
 pub mod settings;
+pub mod spools;
 
 use axum::http::Uri;
 use axum::response::IntoResponse;

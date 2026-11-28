@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { durationParts, formatDateTime, formatDuration, formatNumber, shortenPath } from './format';
+import {
+  durationParts,
+  formatDate,
+  formatDateTime,
+  formatDuration,
+  formatMoney,
+  formatNumber,
+  formatPercent,
+  formatPercentValue,
+  shortenPath,
+} from './format';
 
 const UNITS = { day: 'd', hour: 'h', minute: 'm', second: 's' };
 
@@ -71,5 +81,49 @@ describe('formatNumber', () => {
 
   it('не падает на нечисловых значениях', () => {
     expect(formatNumber(Number.NaN, 'ru')).toBe('—');
+  });
+});
+
+describe('formatDate', () => {
+  it('показывает только дату', () => {
+    const formatted = formatDate('2026-11-27T19:10:00Z', 'en');
+    expect(formatted).toMatch(/2026/);
+    expect(formatted).not.toMatch(/:/);
+  });
+
+  it('возвращает прочерк для пустого значения', () => {
+    expect(formatDate(null, 'ru')).toBe('—');
+  });
+});
+
+describe('formatMoney', () => {
+  it('переводит минорные единицы в валюту', () => {
+    const formatted = formatMoney(2490, 'rub', 'ru');
+    expect(formatted).toContain('24,90');
+    expect(formatted).toMatch(/₽|RUB/i);
+  });
+
+  it('не падает на нечисловой сумме', () => {
+    expect(formatMoney(Number.NaN, 'rub', 'ru')).toBe('—');
+  });
+});
+
+describe('formatPercent', () => {
+  it('использует локализованный разделитель', () => {
+    expect(formatPercent(61.2, 'ru')).toBe('61,2%');
+    expect(formatPercent(61.2, 'en')).toBe('61.2%');
+  });
+
+  it('печатает целые значения без дробной части', () => {
+    expect(formatPercent(74, 'ru')).toBe('74%');
+    expect(formatPercent(74.04, 'en')).toBe('74%');
+  });
+
+  it('не падает на нечисловом значении', () => {
+    expect(formatPercent(Number.NaN, 'ru')).toBe('—');
+  });
+
+  it('отдаёт число без знака процента для вёрстки', () => {
+    expect(formatPercentValue(1.5, 'ru')).toBe('1,5');
   });
 });

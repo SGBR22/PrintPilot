@@ -18,6 +18,10 @@ pub enum ApiError {
     #[error("route not found")]
     NotFound,
 
+    /// Запрошенный объект не найден.
+    #[error("{0}")]
+    NotFoundItem(String),
+
     /// Входные данные не прошли валидацию.
     #[error("{0}")]
     Validation(String),
@@ -58,7 +62,7 @@ impl ApiError {
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            Self::NotFound | Self::NotFoundItem(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
@@ -67,10 +71,10 @@ impl ApiError {
 
 impl From<ServiceError> for ApiError {
     fn from(error: ServiceError) -> Self {
-        if error.is_validation() {
-            Self::Validation(error.to_string())
-        } else {
-            Self::internal(&error)
+        match error.code() {
+            "validation_error" => Self::Validation(error.to_string()),
+            "not_found" => Self::NotFoundItem(error.to_string()),
+            _ => Self::internal(&error),
         }
     }
 }

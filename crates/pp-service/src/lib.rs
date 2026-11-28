@@ -6,9 +6,11 @@
 
 pub mod error;
 pub mod settings_service;
+pub mod spool_service;
 pub mod system_service;
 
 pub use error::ServiceError;
 pub use pp_store::AppEvent;
 pub use settings_service::{SettingsService, SettingsView};
+pub use spool_service::{SpoolListView, SpoolService, SpoolSummary, SpoolView};
 pub use system_service::{DbHealth, HealthReport, SystemDescriptor, SystemReport, SystemService};

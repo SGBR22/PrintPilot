@@ -46,6 +46,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/materials-light.png" alt="Склад катушек, светлая тема" width="49%" />
+  <img src="docs/screenshots/materials-dark.png" alt="Склад катушек, тёмная тема" width="49%" />
+</p>
+
+<p align="center">
   <img src="docs/screenshots/installed-app.png" alt="Установленное приложение" width="72%" />
 </p>
 
@@ -98,10 +103,13 @@ npm run app:build    # exe + установщик NSIS в target/release/bundle
 
 ## Статус
 
-Текущий этап — рабочее ядро, установка и релизная сборка. Учёт принтеров, материалов и заданий,
-интеграции с оборудованием и слайсерами — следующие этапы; архитектура к ним готова,
-но в этой версии их нет.
+Текущий этап — рабочее ядро, установка, релизная сборка и склад физических катушек:
+катушки хранятся в SQLite (`migrations/0002_materials.sql`), добавляются, редактируются и удаляются
+через API, а остаток показывается круговой сегментированной диаграммой. Учёт принтеров, заданий,
+интеграции с оборудованием и слайсерами, автоматическое списание пластика — следующие этапы;
+архитектура к ним готова, но в этой версии их нет.
 
 <p align="center">
-  <img src="docs/screenshots/printers-light.png" alt="Раздел «Принтеры» — заглушка с составом работ" width="72%" />
+  <img src="docs/screenshots/materials-dialog-dark.png" alt="Форма катушки" width="49%" />
+  <img src="docs/screenshots/printers-light.png" alt="Раздел «Принтеры» — заглушка с составом работ" width="49%" />
 </p>

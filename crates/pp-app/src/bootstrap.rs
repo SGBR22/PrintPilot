@@ -15,7 +15,7 @@ use std::time::Duration;
 use chrono::Utc;
 use pp_api::ApiState;
 use pp_domain::{EventLevel, SETTINGS_SCHEMA_VERSION, Settings};
-use pp_service::{SettingsService, SystemDescriptor, SystemService};
+use pp_service::{SettingsService, SpoolService, SystemDescriptor, SystemService};
 use pp_store::{events, meta, settings};
 use rand::RngCore;
 use serde_json::json;
@@ -168,6 +168,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
 
     let state = ApiState::new(
         SettingsService::new(pool.clone()),
+        SpoolService::new(pool.clone()),
         system,
         session_token.clone(),
         cancel.clone(),

@@ -3,12 +3,14 @@
 
   let {
     variant = 'ghost',
+    type = 'button',
     disabled = false,
     title,
     onclick,
     children,
   }: {
     variant?: 'ghost' | 'solid';
+    type?: 'button' | 'submit';
     disabled?: boolean;
     title?: string;
     onclick?: (event: MouseEvent) => void;
@@ -17,7 +19,7 @@
 </script>
 
 <button
-  type="button"
+  {type}
   class="btn"
   data-variant={variant}
   {disabled}

@@ -91,3 +91,52 @@ export function formatNumber(value: number, locale: LocaleCode): string {
   if (!Number.isFinite(value)) return '—';
   return new Intl.NumberFormat(LOCALE_TAGS[locale]).format(value);
 }
+
+/** Дата без времени: для списков, где важны сутки, а не секунды. */
+export function formatDate(value: string | null | undefined, locale: LocaleCode): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(LOCALE_TAGS[locale], { dateStyle: 'medium' }).format(date);
+}
+
+/**
+ * Процент с локализованным разделителем: 61.2 → «61,2%» в русском.
+ *
+ * Целое значение печатается без дробной части, чтобы «74%» не превращалось
+ * в «74,0%».
+ */
+export function formatPercent(value: number, locale: LocaleCode): string {
+  const formatted = formatPercentValue(value, locale);
+  return formatted === '—' ? formatted : `${formatted}%`;
+}
+
+/** Только число процента, без знака: нужно для вёрстки значка. */
+export function formatPercentValue(value: number, locale: LocaleCode): string {
+  if (!Number.isFinite(value)) return '—';
+  const rounded = Math.round(value * 10) / 10;
+  const digits = Number.isInteger(rounded) ? 0 : 1;
+  return new Intl.NumberFormat(LOCALE_TAGS[locale], {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: 1,
+  }).format(rounded);
+}
+
+/** Стоимость в валюте катушки; сумма хранится в минорных единицах. */
+export function formatMoney(
+  amountMinor: number,
+  currency: string,
+  locale: LocaleCode,
+): string {
+  if (!Number.isFinite(amountMinor)) return '—';
+  try {
+    return new Intl.NumberFormat(LOCALE_TAGS[locale], {
+      style: 'currency',
+      currency: currency.toUpperCase(),
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amountMinor / 100);
+  } catch {
+    return `${(amountMinor / 100).toFixed(2)} ${currency.toUpperCase()}`;
+  }
+}

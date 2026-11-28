@@ -9,7 +9,7 @@ use chrono::Utc;
 use http_body_util::BodyExt;
 use pp_api::{ApiState, router};
 use pp_domain::Settings;
-use pp_service::{SettingsService, SystemDescriptor, SystemService};
+use pp_service::{SettingsService, SpoolService, SystemDescriptor, SystemService};
 use pp_store::{connect, migrate, settings};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -47,6 +47,7 @@ async fn harness() -> Harness {
     let shutdown = CancellationToken::new();
     let state = ApiState::new(
         SettingsService::new(pool.clone()),
+        SpoolService::new(pool.clone()),
         SystemService::new(pool.clone(), descriptor),
         TOKEN,
         shutdown.clone(),
@@ -311,4 +312,259 @@ async fn state_token_is_not_logged_or_echoed() {
     )
     .await;
     assert!(!body.to_string().contains(TOKEN));
+}
+
+const SPOOL_BODY: &str = r##"{
+    "manufacturer": "Bambu Lab",
+    "name": "PLA Basic",
+    "material": "pla",
+    "color_hex": "#FF8A00",
+    "color_name": "Orange",
+    "nominal_weight_g": 1000,
+    "remaining_weight_g": 400,
+    "purchase_cost": {"amount_minor": 2490, "currency": "rub"},
+    "note": "полка A"
+}"##;
+
+async fn create_spool(app: &Router, body: &str) -> (StatusCode, Value) {
+    send(
+        app,
+        request(Method::POST, "/api/v1/spools", Some(body), Some(TOKEN)),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn spools_require_session_token() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn spool_list_starts_empty_with_zero_summary() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, Some(TOKEN)),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["items"].as_array().map(Vec::len), Some(0));
+    assert_eq!(body["summary"]["count"], 0);
+    assert_eq!(body["summary"]["remaining_total_g"], 0);
+    assert_eq!(body["summary"]["remaining_percent"], 0.0);
+}
+
+#[tokio::test]
+async fn spool_lifecycle_works_through_api() {
+    let harness = harness().await;
+    let (status, created) = create_spool(&harness.app, SPOOL_BODY).await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["manufacturer"], "Bambu Lab");
+    assert_eq!(created["color_hex"], "#ff8a00", "цвет нормализуется");
+    assert_eq!(created["remaining_percent"], 40.0);
+    assert_eq!(created["purchase_cost"]["amount_minor"], 2490);
+    assert_eq!(created["purchase_cost"]["currency"], "rub");
+    let id = created["id"].as_str().expect("id").to_owned();
+
+    let (status, single) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            &format!("/api/v1/spools/{id}"),
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(single["id"], created["id"]);
+
+    let (status, updated) = send(
+        &harness.app,
+        request(
+            Method::PATCH,
+            &format!("/api/v1/spools/{id}"),
+            Some(&SPOOL_BODY.replace("\"remaining_weight_g\": 400", "\"remaining_weight_g\": 50")),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["remaining_weight_g"], 50);
+    assert_eq!(updated["remaining_percent"], 5.0);
+    assert_eq!(updated["added_at"], created["added_at"]);
+
+    let (_, list) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(list["summary"]["count"], 1);
+    assert_eq!(list["summary"]["remaining_total_g"], 50);
+    assert_eq!(list["summary"]["nominal_total_g"], 1000);
+    assert_eq!(list["summary"]["remaining_percent"], 5.0);
+
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::DELETE,
+            &format!("/api/v1/spools/{id}"),
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(body, Value::Null);
+
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            &format!("/api/v1/spools/{id}"),
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+
+    let (_, list) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(list["summary"]["count"], 0);
+}
+
+#[tokio::test]
+async fn identical_spools_stay_separate_through_api() {
+    let harness = harness().await;
+    let (_, first) = create_spool(&harness.app, SPOOL_BODY).await;
+    let (_, second) = create_spool(&harness.app, SPOOL_BODY).await;
+    assert_ne!(first["id"], second["id"]);
+
+    let (_, list) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(list["items"].as_array().map(Vec::len), Some(2));
+    assert_eq!(list["summary"]["count"], 2);
+}
+
+#[tokio::test]
+async fn spool_validation_errors_use_standard_format() {
+    let harness = harness().await;
+
+    // Остаток больше номинала.
+    let (status, body) = create_spool(
+        &harness.app,
+        &SPOOL_BODY.replace(
+            "\"remaining_weight_g\": 400",
+            "\"remaining_weight_g\": 5000",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("remaining_weight_g"),
+        "сообщение должно указывать на поле: {body}"
+    );
+
+    // Неизвестный тип материала отвергается разбором тела.
+    let (status, body) = create_spool(
+        &harness.app,
+        &SPOOL_BODY.replace("\"material\": \"pla\"", "\"material\": \"pla+\""),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+
+    // Неизвестное поле — ошибка, а не тихий no-op.
+    let (status, body) = create_spool(
+        &harness.app,
+        &SPOOL_BODY.replace("\"note\"", "\"weight\": 10, \"note\""),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+
+    // Ничего из отклонённого не сохранилось.
+    let (_, list) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/spools", None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(list["summary"]["count"], 0);
+}
+
+#[tokio::test]
+async fn missing_spool_reports_not_found_on_every_route() {
+    let harness = harness().await;
+
+    for (method, body) in [
+        (Method::GET, None),
+        (Method::PATCH, Some(SPOOL_BODY)),
+        (Method::DELETE, None),
+    ] {
+        let (status, payload) = send(
+            &harness.app,
+            request(
+                method.clone(),
+                "/api/v1/spools/unknown-id",
+                body,
+                Some(TOKEN),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "метод {method}");
+        assert_eq!(payload["error"]["code"], "not_found");
+    }
+}
+
+#[tokio::test]
+async fn spool_changes_are_recorded_in_the_event_log() {
+    let harness = harness().await;
+    let (_, created) = create_spool(&harness.app, SPOOL_BODY).await;
+    let id = created["id"].as_str().expect("id").to_owned();
+    let _ = send(
+        &harness.app,
+        request(
+            Method::DELETE,
+            &format!("/api/v1/spools/{id}"),
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            "/api/v1/meta/events?limit=5",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 2);
+    assert_eq!(body["items"][0]["kind"], "spool_deleted");
+    assert_eq!(body["items"][1]["kind"], "spool_added");
 }

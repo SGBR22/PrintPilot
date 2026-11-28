@@ -20,6 +20,22 @@ pub enum DomainError {
         /// Причина отказа в человекочитаемом виде.
         reason: String,
     },
+
+    /// Поле катушки не прошло валидацию.
+    #[error("invalid spool field `{field}`: {reason}")]
+    InvalidSpool {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
+
+    /// Запрошенная катушка отсутствует на складе.
+    #[error("spool not found: {id}")]
+    SpoolNotFound {
+        /// Идентификатор, по которому искали катушку.
+        id: String,
+    },
 }
 
 impl DomainError {
@@ -27,7 +43,10 @@ impl DomainError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::UnknownSetting { .. } | Self::InvalidSettingValue { .. } => "validation_error",
+            Self::UnknownSetting { .. }
+            | Self::InvalidSettingValue { .. }
+            | Self::InvalidSpool { .. } => "validation_error",
+            Self::SpoolNotFound { .. } => "not_found",
         }
     }
 }
@@ -43,6 +62,21 @@ mod tests {
         };
         assert_eq!(error.code(), "validation_error");
         assert!(error.to_string().contains("nope"));
+    }
+
+    #[test]
+    fn spool_errors_map_to_stable_codes() {
+        let invalid = DomainError::InvalidSpool {
+            field: "nominal_weight_g",
+            reason: "must be between 50 and 20000 grams".to_owned(),
+        };
+        assert_eq!(invalid.code(), "validation_error");
+
+        let missing = DomainError::SpoolNotFound {
+            id: "abc".to_owned(),
+        };
+        assert_eq!(missing.code(), "not_found");
+        assert!(missing.to_string().contains("abc"));
     }
 
     #[test]

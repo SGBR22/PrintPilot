@@ -251,6 +251,7 @@ try {
                 Assert-True ($health.status -eq 'ok') 'health.status должен быть ok'
                 Assert-True ($health.db.journal_mode -eq 'wal') 'SQLite должен работать в режиме WAL'
                 Assert-True ($health.db.migrations_applied -ge 1) 'должна быть применена хотя бы одна миграция'
+                Assert-True ($health.db.migrations_applied -ge 2) 'миграция склада катушек должна применяться автоматически'
 
                 $unauthorized = $false
                 try {
@@ -265,6 +266,52 @@ try {
                     -Headers $headers -ContentType 'application/json' `
                     -Body '{"theme":"dark","locale":"en"}' -TimeoutSec 10
                 Assert-True ($patched.values.theme -eq 'dark') 'настройка theme должна примениться'
+
+                # --- Склад катушек: создание, валидация, редактирование ---
+                $spool = @{
+                    manufacturer       = 'Bambu Lab'
+                    name               = 'PLA Basic'
+                    material           = 'pla'
+                    color_hex          = '#FF8A00'
+                    color_name         = 'Orange'
+                    nominal_weight_g   = 1000
+                    remaining_weight_g = 750
+                    purchase_cost      = @{ amount_minor = 2490; currency = 'rub' }
+                    note               = 'полка A'
+                }
+
+                $created = Invoke-RestMethod -Method Post -Uri "$($endpoint.BaseUrl)/api/v1/spools" `
+                    -Headers $headers -ContentType 'application/json' `
+                    -Body ($spool | ConvertTo-Json) -TimeoutSec 10
+                Assert-True ($null -ne $created.id) 'катушка должна получить идентификатор'
+                Assert-True ($created.color_hex -eq '#ff8a00') 'цвет должен нормализоваться в нижний регистр'
+                Assert-True ($created.remaining_percent -eq 75) "процент остатка должен быть 75, получен $($created.remaining_percent)"
+                $spoolId = [string]$created.id
+
+                $tooHeavy = $spool.Clone()
+                $tooHeavy.remaining_weight_g = 1500
+                $badStatus = 0
+                try {
+                    Invoke-RestMethod -Method Post -Uri "$($endpoint.BaseUrl)/api/v1/spools" `
+                        -Headers $headers -ContentType 'application/json' `
+                        -Body ($tooHeavy | ConvertTo-Json) -TimeoutSec 10 | Out-Null
+                }
+                catch {
+                    $badStatus = $_.Exception.Response.StatusCode.value__
+                }
+                Assert-True ($badStatus -eq 422) "остаток больше номинала должен отклоняться (422), получено $badStatus"
+
+                $editedInput = $spool.Clone()
+                $editedInput.remaining_weight_g = 250
+                $edited = Invoke-RestMethod -Method Patch -Uri "$($endpoint.BaseUrl)/api/v1/spools/$spoolId" `
+                    -Headers $headers -ContentType 'application/json' `
+                    -Body ($editedInput | ConvertTo-Json) -TimeoutSec 10
+                Assert-True ($edited.remaining_percent -eq 25) 'процент должен пересчитаться после правки'
+                Assert-True ($edited.added_at -eq $created.added_at) 'дата добавления не должна меняться при правке'
+
+                $stock = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/spools" -Headers $headers -TimeoutSec 10
+                Assert-True ($stock.summary.count -eq 1) 'на складе должна быть одна катушка'
+                Assert-True ($stock.summary.remaining_total_g -eq 250) 'сводный остаток должен совпадать с катушкой'
 
                 $dbFile = Join-Path $dataDir 'studio.sqlite3'
                 Assert-True (Test-Path $dbFile) 'файл studio.sqlite3 должен быть создан в каталоге данных'
@@ -285,8 +332,23 @@ try {
                 Assert-True ($settings.values.theme -eq 'dark') 'значение theme должно пережить перезапуск'
                 Assert-True ($settings.values.locale -eq 'en') 'значение locale должно пережить перезапуск'
 
-                $events = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/events?limit=5" -Headers $headers -TimeoutSec 10
+                # --- Склад катушек: данные должны сохраниться, удаление работать ---
+                $stock = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/spools" -Headers $headers -TimeoutSec 10
+                Assert-True ($stock.summary.count -eq 1) 'катушка должна пережить перезапуск ядра'
+                Assert-True ($stock.items[0].id -eq $spoolId) 'идентификатор катушки должен сохраниться'
+                Assert-True ($stock.items[0].remaining_weight_g -eq 250) 'остаток должен сохраниться'
+                Assert-True ($stock.items[0].remaining_percent -eq 25) 'процент должен считаться из сохранённых данных'
+                Assert-True ($stock.items[0].purchase_cost.currency -eq 'rub') 'валюта стоимости должна сохраниться'
+
+                Invoke-RestMethod -Method Delete -Uri "$($endpoint.BaseUrl)/api/v1/spools/$spoolId" `
+                    -Headers $headers -TimeoutSec 10 | Out-Null
+                $afterDelete = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/spools" -Headers $headers -TimeoutSec 10
+                Assert-True ($afterDelete.summary.count -eq 0) 'удалённая катушка не должна остаться на складе'
+
+                $events = Invoke-RestMethod -Uri "$($endpoint.BaseUrl)/api/v1/meta/events?limit=10" -Headers $headers -TimeoutSec 10
                 Assert-True ($events.total -ge 3) 'журнал должен содержать события старта, изменений и остановки'
+                Assert-True (@($events.items | Where-Object { $_.kind -like 'spool_*' }).Count -ge 3) `
+                    'журнал должен фиксировать добавление, правку и удаление катушки'
             }
             finally {
                 Stop-CoreGracefully -Core $core -BaseUrl $endpoint.BaseUrl -Token $endpoint.Token

@@ -47,6 +47,16 @@ pub fn router(state: ApiState) -> Router {
             "/settings",
             get(routes::settings::read).patch(routes::settings::update),
         )
+        .route(
+            "/spools",
+            get(routes::spools::list).post(routes::spools::create),
+        )
+        .route(
+            "/spools/{id}",
+            get(routes::spools::read)
+                .patch(routes::spools::update)
+                .delete(routes::spools::delete),
+        )
         .route("/app/shutdown", post(routes::app::shutdown))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -76,7 +86,7 @@ fn cors_layer() -> CorsLayer {
 
     CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::POST, Method::PATCH])
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([
             header::CONTENT_TYPE,
             HeaderName::from_static(auth::SESSION_HEADER),

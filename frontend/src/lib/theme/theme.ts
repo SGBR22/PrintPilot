@@ -7,6 +7,7 @@
  */
 
 import type { ThemePreference } from '$lib/api/types';
+import { setResolvedTheme } from './theme-state.svelte';
 
 export type ResolvedTheme = 'light' | 'dark';
 
@@ -40,6 +41,7 @@ export function applyResolvedTheme(
   root: HTMLElement = document.documentElement,
 ): void {
   root.dataset.theme = theme;
+  setResolvedTheme(theme);
 }
 
 /** Применяет настройку темы, кэширует её и подписывается на системные изменения. */

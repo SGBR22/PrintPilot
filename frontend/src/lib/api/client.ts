@@ -13,6 +13,9 @@ import type {
   HealthResponse,
   SettingsPatch,
   SettingsResponse,
+  Spool,
+  SpoolInput,
+  SpoolsResponse,
   SystemResponse,
 } from './types';
 
@@ -21,7 +24,7 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 const SESSION_HEADER = 'x-pp-session';
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
 }
@@ -109,6 +112,29 @@ export function getSettings(): Promise<SettingsResponse> {
 /** Частичное обновление настроек. */
 export function patchSettings(patch: SettingsPatch): Promise<SettingsResponse> {
   return request<SettingsResponse>('/settings', { method: 'PATCH', body: patch });
+}
+
+/** Все катушки склада и сводка по нему. */
+export function getSpools(): Promise<SpoolsResponse> {
+  return request<SpoolsResponse>('/spools');
+}
+
+/** Добавление катушки. */
+export function createSpool(input: SpoolInput): Promise<Spool> {
+  return request<Spool>('/spools', { method: 'POST', body: input });
+}
+
+/** Полная замена содержимого катушки. */
+export function updateSpool(id: string, input: SpoolInput): Promise<Spool> {
+  return request<Spool>(`/spools/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: input,
+  });
+}
+
+/** Удаление катушки. */
+export async function deleteSpool(id: string): Promise<void> {
+  await request<void>(`/spools/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /** Корректное завершение ядра (dev/e2e). */

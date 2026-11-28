@@ -94,3 +94,96 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'reduce_motion',
   'telemetry_enabled',
 ];
+
+/** Тип материала катушки (закрытый список ядра). */
+export type MaterialType =
+  | 'pla'
+  | 'petg'
+  | 'abs'
+  | 'asa'
+  | 'tpu'
+  | 'pa'
+  | 'pc'
+  | 'hips'
+  | 'support'
+  | 'other';
+
+/** Все типы материалов в порядке ядра. */
+export const MATERIAL_TYPES: readonly MaterialType[] = [
+  'pla',
+  'petg',
+  'abs',
+  'asa',
+  'tpu',
+  'pa',
+  'pc',
+  'hips',
+  'support',
+  'other',
+];
+
+/** Валюта стоимости приобретения. */
+export type CurrencyCode = 'rub' | 'usd' | 'eur';
+
+/** Все поддерживаемые валюты. */
+export const CURRENCY_CODES: readonly CurrencyCode[] = ['rub', 'usd', 'eur'];
+
+/** Стоимость приобретения в минорных единицах валюты. */
+export interface Money {
+  amount_minor: number;
+  currency: CurrencyCode;
+}
+
+/** Физическая катушка на складе. */
+export interface Spool {
+  id: string;
+  manufacturer: string;
+  name: string;
+  material: MaterialType;
+  color_hex: string;
+  color_name: string | null;
+  nominal_weight_g: number;
+  remaining_weight_g: number;
+  purchase_cost: Money | null;
+  note: string | null;
+  added_at: string;
+  updated_at: string;
+  /** Остаток в процентах от номинала: считает ядро, не интерфейс. */
+  remaining_percent: number;
+}
+
+/** Данные, которые отправляются при создании и редактировании. */
+export interface SpoolInput {
+  manufacturer: string;
+  name: string;
+  material: MaterialType;
+  color_hex: string;
+  color_name: string | null;
+  nominal_weight_g: number;
+  remaining_weight_g: number;
+  purchase_cost: Money | null;
+  note: string | null;
+}
+
+/** Сводка по складу. */
+export interface SpoolSummary {
+  count: number;
+  remaining_total_g: number;
+  nominal_total_g: number;
+  remaining_percent: number;
+}
+
+/** Ответ списка катушек. */
+export interface SpoolsResponse {
+  items: Spool[];
+  summary: SpoolSummary;
+}
+
+/** Пустая сводка: используется до первого ответа ядра. */
+export const EMPTY_SUMMARY: SpoolSummary = {
+  count: 0,
+  remaining_total_g: 0,
+  nominal_total_g: 0,
+  remaining_percent: 0,
+};
+

@@ -53,9 +53,9 @@ describe('i18n', () => {
 
   it('возвращает списки и меняет их вместе с языком', () => {
     expect(tList('printers').length).toBeGreaterThan(0);
-    const ruFirst = tList('materials')[0];
+    const ruFirst = tList('printers')[0];
     setLocale('en');
-    expect(tList('materials')[0]).not.toBe(ruFirst);
+    expect(tList('printers')[0]).not.toBe(ruFirst);
   });
 
   it('не падает на неизвестном ключе (устойчивость к рассинхрону)', () => {
