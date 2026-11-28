@@ -23,13 +23,14 @@
 
 **Windows**
 
-1. Откройте [последний релиз](https://github.com/SGBR22/PrintPilot/releases/latest) и скачайте `PrintPilot Studio_..._x64-setup.exe`.
+1. Откройте [последний релиз](https://github.com/SGBR22/PrintPilot/releases/latest) и скачайте `PrintPilot.Studio_..._x64-setup.exe`.
 2. Запустите установщик. Администратор не нужен: приложение ставится в профиль пользователя.
 3. После установки «PrintPilot Studio» доступен в меню «Пуск» и на рабочем столе.
 
 **Linux**
 
-В релизе доступны `.deb` и `.AppImage` для `x86_64`. Для `.deb`: `sudo apt install ./PrintPilot-Studio_..._amd64.deb`.
+В релизе доступны `.deb` и `.AppImage` для `x86_64`. Для `.deb`:
+`sudo apt install ./PrintPilot.Studio_..._amd64.deb`.
 
 **Требования:** Windows 10/11 x64 с WebView2 (есть в системе по умолчанию) или Linux с WebKitGTK 4.1.
 Сборки не подписаны сертификатом — Windows SmartScreen может показать предупреждение при первом запуске.

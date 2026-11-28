@@ -81,8 +81,8 @@ jobs:
             Предварительная сборка PrintPilot Studio: локальное управление мастерской 3D-печати.
 
             **Установка**
-            - Windows: скачайте `PrintPilot Studio_..._x64-setup.exe` и запустите. Права администратора не нужны.
-            - Linux: `.deb` — `sudo apt install ./PrintPilot-Studio_..._amd64.deb`, либо `.AppImage` без установки.
+            - Windows: скачайте `PrintPilot.Studio_..._x64-setup.exe` и запустите. Права администратора не нужны.
+            - Linux: `.deb` — `sudo apt install ./PrintPilot.Studio_..._amd64.deb`, либо `.AppImage` без установки.
 
             **Что внутри:** ядро на Rust, локальная база SQLite, светлая/тёмная темы, RU/EN.
             Разделы «Принтеры» и «Материалы» пока заглушки — см. README.
