@@ -36,6 +36,25 @@ afterEach(() => {
 });
 
 describe('api client', () => {
+  it('инициализирует адрес лениво, если initEndpoint ещё не завершился', async () => {
+    resetEndpoint();
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(200, {
+        status: 'ok',
+        version: '0.1.0-alpha',
+        uptime_ms: 1,
+        started_at: '2026-11-27T19:10:00Z',
+        db: { path: 'x', journal_mode: 'wal', migrations_applied: 1, events: 0 },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await getHealth();
+
+    const call = fetchMock.mock.calls[0] as unknown as FetchCall;
+    expect(call[0]).toBe('http://127.0.0.1:8787/api/v1/meta/health');
+  });
+
   it('шлёт токен сессии и разбирает ответ', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(200, SETTINGS_BODY));
     vi.stubGlobal('fetch', fetchMock);

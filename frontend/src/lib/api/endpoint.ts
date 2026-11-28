@@ -22,24 +22,46 @@ interface TauriBootstrapPayload {
 const FALLBACK_BASE_URL = 'http://127.0.0.1:8787';
 
 let current: EndpointInfo | null = null;
+let initialising: Promise<EndpointInfo> | null = null;
+
+/**
+ * Возвращает адрес ядра, при необходимости дожидаясь инициализации.
+ *
+ * Первый запрос интерфейса может произойти раньше, чем Tauri-команда
+ * `bootstrap_info` ответит, поэтому клиент обязан дождаться адреса, а не падать.
+ */
+export async function ensureEndpoint(): Promise<EndpointInfo> {
+  if (current) return current;
+  return initEndpoint();
+}
 
 /** Возвращает текущий адрес ядра; инициализируется один раз при старте. */
 export async function initEndpoint(): Promise<EndpointInfo> {
   if (current) return current;
+  if (initialising) return initialising;
 
+  initialising = resolveEndpoint()
+    .then((info) => {
+      current = info;
+      return info;
+    })
+    .finally(() => {
+      initialising = null;
+    });
+
+  return initialising;
+}
+
+async function resolveEndpoint(): Promise<EndpointInfo> {
   const fromTauri = await tryTauriBootstrap();
-  if (fromTauri) {
-    current = fromTauri;
-    return current;
-  }
+  if (fromTauri) return fromTauri;
 
   const env = import.meta.env as Record<string, string | undefined>;
-  current = {
+  return {
     baseUrl: env.VITE_API_BASE_URL?.replace(/\/$/, '') ?? FALLBACK_BASE_URL,
     token: env.VITE_API_TOKEN ?? '',
     desktop: false,
   };
-  return current;
 }
 
 /** Текущий адрес; бросает, если `initEndpoint` ещё не вызывался. */
@@ -51,11 +73,13 @@ export function endpoint(): EndpointInfo {
 /** Подмена адреса — только для тестов и диагностических экранов. */
 export function setEndpoint(next: EndpointInfo): void {
   current = next;
+  initialising = null;
 }
 
 /** Сбрасывает адрес (используется в тестах). */
 export function resetEndpoint(): void {
   current = null;
+  initialising = null;
 }
 
 async function tryTauriBootstrap(): Promise<EndpointInfo | null> {

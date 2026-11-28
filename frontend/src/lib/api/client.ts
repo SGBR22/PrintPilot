@@ -6,7 +6,7 @@
  * вручную.
  */
 
-import { endpoint } from './endpoint';
+import { ensureEndpoint } from './endpoint';
 import { ApiError, errorFromResponse } from './errors';
 import type {
   EventsResponse,
@@ -27,7 +27,8 @@ interface RequestOptions {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { baseUrl, token } = endpoint();
+  // Первый запрос может стартовать раньше ответа Tauri-команды с адресом ядра.
+  const { baseUrl, token } = await ensureEndpoint();
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
