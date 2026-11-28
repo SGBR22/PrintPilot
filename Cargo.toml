@@ -11,7 +11,7 @@ members = [
 default-members = ["crates/pp-app"]
 
 [workspace.package]
-version = "0.2.1-alpha"
+version = "0.2.2-alpha"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
