@@ -24,7 +24,11 @@ function argValue(flag) {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-const tag = argValue('--tag') ?? process.env.GITHUB_REF_NAME ?? '';
+const tagArg = argValue('--tag');
+// GITHUB_REF_NAME имеет смысл только для тега: на push в ветку там лежит имя ветки.
+const envTag =
+  process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : undefined;
+const tag = tagArg ?? envTag ?? '';
 const problems = [];
 
 /** @param {string} message */
@@ -117,7 +121,7 @@ console.log('Версия приложения по источникам:');
 for (const [label, value] of sources) {
   console.log(`  ${value === version ? 'OK  ' : 'FAIL'} ${label}: ${value ?? '—'}`);
 }
-if (tag) console.log(`  ${problems.length === 0 ? 'OK  ' : '??  '} тег: ${tag}`);
+if (tag) console.log(`  проверка тега: ${tag}`);
 console.log(`Целевая версия: ${version}`);
 
 if (versions.size > 1) {
