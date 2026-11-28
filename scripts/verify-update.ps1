@@ -390,14 +390,81 @@ try {
             Assert-True ($manifest.StatusCode -eq 200) 'манифест обновления недоступен'
         }
 
+        Invoke-Step 'чужая подпись отклоняется' {
+            # Портим подпись в манифесте: установщик при этом настоящий,
+            # поэтому единственная причина отказа — несовпадение подписи.
+            $manifestPath = Join-Path $channelDir 'latest.json'
+            $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+            $signature = [string]$manifest.platforms.'windows-x86_64'.signature
+            $index = [int]($signature.Length / 2)
+            $replacement = if ($signature[$index] -eq 'A') { 'B' } else { 'A' }
+            $broken = $signature.Substring(0, $index) + $replacement +
+                $signature.Substring($index + 1)
+            $manifest.platforms.'windows-x86_64'.signature = $broken
+            if ($manifest.platforms.PSObject.Properties.Name -contains 'windows-x86_64-nsis') {
+                $manifest.platforms.'windows-x86_64-nsis'.signature = $broken
+            }
+            $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $manifestPath -Encoding utf8
+
+            $socket = Connect-AppPage -Port $DevToolsPort
+            try {
+                $null = Invoke-Js -Socket $socket -Expression "location.hash = '#/settings'; true"
+                Start-Sleep -Seconds 1
+                $checked = Invoke-Js -Socket $socket -Expression @'
+(() => {
+  const byText = (text) => [...document.querySelectorAll('button')]
+    .find((element) => element.textContent.trim().toLowerCase() === text);
+  const check = byText('проверить обновления') || byText('check for updates');
+  if (!check) return false;
+  check.click();
+  return true;
+})()
+'@
+                Assert-True ([bool]$checked) 'кнопка проверки не найдена'
+
+                $installClicked = Wait-Js -Socket $socket -Expression @'
+(() => {
+  const byText = (text) => [...document.querySelectorAll('button')]
+    .find((element) => element.textContent.trim().toLowerCase() === text);
+  const install = byText('скачать и установить') || byText('download and install');
+  if (!install) return false;
+  install.click();
+  return true;
+})()
+'@ -TimeoutSeconds 40
+                Assert-True ([bool]$installClicked) 'предложение установить испорченное обновление не появилось'
+
+                $rejected = Wait-Js -Socket $socket -Expression @'
+(() => {
+  const text = document.body.textContent.toLowerCase();
+  return text.includes('подпис') || text.includes('signature');
+})()
+'@ -TimeoutSeconds 60
+                Assert-True ([bool]$rejected) 'интерфейс не сообщил об ошибке подписи'
+            }
+            finally {
+                try { $socket.Dispose() } catch { }
+            }
+
+            # Установщик не должен запуститься: версия на диске остаётся прежней.
+            Start-Sleep -Seconds 2
+            $exeVersion = (Get-Item $installedExe).VersionInfo.FileVersion
+            Assert-True ($exeVersion -eq $OLD_VERSION) `
+                "после отказа по подписи установилась версия $exeVersion"
+
+            # Возвращаем корректный манифест для следующего шага.
+            Write-UpdateManifest -Version $NEW_VERSION -InstallerPath $newSetup `
+                -SignaturePath $newSignature -FileName 'PrintPilot Studio_update_x64-setup.exe'
+        }
+
         Invoke-Step 'обновление через интерфейс' {
             $socket = Connect-AppPage -Port $DevToolsPort
             try {
-                # Открываем настройки и проверяем обновления кнопкой: это ручной путь,
-                # автоматическая проверка при старте уже прошла без сервера.
+                # Перезагружаем страницу: после намеренно отклонённой подписи
+                # состояние обновления в интерфейсе нужно начать заново.
+                $null = Invoke-Js -Socket $socket -Expression 'location.reload(); true'
+                Start-Sleep -Seconds 3
                 $null = Invoke-Js -Socket $socket -Expression "location.hash = '#/settings'; true"
-                # Проверяем по textContent, а не по innerText: подписи кнопок
-                # отрисованы моно-капсом, и innerText отдаёт их в верхнем регистре.
                 $opened = Wait-Js -Socket $socket -Expression `
                     "[...document.querySelectorAll('h2')].some((node) => node.textContent.includes('Обновления') || node.textContent.includes('Updates'))" `
                     -TimeoutSeconds 20
