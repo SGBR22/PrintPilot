@@ -16,7 +16,21 @@ sqlx = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+rand = { workspace = true }
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+base64 = "0.22"
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust", "vendored"] }
+
 [dev-dependencies]
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+axum = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true }
 uuid = { workspace = true }

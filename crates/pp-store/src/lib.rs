@@ -18,3 +18,6 @@ pub use spools::SpoolTotals;
 
 /// Каталог миграций, встроенный в бинарь на этапе компиляции.
 pub const MIGRATIONS_DIR: &str = "migrations";
+
+/// Репозиторий принтеров.
+pub mod printers;

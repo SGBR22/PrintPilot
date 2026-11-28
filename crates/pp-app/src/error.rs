@@ -20,6 +20,9 @@ pub enum InitError {
     /// Ошибка прикладного сервиса.
     #[error(transparent)]
     Service(#[from] pp_service::ServiceError),
+    /// Ошибка запуска подключений принтеров.
+    #[error(transparent)]
+    Printers(#[from] pp_service::printers::PrinterError),
 
     /// Ошибка сериализации служебных данных.
     #[error("serialization error: {0}")]

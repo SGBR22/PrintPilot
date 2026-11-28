@@ -24,6 +24,10 @@ pub struct ApiState {
     pub session_token: Arc<str>,
     /// Сигнал корректного завершения ядра.
     pub shutdown: CancellationToken,
+    /// Подключения оборудования.
+    pub printers: Option<pp_service::printers::PrinterService>,
+    /// Сценарий авторизации Bambu Cloud.
+    pub cloud_login: Option<Arc<pp_service::printer_cloud::CloudLogin>>,
 }
 
 impl ApiState {
@@ -44,6 +48,8 @@ impl ApiState {
             system,
             session_token: session_token.into(),
             shutdown,
+            printers: None,
+            cloud_login: None,
         }
     }
 }
