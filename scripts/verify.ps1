@@ -10,7 +10,7 @@
     а адрес и токен ядра получает из bootstrap-файла (PRINTPILOT_BOOTSTRAP_FILE).
 
 .PARAMETER SkipDesktop
-    Не собирать и не запускать десктопное приложение.
+    Не собирать bundle (exe + NSIS) и не запускать десктопное приложение.
 
 .PARAMETER SkipFrontendInstall
     Не устанавливать зависимости интерфейса (если node_modules актуален).
@@ -69,6 +69,24 @@ function Invoke-Native {
 
     & $Command
     if ($LASTEXITCODE -ne 0) { throw "$What завершился с кодом $LASTEXITCODE" }
+}
+
+function Resolve-DesktopExe {
+    # Tauri переименовывает бинарь по mainBinaryName; старое имя оставлено
+    # как фолбэк, чтобы скрипт не ломался при смене настроек сборки.
+    foreach ($candidate in @('target\release\PrintPilot Studio.exe', 'target\release\printpilot-studio.exe')) {
+        $path = Join-Path $repoRoot $candidate
+        if (Test-Path $path) { return $path }
+    }
+    return $null
+}
+
+function Resolve-Installer {
+    $bundleDir = Join-Path $repoRoot 'target\release\bundle\nsis'
+    if (-not (Test-Path $bundleDir)) { return $null }
+    Get-ChildItem $bundleDir -Filter '*setup.exe' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
 }
 
 function Start-CoreProcess {
@@ -164,6 +182,10 @@ try {
 
     Invoke-Step 'cargo fmt --check' {
         Invoke-Native { cargo fmt --all --check } 'cargo fmt'
+    }
+
+    Invoke-Step 'versions:check (Cargo, tauri.conf, package.json, README-ассеты)' {
+        Invoke-Native { npm run versions:check } 'проверка версий'
     }
 
     Invoke-Step 'cargo clippy (workspace, -D warnings)' {
@@ -279,14 +301,20 @@ try {
     }
 
     if (-not $SkipDesktop) {
-        Invoke-Step 'tauri build (release exe)' {
-            Invoke-Native { npm run app:build -- --no-bundle } 'tauri build'
-            $exe = Join-Path $repoRoot 'target\release\printpilot-studio.exe'
-            Assert-True (Test-Path $exe) "desktop exe не найден: $exe"
+        Invoke-Step 'tauri build (exe + установщик NSIS)' {
+            Invoke-Native { npm run app:build } 'tauri build'
+
+            $exe = Resolve-DesktopExe
+            Assert-True ([bool]$exe) 'desktop exe не найден в target\release'
+            $installer = Resolve-Installer
+            Assert-True ([bool]$installer) 'установщик NSIS не найден в target\release\bundle\nsis'
+            Write-Host "exe:        $exe"
+            Write-Host "установщик: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) МБ)"
         }
 
         Invoke-Step 'desktop launch smoke' {
-            $exe = Join-Path $repoRoot 'target\release\printpilot-studio.exe'
+            $exe = Resolve-DesktopExe
+            Assert-True ([bool]$exe) 'desktop exe не найден в target\release'
             $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pp-desktop-" + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 
