@@ -1,6 +1,6 @@
 # AGENTS.md — правила разработки PrintPilot Studio
 
-Версия: 0.1.0 (Rust + Svelte 5 + Tauri 2)
+Версия: 0.1.0-alpha (Rust + Svelte 5 + Tauri 2)
 Назначение: границы слоёв, технические стандарты и обязательные проверки.
 Документ описывает **текущую** кодовую базу; предыдущая версия на Python
 (FastAPI + SQLModel) сохранена только в архиве и в этой ветке не используется.
@@ -75,7 +75,9 @@ cargo test --workspace
 npm run check      # svelte-check
 npm run test       # vitest
 npm run build:web
+npm run versions:check
 pwsh -File scripts/verify.ps1 -SkipDesktop   # полный прогон, включая smoke ядра
+pwsh -File scripts/verify-install.ps1        # установка, ярлыки, иконка, данные
 ```
 
 Правила кода:
@@ -91,3 +93,14 @@ pwsh -File scripts/verify.ps1 -SkipDesktop   # полный прогон, вкл
 - Коммит содержит одну логическую тему; сообщения — Conventional Commits (`feat:`, `fix:`, `chore:`).
 - Пользовательские данные, резервные копии и `acl-recovery` не коммитятся и не изменяются.
 - Публикация в `origin` — только по прямой просьбе.
+
+## 7. Версии и релизы
+
+- Версия приложения меняется одновременно в `Cargo.toml` (`[workspace.package]`), `src-tauri/tauri.conf.json`,
+  `package.json` и `frontend/package.json`; проверка — `npm run versions:check`.
+- Релиз создаётся только тегом `v*`, тег обязан совпадать с версией (`node scripts/check-versions.mjs --tag vX.Y.Z`).
+  Сборку и публикацию выполняет `.github/workflows/release.yml`, вручную артефакты не заливаются.
+- Ассеты (иконка, картинки NSIS, Social Preview) генерируются детерминированно:
+  `python scripts/generate-assets.py`, затем `npx tauri icon src-tauri/icons/source.png --output src-tauri/icons`.
+- Установщик ставится для текущего пользователя; каталог данных `%LOCALAPPDATA%\PrintPilot\PrintPilot Studio`
+  не должен попадать в каталог установки и не удаляется деинсталлятором.
