@@ -8,7 +8,7 @@
    * выглядит пустым.
    */
 
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
   import type { LocaleCode, MaterialType, Spool, SpoolInput } from '$lib/api/types';
   import { MATERIAL_TYPES } from '$lib/api/types';
@@ -30,6 +30,8 @@
   let search = $state('');
   let material = $state<MaterialType | 'all'>('all');
   let sort = $state<SpoolSort>(DEFAULT_QUERY.sort);
+  /** Катушка, открытая по ссылке из виджета главной страницы. */
+  let focusId = $state<string | null>(null);
 
   const query = $derived<SpoolQuery>({ search, material, sort });
   const visible = $derived(querySpools(spoolsState.items, query));
@@ -43,7 +45,16 @@
   let actionError = $state<string | null>(null);
 
   onMount(() => {
-    void loadSpools();
+    // Виджет «Отдельная катушка» ведёт сюда ссылкой `?focus=<id>`:
+    // подсвечиваем катушку и прокручиваем к ней список.
+    const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+    focusId = params.get('focus');
+
+    void loadSpools().then(async () => {
+      if (!focusId) return;
+      await tick();
+      document.getElementById(`spool-${focusId}`)?.scrollIntoView({ block: 'center' });
+    });
   });
 
   function resetFilters(): void {
@@ -134,6 +145,15 @@
     </div>
   </section>
 
+  {#if focusId}
+    <div class="focus" role="status">
+      <span class="pp-label">{t('materials.focus.badge')}</span>
+      <button type="button" class="focus__clear" onclick={() => (focusId = null)}>
+        {t('materials.focus.clear')} ×
+      </button>
+    </div>
+  {/if}
+
   {#if spoolsState.status === 'error'}
     <div class="notice" role="alert">
       <div>
@@ -221,7 +241,13 @@
   {:else}
     <div class="spools">
       {#each visible as spool (spool.id)}
-        <SpoolCard {spool} {locale} onEdit={openEdit} onDelete={askDelete} />
+        <SpoolCard
+          {spool}
+          {locale}
+          focused={spool.id === focusId}
+          onEdit={openEdit}
+          onDelete={askDelete}
+        />
       {/each}
     </div>
 
@@ -469,6 +495,29 @@
 
   .shown {
     padding-top: var(--pp-space-2);
+  }
+
+  .focus {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-2) var(--pp-space-4);
+    border-left: 2px solid var(--pp-accent);
+    background: var(--pp-surface);
+  }
+
+  .focus__clear {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
+    border-bottom: 1px solid var(--pp-line-strong);
+  }
+
+  .focus__clear:hover {
+    color: var(--pp-ink);
+    border-color: var(--pp-ink);
   }
 
   @media (max-width: 760px) {

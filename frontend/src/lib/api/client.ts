@@ -9,6 +9,8 @@
 import { ensureEndpoint } from './endpoint';
 import { ApiError, errorFromResponse } from './errors';
 import type {
+  DashboardLayoutInput,
+  DashboardView,
   EventsResponse,
   HealthResponse,
   SettingsPatch,
@@ -24,7 +26,7 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 const SESSION_HEADER = 'x-pp-session';
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
 }
@@ -135,6 +137,21 @@ export function updateSpool(id: string, input: SpoolInput): Promise<Spool> {
 /** Удаление катушки. */
 export async function deleteSpool(id: string): Promise<void> {
   await request<void>(`/spools/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Раскладка рабочего пространства и метаданные библиотеки виджетов. */
+export function getDashboardLayout(): Promise<DashboardView> {
+  return request<DashboardView>('/dashboard/layout');
+}
+
+/** Полное сохранение раскладки рабочего пространства. */
+export function saveDashboardLayout(layout: DashboardLayoutInput): Promise<DashboardView> {
+  return request<DashboardView>('/dashboard/layout', { method: 'PUT', body: layout });
+}
+
+/** Возврат активного профиля к стандартной компоновке. */
+export function resetDashboardLayout(): Promise<DashboardView> {
+  return request<DashboardView>('/dashboard/layout/reset', { method: 'POST' });
 }
 
 /** Корректное завершение ядра (dev/e2e). */

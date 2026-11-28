@@ -191,3 +191,140 @@ export const EMPTY_SUMMARY: SpoolSummary = {
   remaining_percent: 0,
 };
 
+// --- Рабочее пространство главной страницы ---
+
+/** Тип виджета (закрытый список ядра). */
+export type WidgetKind =
+  | 'stock_summary'
+  | 'spool_detail'
+  | 'low_stock'
+  | 'material_breakdown'
+  | 'quick_actions';
+
+/** Все типы виджетов в порядке библиотеки. */
+export const WIDGET_KINDS: readonly WidgetKind[] = [
+  'stock_summary',
+  'spool_detail',
+  'low_stock',
+  'material_breakdown',
+  'quick_actions',
+];
+
+/** Единица измерения порога «заканчивающихся материалов». */
+export type ThresholdUnit = 'percent' | 'grams';
+
+/** Порог, ниже которого катушка считается заканчивающейся. */
+export interface LowStockThreshold {
+  value: number;
+  unit: ThresholdUnit;
+}
+
+/** Индивидуальные настройки экземпляра виджета. */
+export interface WidgetSettings {
+  spool_id?: string;
+  threshold?: LowStockThreshold;
+}
+
+/** Экземпляр виджета на сетке. */
+export interface WidgetInstance {
+  id: string;
+  kind: WidgetKind;
+  column: number;
+  row: number;
+  width: number;
+  height: number;
+  hidden: boolean;
+  settings: WidgetSettings;
+}
+
+/** Профиль рабочего пространства. */
+export interface DashboardProfile {
+  id: string;
+  name: string;
+  position: number;
+  widgets: WidgetInstance[];
+}
+
+/** Раскладка, которую ядро принимает на сохранение. */
+export interface DashboardLayoutInput {
+  active_profile_id: string;
+  profiles: DashboardProfile[];
+}
+
+/** Допустимые размеры типа виджета (единицы сетки). */
+export interface WidgetKindInfo {
+  kind: WidgetKind;
+  min_width: number;
+  min_height: number;
+  max_width: number;
+  max_height: number;
+  default_width: number;
+  default_height: number;
+}
+
+/** Ответ ядра с раскладкой и метаданными библиотеки. */
+export interface DashboardView extends DashboardLayoutInput {
+  kinds: WidgetKindInfo[];
+}
+
+/** Размеры по умолчанию: совпадают с `pp_domain::WidgetKind::limits`. */
+export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
+  stock_summary: {
+    kind: 'stock_summary',
+    min_width: 4,
+    min_height: 2,
+    max_width: 9,
+    max_height: 4,
+    default_width: 4,
+    default_height: 3,
+  },
+  spool_detail: {
+    kind: 'spool_detail',
+    min_width: 3,
+    min_height: 3,
+    max_width: 6,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  low_stock: {
+    kind: 'low_stock',
+    min_width: 4,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  material_breakdown: {
+    kind: 'material_breakdown',
+    min_width: 4,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  quick_actions: {
+    kind: 'quick_actions',
+    min_width: 3,
+    min_height: 2,
+    max_width: 6,
+    max_height: 3,
+    default_width: 4,
+    default_height: 2,
+  },
+};
+
+/** Число колонок рабочей сетки: совпадает с `pp_domain::GRID_COLUMNS`. */
+export const GRID_COLUMNS = 12;
+
+/** Максимальное число строк рабочей сетки. */
+export const GRID_MAX_ROWS = 48;
+
+/** Порог «заканчивающихся материалов» по умолчанию: 20 %. */
+export const DEFAULT_LOW_STOCK_THRESHOLD: LowStockThreshold = {
+  value: 20,
+  unit: 'percent',
+};
+

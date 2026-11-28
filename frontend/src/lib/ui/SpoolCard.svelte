@@ -17,11 +17,14 @@
   let {
     spool,
     locale,
+    focused = false,
     onEdit,
     onDelete,
   }: {
     spool: Spool;
     locale: LocaleCode;
+    /** Катушка открыта по ссылке из виджета главной страницы. */
+    focused?: boolean;
     onEdit: (spool: Spool) => void;
     onDelete: (spool: Spool) => void;
   } = $props();
@@ -30,7 +33,12 @@
   const empty = $derived(spool.remaining_weight_g === 0);
 </script>
 
-<article class="spool" class:spool--low={low}>
+<article
+  id="spool-{spool.id}"
+  class="spool"
+  class:spool--low={low}
+  data-focused={focused ? 'true' : 'false'}
+>
   <header class="spool__head">
     <span class="spool__material pp-label">{materialLabel(spool.material)}</span>
     <span class="spool__serial pp-label">#{spoolSerial(spool.id)}</span>
@@ -119,6 +127,11 @@
     border: 1px solid var(--pp-line);
     border-radius: var(--pp-radius);
     transition: border-color var(--pp-transition);
+  }
+
+  .spool[data-focused='true'] {
+    border-color: var(--pp-accent);
+    box-shadow: inset 0 0 0 1px var(--pp-accent);
   }
 
   .spool:hover {
