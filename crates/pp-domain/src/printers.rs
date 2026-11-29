@@ -1,4 +1,44 @@
+//! Регистрации, телеметрия и команды оборудования.
+//!
+//! Слой не знает ни про MQTT, ни про HTTP: протокол здесь — это только
+//! пометка того, как с принтером разговаривает сервис. Все границы значений
+//! команд живут в этом файле, поэтому оболочка и сервис проверяют одно и то же.
+
 use serde::{Deserialize, Serialize};
+
+use crate::error::DomainError;
+
+/// Порт Bambu Lab по локальной сети (MQTT поверх TLS с закреплённым сертификатом).
+pub const BAMBU_PORT: u16 = 8883;
+
+/// Стандартный HTTP-порт Moonraker (Klipper).
+pub const MOONRAKER_PORT: u16 = 7125;
+
+/// Максимальная скорость печати в процентах от штатной.
+pub const SPEED_MAX_PERCENT: u32 = 200;
+
+/// Максимальная температура сопла, °C.
+pub const NOZZLE_MAX_CELSIUS: u32 = 300;
+
+/// Максимальная температура стола, °C.
+pub const BED_MAX_CELSIUS: u32 = 120;
+
+/// Максимальное перемещение по оси за один шаг, мм.
+pub const JOG_MAX_MM: i32 = 50;
+
+/// Максимальная мощность вентилятора, %.
+pub const FAN_MAX_PERCENT: u32 = 100;
+
+/// Протокол связи с принтером.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrinterProtocol {
+    /// Bambu Lab: локальная сеть или облако.
+    #[default]
+    Bambu,
+    /// Klipper через HTTP API Moonraker.
+    Klipper,
+}
 
 /// Параметры зарегистрированного принтера без учётных данных.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -11,11 +51,55 @@ pub struct Printer {
 }
 
 /// Адрес принтера или ссылка на облачный аккаунт.
+///
+/// Поля `protocol` и `port` появились в 0.2.3: регистрации, сохранённые
+/// предыдущими версиями, читаются как Bambu LAN без явного порта.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PrinterConnection {
-    Local { address: std::net::IpAddr },
+    /// Принтер в локальной сети: только IP-адрес, без имён и URL.
+    Local {
+        address: std::net::IpAddr,
+        #[serde(default)]
+        protocol: PrinterProtocol,
+        /// Порт HTTP API для Klipper; у Bambu порт фиксирован протоколом.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
+    /// Облачный аккаунт Bambu Lab.
     Cloud { account_id: String },
+}
+
+impl PrinterConnection {
+    /// Протокол, по которому обслуживается подключение.
+    #[must_use]
+    pub fn protocol(&self) -> PrinterProtocol {
+        match self {
+            Self::Local { protocol, .. } => *protocol,
+            Self::Cloud { .. } => PrinterProtocol::Bambu,
+        }
+    }
+
+    /// IP-адрес локального принтера.
+    #[must_use]
+    pub fn address(&self) -> Option<std::net::IpAddr> {
+        match self {
+            Self::Local { address, .. } => Some(*address),
+            Self::Cloud { .. } => None,
+        }
+    }
+
+    /// Порт HTTP API локального принтера с учётом протокола.
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        match self {
+            Self::Local { port, protocol, .. } => match protocol {
+                PrinterProtocol::Bambu => BAMBU_PORT,
+                PrinterProtocol::Klipper => port.unwrap_or(MOONRAKER_PORT),
+            },
+            Self::Cloud { .. } => BAMBU_PORT,
+        }
+    }
 }
 
 /// Состояние транспортного соединения.
@@ -28,7 +112,42 @@ pub enum ConnectionState {
     AuthenticationRequired,
 }
 
-/// Последние измерения и параметры текущего задания.
+/// Катушка в системе автоматической подачи материала.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AmsTray {
+    /// Номер слота внутри юнита.
+    pub slot: u8,
+    /// Материал, например `PLA`.
+    pub material: Option<String>,
+    /// Цвет в формате `#RRGGBB`.
+    pub color: Option<String>,
+    /// Остаток в процентах; `None`, если принтер его не сообщает.
+    pub remaining_percent: Option<u8>,
+    /// Выбрана ли катушка для следующей печати.
+    pub active: bool,
+}
+
+/// Юнит автоматической подачи материала (AMS).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AmsUnit {
+    /// Номер юнита, начиная с нуля.
+    pub index: u8,
+    /// Влажность внутри юнита, %.
+    pub humidity: Option<u8>,
+    /// Температура внутри юнита, °C.
+    pub temperature: Option<f64>,
+    /// Катушки юнита.
+    pub trays: Vec<AmsTray>,
+}
+
+/// Состояние системы автоматической подачи материала.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AmsState {
+    /// Юниты AMS.
+    pub units: Vec<AmsUnit>,
+}
+
+/// Параметры, которые принтер отдаёт в телеметрии.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Telemetry {
     pub state: Option<String>,
@@ -48,6 +167,25 @@ pub struct Telemetry {
     pub chamber_fan_level: Option<u8>,
     pub print_error: Option<u32>,
     pub hms_codes: Option<Vec<u32>>,
+    /// AMS присутствует только у части моделей и прошивок.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ams: Option<AmsState>,
+}
+
+/// Что умеет конкретный принтер при текущем состоянии прошивки.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PrinterCapabilities {
+    /// Доступен кадр с камеры.
+    pub camera: bool,
+    /// Есть система автоматической подачи материала.
+    pub ams: bool,
+    /// Поддерживаются команды управления печатью.
+    pub controls: bool,
+    /// Поддерживается парковка и ручное перемещение стола.
+    pub jog: bool,
+    /// Макросы, которые разрешено запускать (только известные принтеру).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macros: Vec<String>,
 }
 
 /// Состояние принтера для интерфейса и потребителей телеметрии.
@@ -58,4 +196,235 @@ pub struct PrinterSnapshot {
     pub stale: bool,
     pub received_at: Option<chrono::DateTime<chrono::Utc>>,
     pub telemetry: Telemetry,
+    /// Возможности принтера; заполняются сервисом по данным прошивки.
+    #[serde(default)]
+    pub capabilities: PrinterCapabilities,
+}
+
+/// Нагреватель, которым управляет команда.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Heater {
+    Nozzle,
+    Bed,
+}
+
+/// Ось ручного перемещения.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// Типизированная команда принтеру.
+///
+/// Свободный G-code снаружи не принимается: список команд закрытый, поэтому
+/// ошибочная или вредоносная строка не может попасть на оборудование.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum PrinterCommand {
+    Pause,
+    Resume,
+    Stop,
+    SetSpeed { percent: u32 },
+    SetTemperature { heater: Heater, celsius: u32 },
+    Home,
+    Jog { axis: Axis, distance_mm: i32 },
+    SetFan { percent: u32 },
+    RunMacro { name: String },
+}
+
+impl PrinterCommand {
+    /// Проверяет границы значений команды.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает [`DomainError::InvalidPrinter`], если значение вне диапазона
+    /// или имя макроса содержит недопустимые символы.
+    pub fn validate(&self) -> Result<(), DomainError> {
+        match self {
+            Self::SetSpeed { percent } if !(1..=SPEED_MAX_PERCENT).contains(percent) => {
+                Err(invalid(
+                    "command.percent",
+                    format!("скорость: допустимо 1–{SPEED_MAX_PERCENT} %"),
+                ))
+            }
+            Self::SetTemperature { heater, celsius } => {
+                let max = match heater {
+                    Heater::Nozzle => NOZZLE_MAX_CELSIUS,
+                    Heater::Bed => BED_MAX_CELSIUS,
+                };
+                if *celsius > max {
+                    return Err(invalid(
+                        "command.celsius",
+                        format!("температура: допустимо не выше {max} °C"),
+                    ));
+                }
+                Ok(())
+            }
+            Self::Jog { distance_mm, .. }
+                if distance_mm.unsigned_abs() > JOG_MAX_MM.unsigned_abs() =>
+            {
+                Err(invalid(
+                    "command.distance_mm",
+                    format!("перемещение: допустимо не больше {JOG_MAX_MM} мм"),
+                ))
+            }
+            Self::Jog { distance_mm, .. } if *distance_mm == 0 => Err(invalid(
+                "command.distance_mm",
+                "перемещение не может быть нулевым".to_owned(),
+            )),
+            Self::SetFan { percent } if *percent > FAN_MAX_PERCENT => Err(invalid(
+                "command.percent",
+                format!("вентилятор: допустимо 0–{FAN_MAX_PERCENT} %"),
+            )),
+            Self::RunMacro { name } => validate_macro(name),
+            _ => Ok(()),
+        }
+    }
+
+    /// Требует ли команда простоя оборудования.
+    ///
+    /// Парковка и ручное перемещение во время печати запрещены: это сломало бы
+    /// задание и могло бы повредить модель.
+    #[must_use]
+    pub fn needs_idle(&self) -> bool {
+        matches!(self, Self::Home | Self::Jog { .. } | Self::RunMacro { .. })
+    }
+
+    /// Стабильный машинный код для журнала и ответов API.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+            Self::Stop => "stop",
+            Self::SetSpeed { .. } => "set_speed",
+            Self::SetTemperature { .. } => "set_temperature",
+            Self::Home => "home",
+            Self::Jog { .. } => "jog",
+            Self::SetFan { .. } => "set_fan",
+            Self::RunMacro { .. } => "run_macro",
+        }
+    }
+}
+
+fn validate_macro(name: &str) -> Result<(), DomainError> {
+    let valid = !name.is_empty()
+        && name.len() <= 48
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    if valid {
+        Ok(())
+    } else {
+        Err(invalid(
+            "command.name",
+            "макрос: допустимы заглавные латинские буквы, цифры и подчёркивание".to_owned(),
+        ))
+    }
+}
+
+pub(crate) fn invalid(field: &'static str, reason: String) -> DomainError {
+    DomainError::InvalidPrinter { field, reason }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_local_registration_reads_as_bambu() {
+        let raw = r#"{"type":"local","address":"192.168.1.20"}"#;
+        let connection: PrinterConnection = serde_json::from_str(raw).expect("registration");
+        assert_eq!(connection.protocol(), PrinterProtocol::Bambu);
+        assert_eq!(connection.port(), BAMBU_PORT);
+    }
+
+    #[test]
+    fn klipper_registration_keeps_port_and_protocol() {
+        let raw = r#"{"type":"local","address":"192.168.1.30","protocol":"klipper","port":7125}"#;
+        let connection: PrinterConnection = serde_json::from_str(raw).expect("registration");
+        assert_eq!(connection.protocol(), PrinterProtocol::Klipper);
+        assert_eq!(
+            connection.address().map(|address| address.to_string()),
+            Some("192.168.1.30".into())
+        );
+        assert_eq!(connection.port(), MOONRAKER_PORT);
+    }
+
+    #[test]
+    fn commands_reject_out_of_range_values() {
+        assert!(PrinterCommand::SetSpeed { percent: 0 }.validate().is_err());
+        assert!(PrinterCommand::SetSpeed { percent: 200 }.validate().is_ok());
+        assert!(
+            PrinterCommand::SetTemperature {
+                heater: Heater::Nozzle,
+                celsius: 301
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PrinterCommand::SetTemperature {
+                heater: Heater::Bed,
+                celsius: 120
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            PrinterCommand::Jog {
+                axis: Axis::Z,
+                distance_mm: 51
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PrinterCommand::Jog {
+                axis: Axis::Z,
+                distance_mm: 0
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(PrinterCommand::SetFan { percent: 101 }.validate().is_err());
+    }
+
+    #[test]
+    fn macros_are_restricted_to_safe_names() {
+        assert!(
+            PrinterCommand::RunMacro {
+                name: "PRINT_START".into()
+            }
+            .validate()
+            .is_ok()
+        );
+        for name in ["", "print_start", "G1 X10", "M104 S200; M140 S60", "A/B"] {
+            assert!(
+                PrinterCommand::RunMacro { name: name.into() }
+                    .validate()
+                    .is_err(),
+                "macro {name:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn command_codes_are_stable() {
+        assert_eq!(PrinterCommand::Pause.code(), "pause");
+        assert_eq!(
+            PrinterCommand::SetTemperature {
+                heater: Heater::Bed,
+                celsius: 60
+            }
+            .code(),
+            "set_temperature"
+        );
+        assert!(PrinterCommand::Home.needs_idle());
+        assert!(!PrinterCommand::Pause.needs_idle());
+    }
 }

@@ -3,10 +3,16 @@ use std::{convert::Infallible, net::IpAddr};
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
-    response::sse::{Event, KeepAlive, Sse},
+    http::{StatusCode, header},
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
 };
-use pp_domain::printers::{Printer, PrinterSnapshot};
+use pp_domain::{
+    printer_workspace::PrinterWorkspace,
+    printers::{Printer, PrinterCommand, PrinterSnapshot},
+};
 use pp_service::{
     printer_cloud::{CloudInput, CloudResult},
     printers::{PrinterError, PrinterInput, PrinterService},
@@ -31,6 +37,8 @@ fn error(error: PrinterError) -> ApiError {
                 PrinterError::Tls => "printer_tls",
                 PrinterError::Network => "printer_network",
                 PrinterError::Timeout => "printer_timeout",
+                PrinterError::Unsupported => "printer_unsupported",
+                PrinterError::Busy => "printer_busy",
                 _ => "validation_error",
             },
             message: other.to_string(),
@@ -127,6 +135,67 @@ pub(crate) async fn cloud(
         .await
         .map(Json)
         .map_err(error)
+}
+
+pub(crate) async fn read(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Json<PrinterSnapshot>, ApiError> {
+    service(&state)?.snapshot(&id).map(Json).map_err(error)
+}
+
+pub(crate) async fn command(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    input: Result<Json<PrinterCommand>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .command(&id, body(input)?)
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn camera(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let frame = service(&state)?.camera_frame(&id).await.map_err(error)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        frame,
+    )
+        .into_response())
+}
+
+pub(crate) async fn workspace(
+    State(state): State<ApiState>,
+) -> Result<Json<PrinterWorkspace>, ApiError> {
+    service(&state)?.workspace().await.map(Json).map_err(error)
+}
+
+pub(crate) async fn save_workspace(
+    State(state): State<ApiState>,
+    input: Result<Json<PrinterWorkspace>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<PrinterWorkspace>, ApiError> {
+    let workspace = body(input)?;
+    workspace
+        .validate()
+        .map_err(|cause| ApiError::validation(cause.to_string()))?;
+    let service = service(&state)?;
+    service.save_workspace(&workspace).await.map_err(error)?;
+    Ok(Json(workspace))
+}
+
+pub(crate) async fn reset_workspace(
+    State(state): State<ApiState>,
+) -> Result<Json<PrinterWorkspace>, ApiError> {
+    let service = service(&state)?;
+    service.reset_workspace().await.map_err(error)?;
+    service.workspace().await.map(Json).map_err(error)
 }
 
 fn body<T>(input: Result<Json<T>, axum::extract::rejection::JsonRejection>) -> Result<T, ApiError> {

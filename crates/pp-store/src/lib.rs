@@ -21,3 +21,5 @@ pub const MIGRATIONS_DIR: &str = "migrations";
 
 /// Репозиторий принтеров.
 pub mod printers;
+/// Репозиторий компоновки рабочего места принтера.
+pub mod printers_workspace;

@@ -48,6 +48,24 @@ pub enum DomainError {
         /// Причина отказа в человекочитаемом виде.
         reason: String,
     },
+
+    /// Поле принтера или команды не прошло валидацию.
+    #[error("invalid printer field `{field}`: {reason}")]
+    InvalidPrinter {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
+
+    /// Раскладка рабочего места принтера нарушает инварианты сетки.
+    #[error("invalid printer workspace field `{field}`: {reason}")]
+    InvalidPrinterWorkspace {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
 }
 
 impl DomainError {
@@ -58,7 +76,9 @@ impl DomainError {
             Self::UnknownSetting { .. }
             | Self::InvalidSettingValue { .. }
             | Self::InvalidSpool { .. }
-            | Self::InvalidDashboard { .. } => "validation_error",
+            | Self::InvalidDashboard { .. }
+            | Self::InvalidPrinter { .. }
+            | Self::InvalidPrinterWorkspace { .. } => "validation_error",
             Self::SpoolNotFound { .. } => "not_found",
         }
     }

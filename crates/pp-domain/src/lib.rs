@@ -24,5 +24,7 @@ pub use spool::{
 };
 pub use version::{API_VERSION, APP_NAME, APP_VERSION, SETTINGS_SCHEMA_VERSION, build_target};
 
+/// Модульная компоновка рабочего места принтера.
+pub mod printer_workspace;
 /// Регистрации и телеметрия оборудования.
 pub mod printers;
