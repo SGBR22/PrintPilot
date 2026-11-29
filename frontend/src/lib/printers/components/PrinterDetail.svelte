@@ -10,6 +10,7 @@
     moveWidget,
     PRINTER_WIDGET_LIBRARY,
     removeWidget,
+    showWidget,
     type WidgetRect,
   } from '../layout';
   import { historyFor, printersState, resetWorkspace, updateWorkspace } from '../store.svelte';
@@ -46,7 +47,9 @@
   const active = $derived(
     ['RUNNING', 'PREPARE', 'PAUSE'].includes((snapshot.telemetry.state ?? '').toUpperCase()),
   );
-  const present = $derived(new Set(workspace?.widgets.map((widget) => widget.kind) ?? []));
+  const present = $derived(
+    new Set(workspace?.widgets.filter((widget) => !widget.hidden).map((widget) => widget.kind) ?? []),
+  );
   const available = $derived(
     PRINTER_WIDGET_LIBRARY.filter(
       (definition) =>
@@ -66,7 +69,10 @@
   }
 
   function add(kind: PrinterWidget['kind']) {
-    if (workspace) updateWorkspace(addWidget(workspace, kind));
+    if (!workspace) return;
+    // Скрытый по умолчанию виджет возвращается на сетку, а не дублируется.
+    const hidden = workspace.widgets.find((widget) => widget.kind === kind && widget.hidden);
+    updateWorkspace(hidden ? showWidget(workspace, hidden) : addWidget(workspace, kind));
   }
 </script>
 
