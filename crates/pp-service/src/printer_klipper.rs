@@ -95,6 +95,7 @@ pub(crate) async fn discover(
                 let sensor = sensor.trim();
                 if sensor.to_ascii_lowercase().contains("chamber")
                     && profile.chamber_object.is_none()
+                    && encode_object(name).is_some()
                 {
                     profile.chamber_object = Some(name.to_owned());
                 }
@@ -132,7 +133,9 @@ pub(crate) async fn query(
         .map(|object| (*object).to_owned())
         .collect::<Vec<_>>();
     if let Some(extra) = &profile.chamber_object {
-        query.push(extra.clone());
+        if let Some(encoded) = encode_object(extra) {
+            query.push(encoded);
+        }
     }
     let url = format!("{base}/printer/objects/query?{}", query.join("&"));
     let value = get_json(client, &url, api_key).await?;
@@ -310,10 +313,25 @@ pub(crate) async fn snapshot(
         });
     }
     let bytes = response.bytes().await.map_err(http_error)?;
-    if bytes.len() < 2 || bytes.len() > SNAPSHOT_MAX_BYTES || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+    let jpeg = bytes.starts_with(&[0xFF, 0xD8]);
+    let png = bytes.starts_with(&[0x89, b'P', b'N', b'G']);
+    if bytes.len() < 8 || bytes.len() > SNAPSHOT_MAX_BYTES || !(jpeg || png) {
         return Err(PrinterError::Invalid);
     }
     Ok(bytes.to_vec())
+}
+
+/// Кодирует имя объекта Moonraker для query-строки.
+///
+/// Имена берутся из ответа самого принтера, но всё равно проверяются:
+/// в запрос не должно попасть ничего, кроме безопасных символов.
+fn encode_object(name: &str) -> Option<String> {
+    let safe = !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b' ' | b':')
+        });
+    safe.then(|| name.replace(' ', "%20"))
 }
 
 async fn get_json(
@@ -497,6 +515,18 @@ mod tests {
         assert!(!same_host("http://user@192.168.1.30/snapshot", &row));
         assert!(!same_host("rtsp://192.168.1.30/stream", &row));
         assert!(!same_host("not a url", &row));
+    }
+
+    #[test]
+    fn chamber_object_names_are_encoded_safely() {
+        assert_eq!(
+            encode_object("temperature_sensor chamber").as_deref(),
+            Some("temperature_sensor%20chamber")
+        );
+        assert!(encode_object("temperature_sensor_case1").is_some());
+        assert!(encode_object("bad&object").is_none());
+        assert!(encode_object("bad?object").is_none());
+        assert!(encode_object("").is_none());
     }
 
     #[test]
