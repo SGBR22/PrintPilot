@@ -13,6 +13,17 @@ export type RouteId = (typeof ROUTES)[number] | 'not-found';
 /** Маршрут по умолчанию при пустом хеше. */
 export const DEFAULT_ROUTE: RouteId = 'dashboard';
 
+/** Приводит хеш к нормализованной строке без ведущего `#/`. */
+function normalize(hash: string): string {
+  return (
+    hash
+      .replace(/^#\/?/, '')
+      .split('?')[0]
+      ?.trim()
+      .toLowerCase() ?? ''
+  );
+}
+
 /**
  * Разбирает хеш в идентификатор маршрута.
  *
@@ -20,16 +31,32 @@ export const DEFAULT_ROUTE: RouteId = 'dashboard';
  * и кнопка «назад» в браузере возвращает к общим настройкам.
  */
 export function parseHash(hash: string): RouteId {
-  const raw =
-    hash
-      .replace(/^#\/?/, '')
-      .split('?')[0]
-      ?.trim()
-      .toLowerCase() ?? '';
+  const raw = normalize(hash);
 
   if (raw === '') return DEFAULT_ROUTE;
   if (raw === 'settings/diagnostics') return 'settings-diagnostics';
+  // Рабочее место принтера — тот же раздел: парк и карточка принтера
+  // отличаются только наличием идентификатора.
+  if (raw.startsWith('printers/')) return 'printers';
   return (ROUTES as readonly string[]).includes(raw) ? (raw as RouteId) : 'not-found';
+}
+
+/** Идентификатор принтера из адреса `#/printers/{id}`; иначе `null`. */
+export function parsePrinterId(hash: string): string | null {
+  const raw = hash.replace(/^#\/?/, '').split('?')[0]?.trim() ?? '';
+  const match = /^printers\/([^/]+)$/i.exec(raw);
+  if (!match?.[1]) return null;
+  try {
+    const id = decodeURIComponent(match[1]);
+    return id.length > 0 && id.length <= 64 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ссылка на рабочее место конкретного принтера. */
+export function printerHref(id: string): string {
+  return `#/printers/${encodeURIComponent(id)}`;
 }
 
 /** Ссылка для навигации. */

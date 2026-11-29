@@ -1,0 +1,68 @@
+<script lang="ts">
+  import type { PrinterSnapshot } from '$lib/api/printers';
+  import { getLocale, t } from '$lib/i18n';
+
+  import { connectionLabel, printerAddress, stateLabel } from '../format';
+
+  let { snapshot }: { snapshot: PrinterSnapshot } = $props();
+  const printer = $derived(snapshot.printer);
+
+  const reported = $derived(
+    snapshot.received_at
+      ? new Date(snapshot.received_at).toLocaleString(getLocale())
+      : '—',
+  );
+
+  const errors = $derived(
+    [snapshot.telemetry.print_error, ...(snapshot.telemetry.hms_codes ?? [])]
+      .filter((value): value is number => typeof value === 'number' && value !== 0)
+      .map((value) => `0x${value.toString(16)}`)
+      .join(', '),
+  );
+</script>
+
+<dl class="info">
+  <div><dt>{t('printers.name')}</dt><dd>{printer.name}</dd></div>
+  <div><dt>{t('printers.model')}</dt><dd>{printer.model ?? connectionLabel(snapshot)}</dd></div>
+  <div><dt>{t('printers.serial')}</dt><dd>{printer.serial}</dd></div>
+  <div><dt>{t('printers.protocol')}</dt><dd>{connectionLabel(snapshot)}</dd></div>
+  <div><dt>{t('printers.address')}</dt><dd>{printerAddress(snapshot)}</dd></div>
+  <div><dt>{t('printers.state')}</dt><dd>{stateLabel(snapshot.telemetry.state)}</dd></div>
+  <div><dt>{t('printers.last_report')}</dt><dd>{reported}</dd></div>
+  <div><dt>{t('printers.errors')}</dt><dd>{errors || '—'}</dd></div>
+</dl>
+
+<style>
+  .info {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    height: 100%;
+    align-content: start;
+    font-size: var(--pp-text-small);
+  }
+
+  .info div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: var(--pp-space-2);
+    border-bottom: 1px solid var(--pp-line);
+    padding-block-end: 3px;
+  }
+
+  dt {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-family: var(--pp-font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
