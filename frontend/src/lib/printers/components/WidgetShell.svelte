@@ -1,0 +1,172 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+
+  import { t } from '$lib/i18n';
+
+  let {
+    index,
+    code,
+    title,
+    editing = false,
+    onremove,
+    ondragstart,
+    onresizestart,
+    children,
+  }: {
+    index: string;
+    code: string;
+    title: string;
+    editing?: boolean;
+    onremove?: () => void;
+    ondragstart?: (event: PointerEvent) => void;
+    onresizestart?: (event: PointerEvent) => void;
+    children?: Snippet;
+  } = $props();
+
+  let header = $state<HTMLElement | null>(null);
+
+  // Перетаскивание включается только в режиме настройки. Слушатель снимается
+  // вместе с режимом, чтобы обычный клик по шапке не начинал drag.
+  $effect(() => {
+    const node = header;
+    if (!node || !editing || !ondragstart) return undefined;
+    const handler = (event: PointerEvent) => ondragstart?.(event);
+    node.addEventListener('pointerdown', handler);
+    return () => node.removeEventListener('pointerdown', handler);
+  });
+</script>
+
+<section class="widget" class:is-editing={editing}>
+  <header class="widget__head" bind:this={header}>
+    <span class="widget__index">{index}</span>
+    <h3 class="widget__title">{title}</h3>
+    <span class="widget__code">{code}</span>
+    {#if editing && onremove}
+      <button
+        type="button"
+        class="widget__remove"
+        title={t('printers.remove')}
+        aria-label={t('printers.remove')}
+        onpointerdown={(event) => event.stopPropagation()}
+        onclick={onremove}>×</button
+      >
+    {/if}
+  </header>
+  <div class="widget__body">
+    {@render children?.()}
+  </div>
+  {#if editing && onresizestart}
+    <span
+      class="widget__resize"
+      aria-hidden="true"
+      onpointerdown={onresizestart}
+    ></span>
+  {/if}
+</section>
+
+<style>
+  .widget {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    background: var(--pp-surface);
+    border: 1px solid var(--pp-line);
+    border-radius: var(--pp-radius);
+    overflow: hidden;
+    transition:
+      border-color var(--pp-transition),
+      background var(--pp-transition),
+      transform var(--pp-transition);
+  }
+
+  .widget:hover {
+    border-color: var(--pp-line-strong);
+  }
+
+  .widget.is-editing {
+    border-style: dashed;
+    border-color: var(--pp-line-strong);
+  }
+
+  .widget__head {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    padding: var(--pp-space-2) var(--pp-space-3);
+    border-bottom: 1px solid var(--pp-line);
+    background: var(--pp-surface-2);
+    cursor: default;
+  }
+
+  .is-editing .widget__head {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .widget__index {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--pp-ink-muted);
+  }
+
+  .widget__title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-family: var(--pp-font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .widget__code {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: var(--pp-ink-muted);
+  }
+
+  .widget__remove {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: 50%;
+    font-family: var(--pp-font-mono);
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .widget__remove:hover {
+    border-color: var(--pp-accent);
+    color: var(--pp-accent);
+  }
+
+  .widget__body {
+    flex: 1;
+    min-height: 0;
+    padding: var(--pp-space-3);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+
+  .widget__resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background:
+      linear-gradient(135deg, transparent 48%, var(--pp-line-strong) 50%, transparent 56%),
+      linear-gradient(135deg, transparent 68%, var(--pp-line-strong) 70%, transparent 76%);
+  }
+</style>

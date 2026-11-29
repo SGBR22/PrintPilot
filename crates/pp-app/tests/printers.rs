@@ -213,3 +213,114 @@ async fn printer_registrations_survive_restart_without_disclosing_secrets() {
         assert!(!data.contains(ACCESS_CODE));
     }
 }
+
+#[tokio::test]
+async fn workspace_and_commands_are_validated_at_the_boundary() {
+    // Хранилище секретов здесь не нужно: Klipper-принтер создаётся без API key.
+    // Глобальный keyring-билдер не трогаем, чтобы не мешать соседнему тесту.
+    let dir = tempfile::tempdir().expect("isolated profile");
+    let config = CoreConfig::default()
+        .data_dir(dir.path())
+        .log_filter("error");
+    let client = Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("client");
+    let core = bootstrap(config).await.expect("core");
+
+    // Пустой профиль получает раскладку по умолчанию, а не ошибку.
+    let default: Value = request(&client, &core, Method::GET, "/workspace")
+        .send()
+        .await
+        .expect("workspace")
+        .json()
+        .await
+        .expect("default workspace");
+    let widgets = default["widgets"].as_array().expect("widgets");
+    assert_eq!(widgets.len(), 8);
+
+    // Пересечение виджетов не проходит валидацию на границе API.
+    let invalid = json!({"widgets": [
+        {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 6, "height": 3},
+        {"id": "b", "kind": "chart", "column": 2, "row": 1, "width": 6, "height": 3}
+    ]});
+    assert_eq!(
+        request(&client, &core, Method::PUT, "/workspace")
+            .json(&invalid)
+            .send()
+            .await
+            .expect("invalid workspace")
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let custom = json!({"widgets": [
+        {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 6, "height": 3},
+        {"id": "b", "kind": "camera", "column": 6, "row": 0, "width": 6, "height": 4}
+    ]});
+    assert_eq!(
+        request(&client, &core, Method::PUT, "/workspace")
+            .json(&custom)
+            .send()
+            .await
+            .expect("save workspace")
+            .status(),
+        StatusCode::OK
+    );
+    let stored: Value = request(&client, &core, Method::GET, "/workspace")
+        .send()
+        .await
+        .expect("read workspace")
+        .json()
+        .await
+        .expect("stored workspace");
+    let stored_widgets = stored["widgets"].as_array().expect("widgets");
+    assert_eq!(stored_widgets.len(), 2);
+    assert_eq!(stored_widgets[1]["kind"], "camera");
+    assert_eq!(stored_widgets[1]["column"], 6);
+    let reset: Value = request(&client, &core, Method::POST, "/workspace/reset")
+        .send()
+        .await
+        .expect("reset workspace")
+        .json()
+        .await
+        .expect("reset body");
+    assert_eq!(reset["widgets"].as_array().expect("widgets").len(), 8);
+
+    // Klipper-принтер без учётных данных: только IP и порт.
+    let klipper = json!({
+        "name": "Voron", "serial": "", "model": "Klipper",
+        "connection": { "type": "local", "address": "127.0.0.1", "protocol": "klipper", "port": 7125 }
+    });
+    let created = request(&client, &core, Method::POST, "")
+        .json(&klipper)
+        .send()
+        .await
+        .expect("create klipper");
+    assert_eq!(created.status(), StatusCode::OK);
+    let printer: Value = created.json().await.expect("printer");
+    let id = printer["id"].as_str().expect("id").to_owned();
+    assert_eq!(printer["serial"], "KLIPPER127001");
+
+    let command = format!("/{id}/command");
+    assert_eq!(
+        request(&client, &core, Method::POST, &command)
+            .json(&json!({"command": "set_speed", "percent": 0}))
+            .send()
+            .await
+            .expect("bad command")
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        request(&client, &core, Method::POST, "/missing/command")
+            .json(&json!({"command": "pause"}))
+            .send()
+            .await
+            .expect("unknown printer")
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    core.shutdown().await.expect("shutdown");
+}

@@ -17,8 +17,11 @@ pub use settings_service::{SettingsService, SettingsView};
 pub use spool_service::{SpoolListView, SpoolService, SpoolSummary, SpoolView};
 pub use system_service::{DbHealth, HealthReport, SystemDescriptor, SystemReport, SystemService};
 
+/// Транспорт Bambu Lab: MQTT, команды и камера.
+mod printer_bambu;
 /// Авторизация Bambu Cloud.
 pub mod printer_cloud;
-mod printer_transport;
+/// Транспорт Klipper через HTTP API Moonraker.
+mod printer_klipper;
 /// Подключения и регистрации оборудования.
 pub mod printers;

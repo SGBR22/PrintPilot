@@ -1,318 +1,313 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorMessage } from '$lib/api/errors';
-  import { getLocale, t, type TranslationKey } from '$lib/i18n';
-  import { checkPrinter, deletePrinter, getPrinterCertificate, loginPrinterCloud, savePrinter, watchPrinters } from '$lib/api/client';
-  import type { CloudResult, PrinterInput, PrinterSnapshot } from '$lib/api/printers';
 
-  let printers = $state<PrinterSnapshot[]>([]);
-  let selectedId = $state('');
-  let selected = $derived(printers.find(({ printer }) => printer.id === selectedId));
-  let online = $state(false);
-  let form = $state(false);
-  let editing = $state('');
-  let mode = $state<'local' | 'cloud'>('local');
-  let name = $state('');
-  let serial = $state('');
-  let model = $state('');
-  let address = $state('');
-  let originalAddress = $state('');
-  let accessCode = $state('');
-  let pin = $state('');
-  let trustedPin = $state(false);
-  let account = $state('');
-  let accountId = $state('');
-  let password = $state('');
-  let code = $state('');
-  let china = $state(false);
-  let cloud = $state<CloudResult>();
-  let busy = $state(false);
+  import { navigate, routerState } from '$app/router.svelte';
+  import { deletePrinter } from '$lib/api/client';
+  import { errorMessage } from '$lib/api/errors';
+  import type { Printer, PrinterSnapshot } from '$lib/api/printers';
+  import { t } from '$lib/i18n';
+  import AddPrinterDialog from '$lib/printers/components/AddPrinterDialog.svelte';
+  import FleetCard from '$lib/printers/components/FleetCard.svelte';
+  import PrinterDetail from '$lib/printers/components/PrinterDetail.svelte';
+  import {
+    findSnapshot,
+    loadWorkspace,
+    printersState,
+    startPrinterStream,
+  } from '$lib/printers/store.svelte';
+
+  let dialog = $state<{ snapshot?: PrinterSnapshot; reauth?: boolean } | null>(null);
+  let askAnother = $state(false);
   let error = $state('');
-  let phase = $state<'' | 'checking' | 'saving' | 'signing_in'>('');
-  let removing = $state(false);
+  let deleting = $state(false);
 
   onMount(() => {
-    const controller = new AbortController();
-    void watchPrinters(controller.signal, (result) => {
-      online = result !== null;
-      if (result) printers = result;
-    });
-    return () => controller.abort();
+    const stop = startPrinterStream();
+    void loadWorkspace();
+    return stop;
   });
 
-  function open(snapshot?: PrinterSnapshot, reauth = false) {
-    const printer = snapshot?.printer;
-    const connection = printer?.connection;
-    editing = printer?.id ?? '';
-    mode = reauth ? 'cloud' : connection?.type ?? 'local';
-    name = printer?.name ?? '';
-    serial = printer?.serial ?? '';
-    model = printer?.model ?? '';
-    address = connection?.type === 'local' ? connection.address : '';
-    originalAddress = address;
-    accountId = !reauth && connection?.type === 'cloud' ? connection.account_id : '';
-    china = connection?.type === 'cloud' && connection.account_id.startsWith('china:');
-    accessCode = password = code = pin = '';
-    trustedPin = false;
-    error = phase = '';
-    cloud = undefined;
-    form = true;
-  }
+  const detail = $derived(routerState.printerId ? findSnapshot(routerState.printerId) : undefined);
+  const fleet = $derived(printersState.snapshots);
 
-  async function operation(step: Exclude<typeof phase, ''>, action: () => Promise<void>) {
-    busy = true;
-    phase = step;
-    error = '';
-    try { await action(); }
-    catch (cause) { error = errorMessage(cause); }
-    finally { busy = false; phase = ''; }
-  }
-
-  function input(): PrinterInput {
-    return {
-      name, serial, model: model || null,
-      connection: mode === 'local' ? { type: 'local', address } : { type: 'cloud', account_id: accountId },
-      access_code: mode === 'local' && accessCode ? accessCode : undefined,
-      tls_pin: mode === 'local' && trustedPin ? pin : undefined,
-    };
-  }
-
-  async function signIn(byCode = false) {
-    try {
-      cloud = await loginPrinterCloud(cloud?.status === 'verify'
-        ? { step: 'verify', challenge: cloud.challenge, code }
-        : { step: 'login', account, password: byCode ? '' : password, china });
-      if (cloud.status === 'ready' && editing) {
-        const device = cloud.devices.find((item) => item.serial.toUpperCase() === serial.toUpperCase());
-        if (device) accountId = cloud.account_id;
-        else { cloud = undefined; error = t('printers.wrong_account'); }
-      }
-    } finally {
-      password = code = '';
-    }
-  }
-
-  async function submit() {
-    // Новый принтер, смена адреса или новый код доступа требуют заново
-    // получить отпечаток сертификата и подтвердить доверие к нему.
-    const addressChanged = mode === 'local' && address !== originalAddress;
-    if (mode === 'local' && !trustedPin && (!editing || addressChanged || accessCode)) {
-      if (!pin) {
-        await operation('checking', async () => { pin = await getPrinterCertificate(address); });
-        return;
-      }
+  function saved(printer: Printer) {
+    const others = printersState.snapshots.some((snapshot) => snapshot.printer.id !== printer.id);
+    dialog = null;
+    // Единственный принтер открывается сразу: пользователю не нужен лишний
+    // экран выбора между одним и тем же.
+    if (!others) {
+      navigate('printers', printer.id);
       return;
     }
-    const data = input();
-    if (!editing || data.access_code || (data.connection.type === 'cloud' && cloud?.status === 'ready')) {
-      let verified = false;
-      await operation('checking', async () => { await checkPrinter(data); verified = true; });
-      if (!verified) return;
-    }
-    await operation('saving', async () => {
-      const saved = await savePrinter(data, editing || undefined);
-      selectedId = saved.id;
-      accessCode = password = code = '';
-      form = false;
-    });
+    askAnother = true;
   }
 
-  const states: Record<string, TranslationKey> = {
-    IDLE: 'printers.state_idle',
-    RUNNING: 'printers.state_running',
-    PREPARE: 'printers.state_prepare',
-    PAUSE: 'printers.state_pause',
-    FINISH: 'printers.state_finish',
-    FAILED: 'printers.state_failed',
-  };
-  const printState = (value: string | null) => value ? (states[value] ? t(states[value]) : value) : '—';
-
-  const measure = (value: number | null, suffix = '') => value === null ? '—' : `${value}${suffix}`;
+  async function remove(snapshot: PrinterSnapshot) {
+    if (deleting) return;
+    deleting = true;
+    error = '';
+    try {
+      await deletePrinter(snapshot.printer.id);
+      navigate('printers');
+    } catch (cause) {
+      error = errorMessage(cause);
+    } finally {
+      deleting = false;
+    }
+  }
 </script>
 
-<section class="pp-page">
-  <header class="pp-page__header">
-    <h1 class="pp-page__title">{t('printers.title')}</h1>
-    <p class="pp-page__subtitle">{t('printers.subtitle')}</p>
-    <div class="actions"><button type="button" onclick={() => open()} disabled={busy}>{t('printers.add')}</button></div>
-  </header>
-
-  {#if !online}<p role="status">{t('printers.offline')}</p>{/if}
-
-  {#if form}
-    <form class="panel editor" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <h2>{t(editing ? 'printers.edit' : 'printers.add')}</h2>
-      {#if !editing}
-        <label>{t('printers.method')}
-          <select bind:value={mode} disabled={busy}>
-            <option value="local">{t('printers.local')}</option>
-            <option value="cloud">Bambu Cloud</option>
-          </select>
-        </label>
-      {/if}
-
-      {#if mode === 'cloud' && !accountId}
-        {#if cloud?.status === 'verify'}
-          <label>{t(cloud.method === 'totp' ? 'printers.totp' : cloud.method === 'sms' ? 'printers.sms_code' : 'printers.email_code')}
-            <input bind:value={code} autocomplete="one-time-code" inputmode="numeric" maxlength="6" />
-          </label>
-          <button type="button" disabled={busy || code.length !== 6} onclick={() => operation('signing_in', () => signIn())}>{t('printers.verify')}</button>
-          <button type="button" disabled={busy} onclick={() => { cloud = undefined; error = ''; }}>{t('printers.reset_login')}</button>
-        {:else if cloud?.status === 'ready'}
-          {#if !cloud.devices.length}<p>{t('printers.no_devices')}</p>{/if}
-          {#each cloud.devices as device (device.serial)}
-            <button type="button" onclick={() => {
-              if (cloud?.status !== 'ready') return;
-              accountId = cloud.account_id;
-              name = device.name; serial = device.serial; model = device.model ?? '';
-            }}>{device.name} · {device.serial}</button>
-          {/each}
-        {:else}
-          <label>{t('printers.account')}<input bind:value={account} autocomplete="username" /></label>
-          <label>{t('printers.password')}<input type="password" bind:value={password} autocomplete="current-password" /></label>
-          <label class="inline"><input type="checkbox" bind:checked={china} />{t('printers.china')}</label>
-          <button type="button" disabled={busy || !account || !password} onclick={() => operation('signing_in', () => signIn())}>{t('printers.login')}</button>
-          <button type="button" disabled={busy || !account} onclick={() => operation('signing_in', () => signIn(true))}>{t('printers.email_login')}</button>
-        {/if}
-      {:else}
-        <label>{t('printers.name')}<input bind:value={name} maxlength="128" required /></label>
-        <label>{t('printers.model')}<input bind:value={model} maxlength="80" /></label>
-        <label>{t('printers.serial')}<input bind:value={serial} maxlength="64" required readonly={mode === 'cloud'} /></label>
-        {#if mode === 'local'}
-          <label>{t('printers.address')}
-            <input bind:value={address} required oninput={() => { pin = ''; trustedPin = false; }} />
-          </label>
-          <label>{t('printers.access_code')}<input type="password" autocomplete="off" bind:value={accessCode} required={!editing} /></label>
-          {#if pin}
-            <p class="pin"><code>{pin}</code></p>
-            <label class="inline"><input type="checkbox" bind:checked={trustedPin} />{t('printers.trust')}</label>
-          {/if}
-        {/if}
-        <button type="submit" disabled={busy || (!!pin && !trustedPin)}>
-          {t(
-            mode === 'local' && !pin && (!editing || address !== originalAddress || accessCode)
-              ? 'printers.inspect'
-              : 'printers.save',
-          )}
+{#if routerState.printerId}
+  {#if detail}
+    <PrinterDetail
+      snapshot={detail}
+      online={printersState.online}
+      onedit={() => (dialog = { snapshot: detail })}
+      onreauth={() => (dialog = { snapshot: detail, reauth: true })}
+      ondelete={() => void remove(detail)}
+    />
+  {:else}
+    <section class="pp-page">
+      <header class="page-head">
+        <div>
+          <h1 class="pp-page__title">{t('printers.title')}</h1>
+          <p class="pp-page__subtitle">
+            {printersState.online ? t('printers.checking') : t('printers.offline')}
+          </p>
+        </div>
+        <button type="button" class="add" onclick={() => navigate('printers')}>
+          {t('printers.back')}
         </button>
-      {/if}
-      {#if phase}<p role="status">{t(`printers.${phase}`)}</p>{/if}
-      {#if error}<p role="alert" class="error">{error}</p>{/if}
-      <button type="button" disabled={busy} onclick={() => { form = false; accessCode = password = code = ''; }}>{t('printers.cancel')}</button>
-    </form>
-  {/if}
-
-  {#if online && !printers.length && !form}<p>{t('printers.empty')}</p>{/if}
-
-  <div class="workspace" class:has-detail={!!selected}>
-  <div class="fleet">
-    {#each printers as snapshot (snapshot.printer.id)}
-      {@const data = snapshot.telemetry}
-      <button class="panel printer" type="button" aria-pressed={selectedId === snapshot.printer.id}
-        onclick={() => { selectedId = snapshot.printer.id; removing = false; error = ''; }}>
-        <span class="machine" class:open-frame={/^(A1|P1P)/i.test(snapshot.printer.model ?? '')} aria-hidden="true"></span>
-        <strong>{snapshot.printer.name}</strong>
-        <span>{snapshot.printer.model ?? 'Bambu Lab'} · {t(`printers.${snapshot.connection}`)}</span>
-        <span>{printState(data.state)} · {measure(data.progress_percent, '%')} · {measure(data.remaining_minutes, ' ' + t('printers.minutes'))}</span>
-        <span>{t('printers.nozzle')} {measure(data.nozzle_celsius, ' °C')} · {t('printers.bed')} {measure(data.bed_celsius, ' °C')}</span>
-        {#if snapshot.stale || !online}<span>{t('printers.stale')}</span>{/if}
-      </button>
-    {/each}
-  </div>
-
-  {#if selected}
-    {@const data = selected.telemetry}
-    <article class="panel detail">
-      <header>
-        <h2>{selected.printer.name}</h2>
-        <p>{selected.printer.serial} · {t(`printers.${selected.connection}`)}</p>
-        {#if selected.stale || !online}<p class="error">{t('printers.stale')}</p>{/if}
-        <p>{t('printers.last_report')} {selected.received_at ? new Date(selected.received_at).toLocaleString(getLocale()) : '—'}</p>
       </header>
-      <h3>{data.job ?? t('printers.current_job')}</h3>
-      <div class="progress">
-        <strong>{measure(data.progress_percent, '%')}</strong>
-        {#if data.progress_percent !== null}
-          <div class="segments" role="meter" aria-valuemin="0" aria-valuemax="100"
-            aria-valuenow={data.progress_percent} aria-label={t('printers.progress')}>
-            {#each Array(20) as _, index (index)}
-              <span class:filled={data.progress_percent >= (index + 1) * 5}></span>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <dl>
-        <dt>{t('printers.state')}</dt><dd>{printState(data.state)}</dd>
-        <dt>{t('printers.remaining')}</dt><dd>{measure(data.remaining_minutes, ' ' + t('printers.minutes'))}</dd>
-        <dt>{t('printers.layers')}</dt><dd>{measure(data.current_layer)} / {measure(data.total_layers)}</dd>
-        <dt>{t('printers.nozzle')}</dt><dd>{measure(data.nozzle_celsius, ' °C')} / {measure(data.nozzle_target_celsius, ' °C')}</dd>
-        <dt>{t('printers.bed')}</dt><dd>{measure(data.bed_celsius, ' °C')} / {measure(data.bed_target_celsius, ' °C')}</dd>
-        <dt>{t('printers.chamber')}</dt><dd>{measure(data.chamber_celsius, ' °C')}</dd>
-        <dt>{t('printers.speed')}</dt><dd>{measure(data.speed_percent, '%')}</dd>
-        <dt>{t('printers.fans')}</dt><dd>{measure(data.part_fan_level)} / {measure(data.auxiliary_fan_level)} / {measure(data.chamber_fan_level)}</dd>
-        <dt>{t('printers.errors')}</dt><dd>{[data.print_error, ...(data.hms_codes ?? [])].filter((value) => value !== null && value !== 0).map((value) => '0x' + value?.toString(16)).join(', ') || '—'}</dd>
-      </dl>
-      <div class="actions">
-        <button type="button" disabled={busy} onclick={() => open(selected)}>{t('printers.edit')}</button>
-        {#if selected.printer.connection.type === 'cloud' && selected.connection === 'authentication_required'}
-          <button type="button" disabled={busy} onclick={() => open(selected, true)}>{t('printers.login')}</button>
-        {/if}
-        {#if removing}
-          <button type="button" disabled={busy} onclick={() => operation('saving', async () => {
-            await deletePrinter(selectedId); selectedId = ''; removing = false;
-          })}>{t('printers.confirm_delete')}</button>
-          <button type="button" onclick={() => { removing = false; }}>{t('printers.cancel')}</button>
-        {:else}
-          <button type="button" disabled={busy} onclick={() => { removing = true; }}>{t('printers.delete')}</button>
-        {/if}
-      </div>
-      {#if error && !form}<p role="alert" class="error">{error}</p>{/if}
-    </article>
+    </section>
   {/if}
+{:else}
+  <section class="pp-page">
+    <header class="page-head">
+      <div>
+        <h1 class="pp-page__title">{t('printers.title')}</h1>
+        <p class="pp-page__subtitle">{t('printers.subtitle')}</p>
+      </div>
+      <button type="button" class="add" onclick={() => (dialog = {})}>
+        <span class="add__glyph" aria-hidden="true">+</span>
+        {t('printers.add')}
+      </button>
+    </header>
+
+    {#if !printersState.online}
+      <p class="notice" role="status">{t('printers.offline')}</p>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+    {#if fleet.length === 0}
+      <div class="empty pp-dots">
+        <span class="empty__glyph" aria-hidden="true"></span>
+        <p>{t('printers.empty')}</p>
+        <button type="button" class="add" onclick={() => (dialog = {})}>
+          <span class="add__glyph" aria-hidden="true">+</span>
+          {t('printers.add')}
+        </button>
+      </div>
+    {:else}
+      <p class="hint">{t('printers.choose')}</p>
+      <div class="fleet">
+        {#each fleet as snapshot (snapshot.printer.id)}
+          <FleetCard
+            {snapshot}
+            onopen={() => navigate('printers', snapshot.printer.id)}
+            onedit={() => (dialog = { snapshot })}
+            ondelete={() => void remove(snapshot)}
+          />
+        {/each}
+      </div>
+    {/if}
+  </section>
+{/if}
+
+{#if dialog}
+  <AddPrinterDialog
+    editing={dialog.snapshot}
+    reauth={dialog.reauth}
+    onclose={() => (dialog = null)}
+    onsaved={saved}
+  />
+{/if}
+
+{#if askAnother}
+  <div class="overlay">
+    <div class="ask" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+      <h2 id="ask-title">{t('printers.add_another_title')}</h2>
+      <p>{t('printers.add_another_body')}</p>
+      <div class="ask__actions">
+        <button type="button" class="ghost" onclick={() => { askAnother = false; navigate('printers'); }}>
+          {t('printers.add_another_no')}
+        </button>
+        <button type="button" class="primary" onclick={() => { askAnother = false; dialog = {}; }}>
+          {t('printers.add_another_yes')}
+        </button>
+      </div>
+    </div>
   </div>
-</section>
+{/if}
 
 <style>
-  .workspace { display: grid; gap: 1rem; align-items: start; }
-  .fleet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
-  @media (min-width: 960px) {
-    .workspace.has-detail { grid-template-columns: minmax(16rem, 1fr) minmax(0, 2.35fr); }
-    .has-detail .fleet { grid-template-columns: minmax(0, 1fr); }
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--pp-space-4);
   }
-  .panel { border: 1px solid var(--pp-line-strong); background: var(--pp-surface); padding: 1rem; }
-  .printer { display: grid; gap: .45rem; text-align: left; background: transparent; color: inherit; }
-  .printer[aria-pressed='true'] { border-color: var(--pp-accent, #dc2832); }
-  .editor { display: grid; gap: .8rem; max-inline-size: 36rem; }
-  label { display: grid; gap: .25rem; }
-  .inline, .actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-  .machine { display: block; position: relative; width: 2.6rem; height: 2.8rem; border: 2px solid; border-radius: .25rem; }
-  .machine::before { content: ''; position: absolute; inset: .45rem .3rem .35rem; border: 1px solid; border-block-end-width: .3rem; }
-  .machine.open-frame { border-inline-start-color: transparent; }
-  .machine.open-frame::before { border-inline-start: 0; }
-  button:not(.printer), input:not([type='checkbox']), select {
-    padding: .55rem .75rem;
+
+  .add {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    padding: 9px 18px;
+    border: 1px solid var(--pp-ink);
+    border-radius: 999px;
+    background: var(--pp-ink);
+    color: var(--pp-ink-inverse);
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition:
+      background var(--pp-transition),
+      border-color var(--pp-transition),
+      transform var(--pp-transition);
+    flex: none;
+  }
+
+  .add:hover {
+    background: var(--pp-accent);
+    border-color: var(--pp-accent);
+    transform: translateY(-1px);
+  }
+
+  .add__glyph {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .fleet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: var(--pp-space-3);
+  }
+
+  .hint,
+  .notice {
+    color: var(--pp-ink-muted);
+    font-size: var(--pp-text-small);
+  }
+
+  .error {
+    color: var(--pp-accent);
+    font-size: var(--pp-text-small);
+  }
+
+  .empty {
+    display: grid;
+    justify-items: start;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-6);
+    border: 1px dashed var(--pp-line-strong);
+    border-radius: var(--pp-radius-lg);
+    max-width: 560px;
+  }
+
+  .empty p {
+    color: var(--pp-ink-muted);
+  }
+
+  .empty__glyph {
+    width: 56px;
+    height: 60px;
+    border: 2px solid var(--pp-line-strong);
+    border-radius: 6px;
+    position: relative;
+  }
+
+  .empty__glyph::before {
+    content: '';
+    position: absolute;
+    inset: 10px 7px 9px;
     border: 1px solid var(--pp-line-strong);
+    border-block-end-width: 6px;
+  }
+
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    padding: var(--pp-space-4);
+    background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  }
+
+  .ask {
+    width: min(440px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-5);
     background: var(--pp-surface);
-    color: var(--pp-ink);
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-lg);
   }
-  button:not(:disabled):hover { border-color: var(--pp-accent); }
-  button:disabled { opacity: .55; }
-  .pin { overflow-wrap: anywhere; }
-  .error { font-weight: 650; }
-  .detail { min-inline-size: 0; }
-  .detail header { margin-block-end: 1rem; }
-  .detail header p { color: var(--pp-ink-muted); }
-  .detail header .error { color: var(--pp-ink); }
-  .detail h3, .progress strong { font-family: var(--pp-font-mono); }
-  .detail h3 { overflow-wrap: anywhere; }
-  .progress { display: grid; align-items: center; grid-template-columns: auto 1fr; gap: 1rem; }
-  .progress strong { font-size: 2.5rem; font-variant-numeric: tabular-nums; }
-  .segments { display: grid; grid-template-columns: repeat(20, 1fr); gap: .22rem; }
-  .segments span { height: 1.25rem; background: var(--pp-line-strong); }
-  .segments .filled { background: var(--pp-accent); }
-  @media (prefers-reduced-motion: no-preference) {
-    .segments span { transition: background var(--pp-transition); }
+
+  .ask h2 {
+    font-size: 20px;
+    font-weight: 500;
   }
-  dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
-  dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+  .ask p {
+    color: var(--pp-ink-muted);
+    font-size: var(--pp-text-small);
+  }
+
+  .ask__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--pp-space-2);
+  }
+
+  .primary,
+  .ghost {
+    padding: 8px 16px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: 999px;
+    font-family: var(--pp-font-mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .primary {
+    background: var(--pp-ink);
+    border-color: var(--pp-ink);
+    color: var(--pp-ink-inverse);
+  }
+
+  .primary:hover {
+    background: var(--pp-accent);
+    border-color: var(--pp-accent);
+  }
+
+  .ghost:hover {
+    border-color: var(--pp-accent);
+    color: var(--pp-accent);
+  }
+
+  @media (max-width: 900px) {
+    .page-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .add {
+      align-self: flex-start;
+    }
+  }
 </style>

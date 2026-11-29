@@ -68,7 +68,19 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/printers/{id}",
-            axum::routing::patch(routes::printers::update).delete(routes::printers::remove),
+            get(routes::printers::read)
+                .patch(routes::printers::update)
+                .delete(routes::printers::remove),
+        )
+        .route("/printers/{id}/command", post(routes::printers::command))
+        .route("/printers/{id}/camera/frame", get(routes::printers::camera))
+        .route(
+            "/printers/workspace",
+            get(routes::printers::workspace).put(routes::printers::save_workspace),
+        )
+        .route(
+            "/printers/workspace/reset",
+            post(routes::printers::reset_workspace),
         )
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))

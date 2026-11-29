@@ -6,7 +6,15 @@
  * вручную.
  */
 
-import type { CloudInput, CloudResult, Printer, PrinterInput, PrinterSnapshot } from './printers';
+import type {
+  CloudInput,
+  CloudResult,
+  Printer,
+  PrinterCommand,
+  PrinterInput,
+  PrinterSnapshot,
+  PrinterWorkspace,
+} from './printers';
 import { createSseParser } from './sse';
 import { ensureEndpoint } from './endpoint';
 import { ApiError, errorFromResponse } from './errors';
@@ -180,6 +188,55 @@ export function getPrinterCertificate(address: string): Promise<string> {
 
 export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
   return request('/printers/cloud/login', { method: 'POST', body: input, timeoutMs: 14_000 });
+}
+
+/** Один принтер по идентификатору. */
+export function getPrinter(id: string): Promise<PrinterSnapshot> {
+  return request(`/printers/${encodeURIComponent(id)}`);
+}
+
+/** Отправка типизированной команды принтеру. */
+export async function sendPrinterCommand(id: string, command: PrinterCommand): Promise<void> {
+  await request(`/printers/${encodeURIComponent(id)}/command`, {
+    method: 'POST',
+    body: command,
+    timeoutMs: 14_000,
+  });
+}
+
+/** Компоновка рабочего места принтера. */
+export function getPrinterWorkspace(): Promise<PrinterWorkspace> {
+  return request('/printers/workspace');
+}
+
+/** Полное сохранение компоновки рабочего места принтера. */
+export function savePrinterWorkspace(workspace: PrinterWorkspace): Promise<PrinterWorkspace> {
+  return request('/printers/workspace', { method: 'PUT', body: workspace });
+}
+
+/** Возврат рабочего места принтера к компоновке по умолчанию. */
+export function resetPrinterWorkspace(): Promise<PrinterWorkspace> {
+  return request('/printers/workspace/reset', { method: 'POST' });
+}
+
+/**
+ * Кадр с камеры принтера.
+ *
+ * Заголовок сессии нельзя передать в `<img src>`, поэтому кадр забирается
+ * через API и превращается в blob-URL; токен в адрес страницы не попадает.
+ */
+export async function fetchPrinterFrame(id: string): Promise<Blob> {
+  const { baseUrl, token } = await ensureEndpoint();
+  const response = await fetch(
+    `${baseUrl}${API_PREFIX}/printers/${encodeURIComponent(id)}/camera/frame`,
+    { headers: { [SESSION_HEADER]: token }, cache: 'no-store' },
+  );
+  if (!response.ok) {
+    const payload = await safeJson(response);
+    const body = payload as { error?: { code?: string; message?: string } } | null;
+    throw errorFromResponse(response.status, body?.error?.code, body?.error?.message);
+  }
+  return response.blob();
 }
 
 export async function watchPrinters(signal: AbortSignal, update: (value: PrinterSnapshot[] | null) => void): Promise<void> {

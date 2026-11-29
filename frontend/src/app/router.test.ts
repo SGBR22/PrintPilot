@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ROUTE, parseHash, ROUTES, routeHref } from './router';
+import { DEFAULT_ROUTE, parseHash, parsePrinterId, printerHref, ROUTES, routeHref } from './router';
 
 describe('parseHash', () => {
   it('распознаёт все объявленные маршруты', () => {
@@ -31,5 +31,23 @@ describe('routeHref', () => {
   it('строит ссылку с ведущим #/', () => {
     expect(routeHref('dashboard')).toBe('#/dashboard');
     expect(routeHref('not-found')).toBe('#/not-found');
+  });
+});
+
+describe('printer route', () => {
+  it('раздел принтеров остаётся printers и для рабочего места', () => {
+    expect(parseHash('#/printers/abc')).toBe('printers');
+    expect(parseHash('#/printers/abc?tab=ams')).toBe('printers');
+    expect(parseHash('#/printers/abc/extra')).toBe('printers');
+  });
+
+  it('идентификатор достаётся из адреса и кодируется обратно', () => {
+    expect(parsePrinterId('#/printers/abc')).toBe('abc');
+    expect(parsePrinterId('#/printers/a%20b')).toBe('a b');
+    expect(parsePrinterId('#/printers')).toBeNull();
+    expect(parsePrinterId('#/printers/')).toBeNull();
+    expect(parsePrinterId('#/printers/a/b')).toBeNull();
+    expect(parsePrinterId('#/dashboard')).toBeNull();
+    expect(printerHref('a b')).toBe('#/printers/a%20b');
   });
 });
