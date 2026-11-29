@@ -2,7 +2,7 @@
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { duration, percent, segments, stateLabel } from '../format';
+  import { duration, etaTime, percent, segments, stageLabel, stateLabel } from '../format';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
   const telemetry = $derived(snapshot.telemetry);
@@ -10,9 +10,11 @@
   const active = $derived(
     ['RUNNING', 'PREPARE', 'PAUSE'].includes((telemetry.state ?? '').toUpperCase()),
   );
+  const preparing = $derived((telemetry.state ?? '').toUpperCase() === 'PREPARE');
   const layers = $derived(
     telemetry.total_layers ? `${telemetry.current_layer ?? 0} / ${telemetry.total_layers}` : '—',
   );
+  const stage = $derived(stageLabel(telemetry.stage));
   const circumference = 2 * Math.PI * 34;
   const dash = $derived((circumference * (progress ?? 0)) / 100);
 </script>
@@ -28,6 +30,11 @@
   <div class="job__meta">
     <span class="pp-label">{t('printers.state')}</span>
     <strong class="job__state">{stateLabel(telemetry.state)}</strong>
+    {#if preparing && telemetry.prepare_percent !== null}
+      <span class="job__stage">{t('printers.prepare_progress')} {percent(telemetry.prepare_percent ?? null)}</span>
+    {:else if stage}
+      <span class="job__stage">{stage}</span>
+    {/if}
     <span class="job__file" title={telemetry.job ?? ''}>{telemetry.job ?? t('printers.job_none')}</span>
     <div class="job__segments" aria-hidden="true">
       {#each segments(progress) as filled, index (index)}
@@ -38,6 +45,10 @@
       <div>
         <dt>{t('printers.remaining')}</dt>
         <dd>{active ? duration(telemetry.remaining_minutes) : '—'}</dd>
+      </div>
+      <div>
+        <dt>{t('printers.eta')}</dt>
+        <dd>{active ? etaTime(telemetry.remaining_minutes) : '—'}</dd>
       </div>
       <div>
         <dt>{t('printers.layers')}</dt>
@@ -139,9 +150,17 @@
 
   .job__stats {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--pp-space-2);
     margin: 0;
+  }
+
+  .job__stage {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
   }
 
   .job__stats div {

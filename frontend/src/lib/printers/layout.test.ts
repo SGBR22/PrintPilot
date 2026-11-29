@@ -67,11 +67,22 @@ describe('printer layout', () => {
 
   it('находит место для виджета при плотной сетке', () => {
     const packed: PrinterWorkspace = { widgets: [] };
-    for (const kind of ['job', 'camera', 'temperatures', 'ams', 'chart', 'controls', 'macros', 'info'] as const) {
+    for (const kind of [
+      'job',
+      'camera',
+      'temperatures',
+      'ams',
+      'chart',
+      'controls',
+      'fans',
+      'lights',
+      'macros',
+      'info',
+    ] as const) {
       const rect = nextFreeRect(packed, definitionFor(kind).limits);
       expect(rect, kind).not.toBeNull();
       packed.widgets.push({ id: kind, kind, hidden: false, ...rect! });
     }
-    expect(packed.widgets).toHaveLength(8);
+    expect(packed.widgets).toHaveLength(10);
   });
 });

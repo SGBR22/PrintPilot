@@ -32,6 +32,38 @@ export interface PrinterInput extends Omit<Printer, 'id'> {
   access_code?: string;
   tls_pin?: string;
   api_key?: string;
+  camera_access_code?: string;
+}
+
+/** Откуда берётся кадр камеры. */
+export type CameraMode = 'none' | 'local' | 'cloud_via_lan' | 'rtsp';
+
+/** Пределы нагрева для конкретной модели. */
+export interface TemperatureLimits {
+  nozzle_max: number;
+  bed_max: number;
+}
+
+/** Вентилятор, о котором сообщает принтер. */
+export interface FanState {
+  id: string;
+  name?: string | null;
+  percent: number | null;
+  controllable: boolean;
+}
+
+/** Узел подсветки из отчёта принтера. */
+export interface LightState {
+  node: string;
+  mode: string;
+}
+
+/** Температурный датчик: факт и цель. */
+export interface SensorReading {
+  id: string;
+  name?: string | null;
+  actual: number | null;
+  target: number | null;
 }
 
 /** Катушка в системе автоматической подачи материала. */
@@ -72,12 +104,22 @@ export interface Telemetry {
   chamber_fan_level: number | null;
   print_error: number | null;
   hms_codes: number[] | null;
+  stage?: number | null;
+  prepare_percent?: number | null;
+  speed_level?: number | null;
+  local_ip?: string | null;
+  print_type?: string | null;
+  fans?: FanState[];
+  lights?: LightState[];
+  sensors?: SensorReading[];
   ams?: AmsState | null;
 }
 
 /** Что умеет принтер; заполняется ядром по данным прошивки. */
 export interface PrinterCapabilities {
   camera: boolean;
+  camera_mode: CameraMode;
+  limits: TemperatureLimits;
   ams: boolean;
   controls: boolean;
   jog: boolean;
@@ -118,6 +160,9 @@ export type PrinterCommand =
   | { command: 'home' }
   | { command: 'jog'; axis: Axis; distance_mm: number }
   | { command: 'set_fan'; percent: number }
+  | { command: 'set_fan_speed'; fan: string; percent: number }
+  | { command: 'set_light'; node: string; on: boolean }
+  | { command: 'emergency_stop' }
   | { command: 'run_macro'; name: string };
 
 /** Тип виджета рабочего места принтера. */
@@ -128,6 +173,8 @@ export type PrinterWidgetKind =
   | 'camera'
   | 'chart'
   | 'controls'
+  | 'fans'
+  | 'lights'
   | 'macros'
   | 'info';
 
@@ -142,5 +189,6 @@ export interface PrinterWidget {
 }
 
 export interface PrinterWorkspace {
+  version?: number;
   widgets: PrinterWidget[];
 }

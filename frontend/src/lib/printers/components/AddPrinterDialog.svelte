@@ -57,6 +57,7 @@
   let port = $state<number | null>(initial.port);
   let apiKey = $state('');
   let accessCode = $state('');
+  let cameraCode = $state('');
   let pin = $state('');
   let trusted = $state(false);
   let account = $state('');
@@ -112,6 +113,7 @@
       access_code: isBambuLan && accessCode ? accessCode : undefined,
       tls_pin: isBambuLan && trusted ? pin : undefined,
       api_key: mode === 'klipper' && apiKey ? apiKey : undefined,
+      camera_access_code: mode !== 'klipper' && cameraCode ? cameraCode : undefined,
     };
   }
 
@@ -252,6 +254,12 @@
             <p class="pin"><span class="pp-label">SHA-256</span><code>{pin}</code></p>
             <label class="checkbox"><input type="checkbox" bind:checked={trusted} />{t('printers.trust')}</label>
           {/if}
+        {/if}
+        {#if mode !== 'klipper'}
+          <label>
+            {t('printers.camera_access_code')}
+            <input type="password" autocomplete="off" bind:value={cameraCode} />
+          </label>
         {/if}
       </div>
     {/if}

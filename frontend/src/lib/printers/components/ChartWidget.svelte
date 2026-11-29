@@ -2,77 +2,143 @@
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { downsample, seriesPath, seriesValues, type HistoryPoint } from '../history';
+  import {
+    downsample,
+    progressPath,
+    seriesPath,
+    seriesValues,
+    temperatureBounds,
+    timeLabels,
+    type HistorySample,
+  } from '../history';
+  import { sensorLabel } from '../format';
 
-  let { points }: { points: readonly HistoryPoint[] } = $props();
+  let {
+    points,
+    snapshot,
+  }: {
+    points: readonly HistorySample[];
+    snapshot: PrinterSnapshot;
+  } = $props();
 
   let mode = $state<'temperatures' | 'progress'>('temperatures');
-  const thinned = $derived(downsample(points, 120));
+  let hidden = $state<Set<string>>(new Set());
 
-  const bounds = (values: number[]) =>
-    values.length === 0 ? { min: 0, max: 1 } : { min: Math.min(...values), max: Math.max(...values) };
+  const thinned = $derived(downsample(points, 240));
+  const sensors = $derived(snapshot.telemetry.sensors ?? []);
+  const labels = $derived(
+    sensors.map((sensor) => ({ id: sensor.id, label: sensorLabel(sensor) })),
+  );
 
-  const nozzle = $derived(seriesValues(thinned, 'nozzle'));
-  const bed = $derived(seriesValues(thinned, 'bed'));
-  const temperatureBounds = $derived(bounds([...nozzle, ...bed, ...seriesValues(thinned, 'nozzleTarget')]));
-
-  const paths = $derived({
-    nozzle: seriesPath(thinned, 'nozzle', 100, 40, temperatureBounds),
-    nozzleTarget: seriesPath(thinned, 'nozzleTarget', 100, 40, temperatureBounds),
-    bed: seriesPath(thinned, 'bed', 100, 40, temperatureBounds),
-    progress: seriesPath(thinned, 'progress', 100, 40, { min: 0, max: 100 }),
+  const values = $derived(
+    sensors.flatMap((sensor) => [
+      ...seriesValues(thinned, sensor.id, 'actual'),
+      ...seriesValues(thinned, sensor.id, 'target'),
+    ]),
+  );
+  const bounds = $derived(temperatureBounds(values));
+  const yTicks = $derived.by(() => {
+    const span = bounds.max - bounds.min;
+    const step = span > 120 ? 50 : span > 60 ? 25 : 10;
+    const ticks: number[] = [];
+    for (let value = bounds.min; value <= bounds.max; value += step) ticks.push(value);
+    if (ticks.length < 2) ticks.push(bounds.max);
+    return ticks;
   });
+  const xTicks = $derived(timeLabels(thinned, 4));
+
+  const plotWidth = 286;
+  const plotHeight = 104;
+
+  const paths = $derived(
+    sensors.flatMap((sensor) => {
+      if (hidden.has(sensor.id)) return [];
+      const actual = seriesPath(thinned, sensor.id, 'actual', plotWidth, plotHeight, bounds);
+      const target = seriesPath(thinned, sensor.id, 'target', plotWidth, plotHeight, bounds);
+      return [{ id: sensor.id, actual, target }];
+    }),
+  );
+  const progress = $derived(progressPath(thinned, plotWidth, plotHeight));
 
   const hasData = $derived(
-    mode === 'temperatures' ? paths.nozzle.length > 0 || paths.bed.length > 0 : paths.progress.length > 0,
+    mode === 'temperatures'
+      ? paths.some((entry) => entry.actual.length > 0)
+      : progress.length > 0,
   );
 
-  const rangeLabel = $derived(
-    mode === 'temperatures'
-      ? `${Math.round(temperatureBounds.min)}…${Math.round(temperatureBounds.max)} °C`
-      : '0…100 %',
-  );
+  const palette = ['var(--pp-accent)', 'var(--pp-ink)', 'var(--pp-ink-soft)', 'var(--pp-ink-muted)'];
+  const colorFor = (id: string) => palette[Math.max(0, labels.findIndex((entry) => entry.id === id)) % palette.length];
+
+  function toggle(id: string) {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    hidden = next;
+  }
+
+  const y = (value: number) =>
+    plotHeight - ((value - bounds.min) / Math.max(1, bounds.max - bounds.min)) * plotHeight;
 </script>
 
 <div class="chart">
-  <div class="chart__tabs" role="tablist" aria-label={t('printers.widget.chart.title')}>
-    <button
-      type="button"
-      role="tab"
-      aria-selected={mode === 'temperatures'}
-      class:is-active={mode === 'temperatures'}
-      onclick={() => (mode = 'temperatures')}>{t('printers.chart_temperatures')}</button
-    >
-    <button
-      type="button"
-      role="tab"
-      aria-selected={mode === 'progress'}
-      class:is-active={mode === 'progress'}
-      onclick={() => (mode = 'progress')}>{t('printers.chart_progress')}</button
-    >
+  <div class="chart__head">
+    <div class="chart__tabs" role="tablist" aria-label={t('printers.widget.chart.title')}>
+      <button type="button" role="tab" aria-selected={mode === 'temperatures'} class:is-active={mode === 'temperatures'} onclick={() => (mode = 'temperatures')}>
+        {t('printers.chart_temperatures')}
+      </button>
+      <button type="button" role="tab" aria-selected={mode === 'progress'} class:is-active={mode === 'progress'} onclick={() => (mode = 'progress')}>
+        {t('printers.chart_progress')}
+      </button>
+    </div>
+    <span class="chart__window">{t('printers.chart_window')}</span>
   </div>
 
   {#if hasData}
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="chart__plot" aria-hidden="true">
-      {#each [10, 20, 30] as height (height)}
-        <line class="chart__grid" x1="0" y1={height} x2="100" y2={height} />
-      {/each}
-      <line class="chart__axis" x1="0" y1="39.5" x2="100" y2="39.5" />
-      {#if mode === 'temperatures'}
-        <path class="chart__line chart__line--target" d={paths.nozzleTarget} />
-        <path class="chart__line chart__line--bed" d={paths.bed} />
-        <path class="chart__line chart__line--nozzle" d={paths.nozzle} />
-      {:else}
-        <path class="chart__line chart__line--nozzle" d={paths.progress} />
-      {/if}
-    </svg>
-    <p class="chart__range">{rangeLabel}</p>
+    <div class="chart__plot">
+      <svg viewBox="0 0 320 134" preserveAspectRatio="none" aria-hidden="true">
+        {#if mode === 'temperatures'}
+          {#each yTicks as tick (tick)}
+            <line class="chart__grid" x1="34" y1={8 + y(tick)} x2="320" y2={8 + y(tick)} />
+            <text class="chart__tick" x="30" y={12 + y(tick)} text-anchor="end">{tick}</text>
+          {/each}
+        {:else}
+          {#each [0, 25, 50, 75, 100] as tick (tick)}
+            <line class="chart__grid" x1="34" y1={8 + plotHeight - (tick / 100) * plotHeight} x2="320" y2={8 + plotHeight - (tick / 100) * plotHeight} />
+            <text class="chart__tick" x="30" y={12 + plotHeight - (tick / 100) * plotHeight} text-anchor="end">{tick}</text>
+          {/each}
+        {/if}
+        <line class="chart__axis" x1="34" y1={8 + plotHeight + 0.5} x2="320" y2={8 + plotHeight + 0.5} />
+        <g transform="translate(34 8)">
+          {#if mode === 'temperatures'}
+            {#each paths as entry (entry.id)}
+              {#if entry.target}<path class="chart__line is-target" d={entry.target} style="stroke: {colorFor(entry.id)}" />{/if}
+              {#if entry.actual}<path class="chart__line" d={entry.actual} style="stroke: {colorFor(entry.id)}" />{/if}
+            {/each}
+          {:else}
+            <path class="chart__line" d={progress} style="stroke: var(--pp-accent)" />
+          {/if}
+        </g>
+        {#each xTicks as tick, index (tick.at)}
+          {@const span = Math.max(1, (thinned.at(-1)?.at ?? tick.at) - (thinned[0]?.at ?? tick.at))}
+          {@const x = 34 + ((tick.at - (thinned[0]?.at ?? tick.at)) / span) * plotWidth}
+          <text class="chart__tick" x={Math.min(318, x)} y="130" text-anchor={index === 0 ? 'start' : index === xTicks.length - 1 ? 'end' : 'middle'}>{tick.label}</text>
+        {/each}
+      </svg>
+    </div>
+
     {#if mode === 'temperatures'}
-      <p class="chart__legend">
-        <span><i class="is-nozzle"></i>{t('printers.nozzle')}</span>
-        <span><i class="is-bed"></i>{t('printers.bed')}</span>
-        <span><i class="is-target"></i>{t('printers.chart_temperatures')}</span>
-      </p>
+      <div class="chart__legend">
+        {#each labels as entry (entry.id)}
+          <button
+            type="button"
+            class:is-off={hidden.has(entry.id)}
+            onclick={() => toggle(entry.id)}
+            title={entry.label}
+          >
+            <i style="background: {colorFor(entry.id)}"></i>{entry.label}
+          </button>
+        {/each}
+      </div>
     {/if}
   {:else}
     <p class="chart__empty">{t('printers.chart_empty')}</p>
@@ -81,12 +147,18 @@
 
 <style>
   .chart {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-2);
     height: 100%;
     min-height: 0;
+  }
+
+  .chart__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pp-space-2);
   }
 
   .chart__tabs {
@@ -109,79 +181,76 @@
     color: var(--pp-ink);
   }
 
-  .chart__plot {
-    flex: 1;
-    min-height: 40px;
-    width: 100%;
+  .chart__window {
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--pp-ink-muted);
   }
 
-  .chart__axis {
-    stroke: var(--pp-line);
-    stroke-width: 0.4;
+  .chart__plot {
+    flex: 1;
+    min-height: 90px;
+  }
+
+  .chart__plot svg {
+    width: 100%;
+    height: 100%;
   }
 
   .chart__grid {
     stroke: var(--pp-line);
-    stroke-width: 0.25;
-    opacity: 0.6;
+    stroke-width: 0.3;
   }
 
-  .chart__range {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
+  .chart__axis {
+    stroke: var(--pp-line-strong);
+    stroke-width: 0.4;
+  }
+
+  .chart__tick {
+    fill: var(--pp-ink-muted);
     font-family: var(--pp-font-mono);
-    font-size: 9px;
-    color: var(--pp-ink-muted);
-    letter-spacing: 0.06em;
+    font-size: 5.5px;
   }
 
   .chart__line {
     fill: none;
-    stroke-width: 0.9;
+    stroke-width: 1;
     vector-effect: non-scaling-stroke;
     stroke-linejoin: round;
   }
 
-  .chart__line--nozzle {
-    stroke: var(--pp-accent);
-  }
-
-  .chart__line--bed {
-    stroke: var(--pp-ink-soft);
-  }
-
-  .chart__line--target {
-    stroke: var(--pp-ink-muted);
-    stroke-dasharray: 1.5 1.5;
+  .chart__line.is-target {
+    stroke-dasharray: 2 2;
+    opacity: 0.55;
   }
 
   .chart__legend {
     display: flex;
-    gap: var(--pp-space-3);
+    flex-wrap: wrap;
+    gap: 2px 10px;
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 9px;
     color: var(--pp-ink-muted);
   }
 
-  .chart__legend span {
+  .chart__legend button {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  .chart__legend button.is-off {
+    opacity: 0.35;
+    text-decoration: line-through;
   }
 
   .chart__legend i {
-    width: 10px;
+    width: 9px;
     height: 2px;
-    background: var(--pp-ink-soft);
-  }
-
-  .chart__legend i.is-nozzle {
-    background: var(--pp-accent);
-  }
-
-  .chart__legend i.is-target {
-    background: repeating-linear-gradient(90deg, var(--pp-ink-muted) 0 2px, transparent 2px 4px);
   }
 
   .chart__empty {

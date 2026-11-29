@@ -1,27 +1,34 @@
 <script lang="ts">
   import { onMount } from 'svelte';
 
-  import { fetchPrinterFrame } from '$lib/api/client';
+  import {
+    fetchPrinterFrame,
+    getCameraCertificate,
+    trustCameraCertificate,
+  } from '$lib/api/client';
+  import { isApiError } from '$lib/api/errors';
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
+
+  import { cameraMessage } from '../format';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
 
   let frame = $state<string | null>(null);
-  let failed = $state(false);
+  let error = $state<string>('');
   let waiting = $state(true);
+  let fingerprint = $state('');
+  let trusted = $state(false);
+  let busy = $state(false);
 
-  const available = $derived(snapshot.capabilities.camera && snapshot.connection === 'connected');
+  const mode = $derived(snapshot.capabilities.camera_mode);
+  const available = $derived(
+    snapshot.capabilities.camera &&
+      snapshot.connection === 'connected' &&
+      (mode === 'local' || mode === 'cloud_via_lan'),
+  );
+  const needsTrust = $derived(error === 'printer_camera_trust');
   const printerId = $derived(snapshot.printer.id);
-
-  // Причина недоступности называется прямо: «нет камеры» и «камера только по
-  // локальной сети» — разные состояния, и путать их нельзя.
-  const reason = $derived.by(() => {
-    if (snapshot.printer.connection.type === 'cloud') return t('printers.camera_cloud');
-    const model = (snapshot.printer.model ?? '').toUpperCase();
-    if (/^(X1|X2|H2|P2)/.test(model)) return t('printers.camera_rtsp');
-    return t('printers.camera_unavailable');
-  });
 
   onMount(() => {
     let stopped = false;
@@ -36,12 +43,11 @@
 
     const tick = async () => {
       if (stopped) return;
-      // Скрытая вкладка не должна держать поток к принтеру.
       if (typeof document !== 'undefined' && document.hidden) {
         timer = setTimeout(tick, 2_000);
         return;
       }
-      if (!available) {
+      if (!available || needsTrust) {
         timer = setTimeout(tick, 2_000);
         return;
       }
@@ -50,13 +56,12 @@
         if (stopped) return;
         revoke();
         frame = URL.createObjectURL(blob);
-        failed = false;
+        error = '';
         waiting = false;
-      } catch {
-        if (!stopped) {
-          failed = true;
-          waiting = false;
-        }
+      } catch (cause) {
+        if (stopped) return;
+        error = isApiError(cause) ? cause.code : 'printer_camera_offline';
+        waiting = false;
       }
       if (!stopped) timer = setTimeout(tick, 1_000);
     };
@@ -68,17 +73,68 @@
       revoke();
     };
   });
+
+  async function inspect() {
+    busy = true;
+    try {
+      fingerprint = await getCameraCertificate(printerId);
+      trusted = false;
+    } catch (cause) {
+      error = isApiError(cause) ? cause.code : 'printer_camera_offline';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function confirmTrust() {
+    if (!trusted) return;
+    busy = true;
+    try {
+      await trustCameraCertificate(printerId, fingerprint);
+      error = '';
+      fingerprint = '';
+      waiting = true;
+    } catch (cause) {
+      error = isApiError(cause) ? cause.code : 'printer_camera_offline';
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
 <div class="camera" class:has-frame={Boolean(frame)}>
   {#if frame}
     <img src={frame} alt={t('printers.widget.camera.title')} />
-  {:else if !snapshot.capabilities.camera}
-    <p class="camera__state">{reason}</p>
-  {:else if failed}
+  {:else if mode === 'rtsp'}
+    <p class="camera__state">{t('printers.camera_rtsp')}</p>
+  {:else if mode === 'none'}
     <p class="camera__state">{t('printers.camera_unavailable')}</p>
+  {:else if needsTrust}
+    <div class="camera__trust">
+      <p>{t('printers.camera_trust_hint')}</p>
+      {#if fingerprint}
+        <code>{fingerprint}</code>
+        <label class="check">
+          <input type="checkbox" bind:checked={trusted} />
+          {t('printers.camera_trust_confirm')}
+        </label>
+        <button type="button" class="action" disabled={busy || !trusted} onclick={confirmTrust}>
+          {t('printers.verify')}
+        </button>
+      {:else}
+        <button type="button" class="action" disabled={busy} onclick={inspect}>
+          {t('printers.camera_trust_inspect')}
+        </button>
+      {/if}
+    </div>
+  {:else if error === 'printer_camera_code'}
+    <p class="camera__state">{t('printers.camera_code')}</p>
+  {:else if error === 'printer_camera_offline'}
+    <p class="camera__state">{t('printers.camera_offline')}</p>
   {:else if waiting}
-    <p class="camera__state">{t('printers.camera_wait')}</p>
+    <p class="camera__state">{cameraMessage(snapshot)}</p>
+  {:else if error}
+    <p class="camera__state">{t('printers.camera_unavailable')}</p>
   {/if}
 </div>
 
@@ -97,6 +153,7 @@
   .camera.has-frame {
     background: var(--pp-surface-inverse);
     border-color: var(--pp-line-strong);
+    border-style: solid;
   }
 
   img {
@@ -113,5 +170,47 @@
     text-align: center;
     padding: var(--pp-space-3);
     max-width: 34ch;
+  }
+
+  .camera__trust {
+    display: grid;
+    gap: var(--pp-space-2);
+    justify-items: start;
+    padding: var(--pp-space-3);
+    font-size: var(--pp-text-small);
+  }
+
+  .camera__trust code {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    color: var(--pp-ink-muted);
+    font-size: 11px;
+  }
+
+  .action {
+    padding: 5px 12px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: 999px;
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .action:hover:not(:disabled) {
+    border-color: var(--pp-accent);
+    color: var(--pp-accent);
+  }
+
+  .action:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 </style>

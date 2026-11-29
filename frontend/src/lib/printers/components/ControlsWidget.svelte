@@ -11,15 +11,14 @@
   let busy = $state(false);
   let error = $state('');
   let confirming = $state(false);
-  let speed = $state(100);
-  let nozzle = $state(0);
-  let bed = $state(0);
-  let fan = $state(100);
+  let jogOpen = $state(false);
   let step = $state(10);
+  let speed = $state(100);
 
   const connected = $derived(canControl(snapshot));
   const jogAllowed = $derived(canJog(snapshot));
   const printing = $derived(isPrinting(snapshot));
+  const paused = $derived((snapshot.telemetry.state ?? '').toUpperCase() === 'PAUSE');
   const speedPresets = [50, 100, 150, 200];
 
   async function run(action: () => Promise<void>) {
@@ -43,35 +42,51 @@
   }
 </script>
 
-<div class="controls">
-  <div class="controls__row">
+<div class="safety">
+  <div class="safety__row">
     {#if printing}
-      <button type="button" class="ctl" disabled={busy || !connected} onclick={() => send({ command: 'pause' })}>
-        {t('printers.control_pause')}
-      </button>
-      <button type="button" class="ctl" disabled={busy || !connected} onclick={() => send({ command: 'resume' })}>
-        {t('printers.control_resume')}
-      </button>
+      {#if paused}
+        <button type="button" class="ctl" disabled={busy || !connected} onclick={() => send({ command: 'resume' })}>
+          {t('printers.control_resume')}
+        </button>
+      {:else}
+        <button type="button" class="ctl" disabled={busy || !connected} onclick={() => send({ command: 'pause' })}>
+          {t('printers.control_pause')}
+        </button>
+      {/if}
     {:else}
       <button type="button" class="ctl" disabled={busy || !connected} onclick={() => send({ command: 'home' })}>
         {t('printers.control_home')}
       </button>
     {/if}
     {#if confirming}
-      <button type="button" class="ctl is-danger" disabled={busy} onclick={() => { confirming = false; void send({ command: 'stop' }); }}>
-        {t('printers.control_stop')}
+      <button
+        type="button"
+        class="ctl is-emergency"
+        disabled={busy}
+        onclick={() => { confirming = false; void send({ command: 'emergency_stop' }); }}
+      >
+        {t('printers.control_emergency_confirm')}
       </button>
       <button type="button" class="ctl" onclick={() => (confirming = false)}>{t('printers.cancel')}</button>
     {:else}
-      <button type="button" class="ctl is-danger" disabled={busy || !connected || !printing} onclick={() => (confirming = true)}>
-        {t('printers.control_stop')}
+      <button
+        type="button"
+        class="ctl is-emergency"
+        disabled={busy || !connected}
+        onclick={() => (confirming = true)}
+      >
+        {t('printers.control_emergency')}
       </button>
     {/if}
   </div>
+  {#if confirming}
+    <p class="safety__warning">{t('printers.control_emergency_hint')}</p>
+  {/if}
 
-  <div class="controls__group">
+  <div class="safety__speed">
     <span class="pp-label">{t('printers.control_speed')}</span>
-    <div class="controls__presets">
+    <div class="presets">
       {#each speedPresets as preset (preset)}
         <button
           type="button"
@@ -84,46 +99,10 @@
     </div>
   </div>
 
-  <div class="controls__group">
-    <span class="pp-label">{t('printers.control_temperatures')}</span>
-    <div class="controls__temps">
-      <label>
-        {t('printers.nozzle')}
-        <input type="number" min="0" max="300" bind:value={nozzle} disabled={busy || !connected} />
-      </label>
-      <button
-        type="button"
-        class="chip"
-        disabled={busy || !connected}
-        onclick={() => send({ command: 'set_temperature', heater: 'nozzle', celsius: nozzle })}
-      >{t('printers.control_apply')}</button>
-      <label>
-        {t('printers.bed')}
-        <input type="number" min="0" max="120" bind:value={bed} disabled={busy || !connected} />
-      </label>
-      <button
-        type="button"
-        class="chip"
-        disabled={busy || !connected}
-        onclick={() => send({ command: 'set_temperature', heater: 'bed', celsius: bed })}
-      >{t('printers.control_apply')}</button>
-    </div>
-  </div>
-
-  <div class="controls__group">
-    <span class="pp-label">{t('printers.control_fan')}</span>
-    <div class="controls__presets">
-      <input type="range" min="0" max="100" step="10" bind:value={fan} disabled={busy || !connected} aria-label={t('printers.control_fan')} />
-      <button type="button" class="chip" disabled={busy || !connected} onclick={() => send({ command: 'set_fan', percent: fan })}>
-        {fan} %
-      </button>
-    </div>
-  </div>
-
-  <div class="controls__group">
-    <span class="pp-label">{t('printers.control_jog')}</span>
-    <div class="controls__jog">
-      <label class="controls__step">
+  <details class="jog" bind:open={jogOpen}>
+    <summary>{t('printers.control_jog')}</summary>
+    <div class="jog__body">
+      <label class="jog__step">
         {t('printers.control_step')}
         <select bind:value={step} disabled={busy || !jogAllowed}>
           <option value={1}>1</option>
@@ -132,51 +111,41 @@
         </select>
       </label>
       {#each ['x', 'y', 'z'] as axis (axis)}
-        <span class="controls__axis">
+        <span class="jog__axis">
           <button type="button" class="chip" disabled={busy || !jogAllowed} onclick={() => jog(axis as Axis, -1)}>{axis.toUpperCase()} −</button>
           <button type="button" class="chip" disabled={busy || !jogAllowed} onclick={() => jog(axis as Axis, 1)}>{axis.toUpperCase()} +</button>
         </span>
       {/each}
+      {#if !jogAllowed}<p class="hint">{t('printers.control_idle_required')}</p>{/if}
     </div>
-    {#if !jogAllowed}
-      <p class="controls__hint">{t('printers.control_idle_required')}</p>
-    {/if}
-  </div>
+  </details>
 
-  {#if error}<p role="alert" class="controls__error">{error}</p>{/if}
-  {#if !connected}<p class="controls__hint">{t(`printers.${snapshot.connection}`)}</p>{/if}
+  {#if error}<p role="alert" class="error">{error}</p>{/if}
+  {#if !connected}<p class="hint">{t(`printers.${snapshot.connection}`)}</p>{/if}
 </div>
 
 <style>
-  .controls {
+  .safety {
     display: flex;
     flex-direction: column;
-    gap: var(--pp-space-2);
+    gap: var(--pp-space-3);
     font-size: var(--pp-text-small);
+    height: 100%;
   }
 
-  .controls__row,
-  .controls__group,
-  .controls__presets,
-  .controls__temps,
-  .controls__jog,
-  .controls__axis {
+  .safety__row,
+  .presets,
+  .jog__body,
+  .jog__axis {
     display: flex;
     align-items: center;
     gap: var(--pp-space-2);
     flex-wrap: wrap;
   }
 
-  .controls__group {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-  }
-
   .ctl,
   .chip,
-  select,
-  input[type='number'] {
+  select {
     border: 1px solid var(--pp-line-strong);
     background: transparent;
     color: var(--pp-ink);
@@ -184,7 +153,7 @@
     font-size: 11px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    padding: 4px 8px;
+    padding: 5px 10px;
     border-radius: var(--pp-radius-sm);
     transition: border-color var(--pp-transition), color var(--pp-transition), background var(--pp-transition);
   }
@@ -205,9 +174,14 @@
     color: var(--pp-ink-inverse);
   }
 
-  .is-danger:hover:not(:disabled) {
+  .is-emergency {
     border-color: var(--pp-accent);
     color: var(--pp-accent);
+  }
+
+  .is-emergency:hover:not(:disabled) {
+    background: var(--pp-accent);
+    color: var(--pp-accent-ink);
   }
 
   :disabled {
@@ -215,35 +189,46 @@
     cursor: not-allowed;
   }
 
-  .controls__temps label,
-  .controls__step {
+  .safety__speed {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .jog summary {
+    cursor: pointer;
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
+  }
+
+  .jog__body {
+    padding-block-start: var(--pp-space-2);
+  }
+
+  .jog__step {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-family: var(--pp-font-mono);
     font-size: 10px;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
     color: var(--pp-ink-muted);
   }
 
-  input[type='number'] {
-    width: 64px;
-    text-transform: none;
-  }
-
-  input[type='range'] {
-    flex: 1;
-    min-width: 80px;
-    accent-color: var(--pp-accent);
-  }
-
-  .controls__hint {
+  .safety__warning,
+  .hint {
     color: var(--pp-ink-muted);
     font-size: 11px;
   }
 
-  .controls__error {
+  .safety__warning {
+    color: var(--pp-accent);
+  }
+
+  .error {
     color: var(--pp-accent);
     font-size: 12px;
   }

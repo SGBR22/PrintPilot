@@ -18,8 +18,10 @@
   import CameraWidget from './CameraWidget.svelte';
   import ChartWidget from './ChartWidget.svelte';
   import ControlsWidget from './ControlsWidget.svelte';
+  import FansWidget from './FansWidget.svelte';
   import InfoWidget from './InfoWidget.svelte';
   import JobWidget from './JobWidget.svelte';
+  import LightsWidget from './LightsWidget.svelte';
   import MacrosWidget from './MacrosWidget.svelte';
   import TemperaturesWidget from './TemperaturesWidget.svelte';
   import WidgetBoard from './WidgetBoard.svelte';
@@ -56,6 +58,8 @@
         !present.has(definition.kind) &&
         (definition.kind !== 'camera' || snapshot.capabilities.camera) &&
         (definition.kind !== 'ams' || snapshot.capabilities.ams) &&
+        (definition.kind !== 'fans' || (snapshot.telemetry.fans?.length ?? 0) > 0) &&
+        (definition.kind !== 'lights' || (snapshot.telemetry.lights?.length ?? 0) > 0) &&
         (definition.kind !== 'macros' || snapshot.capabilities.macros.length > 0),
     ),
   );
@@ -152,9 +156,13 @@
         {:else if widget.kind === 'camera'}
           <CameraWidget {snapshot} />
         {:else if widget.kind === 'chart'}
-          <ChartWidget {points} />
+          <ChartWidget {points} {snapshot} />
         {:else if widget.kind === 'controls'}
           <ControlsWidget {snapshot} />
+        {:else if widget.kind === 'fans'}
+          <FansWidget {snapshot} />
+        {:else if widget.kind === 'lights'}
+          <LightsWidget {snapshot} />
         {:else if widget.kind === 'macros'}
           <MacrosWidget {snapshot} />
         {:else if widget.kind === 'info'}

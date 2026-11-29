@@ -15,7 +15,12 @@ export type ApiErrorCode =
   | 'printer_tls'
   | 'printer_network'
   | 'printer_timeout'
-  | 'printer_vault';
+  | 'printer_vault'
+  | 'printer_unsupported'
+  | 'printer_busy'
+  | 'printer_camera_offline'
+  | 'printer_camera_code'
+  | 'printer_camera_trust';
 
 /** Ошибка запроса к ядру с машинным кодом. */
 export class ApiError extends Error {
@@ -43,6 +48,11 @@ const KNOWN_CODES: readonly ApiErrorCode[] = [
   'printer_network',
   'printer_timeout',
   'printer_vault',
+  'printer_unsupported',
+  'printer_busy',
+  'printer_camera_offline',
+  'printer_camera_code',
+  'printer_camera_trust',
 ];
 
 /** Приводит код из ответа ядра к известному значению. */
@@ -84,6 +94,11 @@ const MESSAGE_KEYS: Record<ApiErrorCode, TranslationKey> = {
   printer_network: 'printers.error_network',
   printer_timeout: 'printers.error_timeout',
   printer_vault: 'printers.error_vault',
+  printer_unsupported: 'printers.error_unsupported',
+  printer_busy: 'printers.error_busy',
+  printer_camera_offline: 'printers.camera_offline',
+  printer_camera_code: 'printers.camera_code',
+  printer_camera_trust: 'printers.camera_trust_required',
 };
 
 /** Ключ локализации для ошибки. */
