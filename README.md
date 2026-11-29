@@ -71,6 +71,16 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/printers-fleet-dark.png" alt="Парк принтеров" width="49%" />
+  <img src="docs/screenshots/printers-detail-dark.png" alt="Рабочее место принтера: задание, управление, AMS" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/printers-detail-light.png" alt="Рабочее место принтера, светлая тема" width="49%" />
+  <img src="docs/screenshots/printers-add-light.png" alt="Мастер подключения принтера" width="49%" />
+</p>
+
+<p align="center">
   <img src="docs/screenshots/installed-app.png" alt="Установленное приложение" width="72%" />
 </p>
 
