@@ -43,6 +43,9 @@
 
   const workspace = $derived(printersState.workspace);
   const points = $derived(historyFor(snapshot.printer.id));
+  const active = $derived(
+    ['RUNNING', 'PREPARE', 'PAUSE'].includes((snapshot.telemetry.state ?? '').toUpperCase()),
+  );
   const present = $derived(new Set(workspace?.widgets.map((widget) => widget.kind) ?? []));
   const available = $derived(
     PRINTER_WIDGET_LIBRARY.filter(
@@ -81,7 +84,7 @@
     <div class="state">
       <span class="dot" class:is-online={online && snapshot.connection === 'connected'}></span>
       <span>{stateLabel(snapshot.telemetry.state)}</span>
-      {#if snapshot.telemetry.remaining_minutes !== null}
+      {#if active && snapshot.telemetry.remaining_minutes !== null}
         <span class="muted">{duration(snapshot.telemetry.remaining_minutes)}</span>
       {/if}
       {#if snapshot.stale || !online}

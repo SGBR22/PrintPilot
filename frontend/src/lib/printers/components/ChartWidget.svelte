@@ -26,6 +26,12 @@
   const hasData = $derived(
     mode === 'temperatures' ? paths.nozzle.length > 0 || paths.bed.length > 0 : paths.progress.length > 0,
   );
+
+  const rangeLabel = $derived(
+    mode === 'temperatures'
+      ? `${Math.round(temperatureBounds.min)}…${Math.round(temperatureBounds.max)} °C`
+      : '0…100 %',
+  );
 </script>
 
 <div class="chart">
@@ -48,6 +54,9 @@
 
   {#if hasData}
     <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="chart__plot" aria-hidden="true">
+      {#each [10, 20, 30] as height (height)}
+        <line class="chart__grid" x1="0" y1={height} x2="100" y2={height} />
+      {/each}
       <line class="chart__axis" x1="0" y1="39.5" x2="100" y2="39.5" />
       {#if mode === 'temperatures'}
         <path class="chart__line chart__line--target" d={paths.nozzleTarget} />
@@ -57,6 +66,7 @@
         <path class="chart__line chart__line--nozzle" d={paths.progress} />
       {/if}
     </svg>
+    <p class="chart__range">{rangeLabel}</p>
     {#if mode === 'temperatures'}
       <p class="chart__legend">
         <span><i class="is-nozzle"></i>{t('printers.nozzle')}</span>
@@ -71,6 +81,7 @@
 
 <style>
   .chart {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-2);
@@ -107,6 +118,22 @@
   .chart__axis {
     stroke: var(--pp-line);
     stroke-width: 0.4;
+  }
+
+  .chart__grid {
+    stroke: var(--pp-line);
+    stroke-width: 0.25;
+    opacity: 0.6;
+  }
+
+  .chart__range {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    color: var(--pp-ink-muted);
+    letter-spacing: 0.06em;
   }
 
   .chart__line {

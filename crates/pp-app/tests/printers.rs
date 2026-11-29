@@ -216,8 +216,8 @@ async fn printer_registrations_survive_restart_without_disclosing_secrets() {
 
 #[tokio::test]
 async fn workspace_and_commands_are_validated_at_the_boundary() {
-    let vault = MemoryVault::default();
-    keyring::set_default_credential_builder(Box::new(vault));
+    // Хранилище секретов здесь не нужно: Klipper-принтер создаётся без API key.
+    // Глобальный keyring-билдер не трогаем, чтобы не мешать соседнему тесту.
     let dir = tempfile::tempdir().expect("isolated profile");
     let config = CoreConfig::default()
         .data_dir(dir.path())

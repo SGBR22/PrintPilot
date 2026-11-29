@@ -194,7 +194,7 @@
         {/each}
         <span class="protocol is-disabled" aria-disabled="true">
           <span class="protocol__label">{t('printers.soon')}</span>
-          <span class="protocol__hint">{t('printers.method')}</span>
+          <span class="protocol__hint">{t('printers.soon_hint')}</span>
         </span>
       </div>
     {/if}

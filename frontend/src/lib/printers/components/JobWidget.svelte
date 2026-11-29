@@ -7,6 +7,12 @@
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
   const telemetry = $derived(snapshot.telemetry);
   const progress = $derived(telemetry.progress_percent);
+  const active = $derived(
+    ['RUNNING', 'PREPARE', 'PAUSE'].includes((telemetry.state ?? '').toUpperCase()),
+  );
+  const layers = $derived(
+    telemetry.total_layers ? `${telemetry.current_layer ?? 0} / ${telemetry.total_layers}` : '—',
+  );
   const circumference = 2 * Math.PI * 34;
   const dash = $derived((circumference * (progress ?? 0)) / 100);
 </script>
@@ -31,11 +37,11 @@
     <dl class="job__stats">
       <div>
         <dt>{t('printers.remaining')}</dt>
-        <dd>{duration(telemetry.remaining_minutes)}</dd>
+        <dd>{active ? duration(telemetry.remaining_minutes) : '—'}</dd>
       </div>
       <div>
         <dt>{t('printers.layers')}</dt>
-        <dd>{telemetry.current_layer ?? '—'} / {telemetry.total_layers ?? '—'}</dd>
+        <dd>{layers}</dd>
       </div>
       <div>
         <dt>{t('printers.speed')}</dt>
