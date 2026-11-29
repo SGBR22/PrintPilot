@@ -1,7 +1,7 @@
 {
   "name": "printpilot-studio",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "description": "PrintPilot Studio — десктопное приложение управления мастерской 3D-печати",
   "scripts": {
