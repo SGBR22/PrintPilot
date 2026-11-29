@@ -8,15 +8,16 @@
 use std::{sync::Arc, time::Duration};
 
 use pp_domain::printers::{
-    AmsState, AmsTray, AmsUnit, Heater, PrinterCapabilities, PrinterCommand, PrinterConnection,
-    PrinterProtocol, Telemetry,
+    AmsState, AmsTray, AmsUnit, BED_HARD_MAX_CELSIUS, CameraMode, FanState, Heater, LightState,
+    NOZZLE_HARD_MAX_CELSIUS, PrinterCapabilities, PrinterCommand, PrinterConnection,
+    PrinterProtocol, SensorReading, Telemetry, TemperatureLimits,
 };
 use pp_store::printers::Registration;
 use rumqttc::{AsyncClient, Event, Incoming, MqttOptions, Outgoing, QoS, Transport};
 use rustls::{
     ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature},
+    crypto::WebPkiSupportedAlgorithms,
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::printers::PrinterError;
 
 /// Порт локальной камеры Bambu (JPEG-поток поверх TLS).
-const CAMERA_PORT: u16 = 6000;
+pub(crate) const CAMERA_PORT: u16 = 6000;
 
 /// Верхняя граница кадра: защита от подмены длины в заголовке.
 const CAMERA_FRAME_MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -34,6 +35,13 @@ const CAMERA_FRAME_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Сколько ждать подтверждения команды от брокера.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// Проверка TLS по закреплённому SHA-256 отпечатку.
+///
+/// Сертификаты принтера бывают X.509 v1, которые webpki не принимает, поэтому
+/// подпись рукопожатия здесь не проверяется: подлинность задаёт точный
+/// отпечаток сертификата, который пользователь подтверждает (для MQTT — pin,
+/// для камеры — отдельное подтверждение). Отпечаток сверяется на каждом
+/// соединении, а не только при первом.
 #[derive(Debug)]
 struct PinnedCertificate(Option<String>, WebPkiSupportedAlgorithms);
 
@@ -57,20 +65,20 @@ impl ServerCertVerifier for PinnedCertificate {
 
     fn verify_tls12_signature(
         &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signature: &DigitallySignedStruct,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, cert, signature, &self.1)
+        Ok(HandshakeSignatureValid::assertion())
     }
 
     fn verify_tls13_signature(
         &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signature: &DigitallySignedStruct,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, cert, signature, &self.1)
+        Ok(HandshakeSignatureValid::assertion())
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -204,7 +212,11 @@ fn request_report(client: &AsyncClient, topic: &str) -> Result<(), PrinterError>
         .map_err(|_| PrinterError::Network)
 }
 
-pub(crate) fn merge(telemetry: &mut Telemetry, report: &Value) -> bool {
+pub(crate) fn merge_with_model(
+    telemetry: &mut Telemetry,
+    report: &Value,
+    model: Option<&str>,
+) -> bool {
     let text = |key: &str| {
         report
             .get(key)?
@@ -229,45 +241,116 @@ pub(crate) fn merge(telemetry: &mut Telemetry, report: &Value) -> bool {
             }
         };
     }
+
+    let state = text("gcode_state").map(|state| state.to_ascii_uppercase());
     let job = text("subtask_name");
-    let state = text("gcode_state");
-    let idle = state.as_deref() == Some("IDLE");
-    if idle || (job.is_some() && job != telemetry.job) {
+    let changed_job = job.is_some() && job != telemetry.job;
+    let current_state = state.clone().or_else(|| telemetry.state.clone());
+    let idle = current_state.as_deref() == Some("IDLE");
+    let terminal = matches!(
+        current_state.as_deref(),
+        Some("FINISH" | "FAILED" | "CANCELLED")
+    );
+    if idle || changed_job {
+        // Новая или отсутствующая печать: старые значения задания не должны
+        // переезжать в следующий отчёт.
         telemetry.job = None;
         telemetry.progress_percent = None;
         telemetry.remaining_minutes = None;
         telemetry.current_layer = None;
         telemetry.total_layers = None;
+        telemetry.stage = None;
+        telemetry.prepare_percent = None;
     }
+    if terminal {
+        telemetry.remaining_minutes = None;
+        telemetry.stage = None;
+        telemetry.prepare_percent = None;
+        if current_state.as_deref() != Some("FINISH") {
+            telemetry.progress_percent = None;
+            telemetry.current_layer = None;
+        }
+    }
+    let blocked = idle || terminal;
+    let finished = current_state.as_deref() == Some("FINISH");
     set!(state, state);
-    if !idle {
-        set!(job, job);
+
+    let active = matches!(
+        current_state.as_deref(),
+        Some("RUNNING" | "PREPARE" | "PAUSE")
+    );
+    if !blocked || finished {
         set!(
             progress_percent,
-            uint("mc_percent").filter(|n| *n <= 100).map(|n| n as u8)
+            uint("mc_percent")
+                .or_else(|| uint("percent"))
+                .filter(|n| *n <= 100)
+                .map(|n| n as u8)
         );
-        set!(remaining_minutes, uint("mc_remaining_time"));
+    }
+    if !blocked {
+        set!(job, job);
         set!(current_layer, uint("layer_num"));
         set!(total_layers, uint("total_layer_num"));
+        set!(stage, uint("stg_cur"));
     }
+    if active {
+        // `mc_remaining_time` и `remain_time` — минуты. Ноль означает
+        // «неизвестно», а не «печать закончится сейчас».
+        set!(
+            remaining_minutes,
+            uint("mc_remaining_time")
+                .or_else(|| uint("remain_time"))
+                .filter(|minutes| *minutes > 0)
+        );
+        set!(
+            prepare_percent,
+            uint("prepare_per")
+                .or_else(|| uint("gcode_file_prepare_percent"))
+                .filter(|percent| *percent <= 100)
+                .map(|percent| percent as u8)
+                .filter(|_| current_state.as_deref() == Some("PREPARE"))
+        );
+    }
+    set!(speed_percent, uint("spd_mag"));
+    set!(speed_level, uint("spd_lvl"));
+    set!(print_type, text("print_type"));
+    set!(local_ip, local_ip(report));
+
     set!(nozzle_celsius, decimal("nozzle_temper"));
     set!(nozzle_target_celsius, decimal("nozzle_target_temper"));
     set!(bed_celsius, decimal("bed_temper"));
     set!(bed_target_celsius, decimal("bed_target_temper"));
-    set!(chamber_celsius, decimal("chamber_temper"));
-    set!(speed_percent, uint("spd_mag"));
-    set!(
-        part_fan_level,
-        uint("cooling_fan_speed").and_then(|v| v.try_into().ok())
-    );
-    set!(
-        auxiliary_fan_level,
-        uint("big_fan1_speed").and_then(|v| v.try_into().ok())
-    );
-    set!(
-        chamber_fan_level,
-        uint("big_fan2_speed").and_then(|v| v.try_into().ok())
-    );
+    // P1/A1 присылают `chamber_temper` как заглушку; настоящий датчик есть
+    // только у моделей с камерой.
+    if model_has_chamber(model) {
+        set!(chamber_celsius, decimal("chamber_temper"));
+    } else {
+        telemetry.chamber_celsius = None;
+    }
+
+    if let Some(fans) = fan_states(report) {
+        telemetry.part_fan_level = fans
+            .iter()
+            .find(|fan| fan.id == "part")
+            .and_then(|fan| fan.percent);
+        telemetry.auxiliary_fan_level = fans
+            .iter()
+            .find(|fan| fan.id == "auxiliary")
+            .and_then(|fan| fan.percent);
+        telemetry.chamber_fan_level = fans
+            .iter()
+            .find(|fan| fan.id == "chamber")
+            .and_then(|fan| fan.percent);
+        telemetry.fans = fans;
+        seen = true;
+    }
+
+    if let Some(lights) = light_states(report) {
+        telemetry.lights = lights;
+        seen = true;
+    }
+
     set!(print_error, uint("print_error"));
     set!(
         hms_codes,
@@ -285,7 +368,174 @@ pub(crate) fn merge(telemetry: &mut Telemetry, report: &Value) -> bool {
         telemetry.ams = Some(ams);
         seen = true;
     }
+    if seen {
+        telemetry.sensors = sensors(telemetry);
+    }
     seen
+}
+
+/// Проверочная обёртка без модели: датчик камеры в таких отчётах не ждём.
+#[cfg(test)]
+pub(crate) fn merge(telemetry: &mut Telemetry, report: &Value) -> bool {
+    merge_with_model(telemetry, report, None)
+}
+
+/// Модели с настоящим датчиком температуры камеры.
+fn model_has_chamber(model: Option<&str>) -> bool {
+    model.is_some_and(|model| {
+        let model = model.trim().to_ascii_uppercase();
+        model.starts_with("X1")
+            || model.starts_with("X2")
+            || model.starts_with("H2")
+            || model.starts_with("P2S")
+    })
+}
+
+/// Пределы нагрева по модели; неизвестная модель — консервативные значения.
+pub(crate) fn model_limits(model: Option<&str>) -> TemperatureLimits {
+    let Some(model) = model else {
+        return TemperatureLimits::default();
+    };
+    let model = model.trim().to_ascii_uppercase();
+    if model.starts_with("H2") {
+        return TemperatureLimits {
+            nozzle_max: 350,
+            bed_max: 120,
+        };
+    }
+    if model.starts_with("X1") || model.starts_with("X2") {
+        return TemperatureLimits {
+            nozzle_max: 300,
+            bed_max: 120,
+        };
+    }
+    if model.starts_with("A1") && model.contains("MINI") {
+        return TemperatureLimits {
+            nozzle_max: 300,
+            bed_max: 80,
+        };
+    }
+    TemperatureLimits {
+        nozzle_max: NOZZLE_HARD_MAX_CELSIUS.min(300),
+        bed_max: BED_HARD_MAX_CELSIUS.min(100),
+    }
+}
+
+/// Bambu присылает скорость вентилятора «шестернёй» 0–15.
+fn fan_percent(value: &Value) -> Option<u8> {
+    let gear = value
+        .as_u64()
+        .or_else(|| value.as_str()?.trim().parse().ok())?;
+    let gear = gear.min(15);
+    Some(((gear as f64 / 15.0) * 100.0).round() as u8)
+}
+
+/// Собирает список вентиляторов только из полей, которые пришли в отчёте.
+fn fan_states(report: &Value) -> Option<Vec<FanState>> {
+    let mut fans = Vec::new();
+    let mut push = |field: &str, id: &str, name: Option<&str>, controllable: bool| {
+        if let Some(value) = report.get(field) {
+            fans.push(FanState {
+                id: id.to_owned(),
+                name: name.map(str::to_owned),
+                percent: fan_percent(value),
+                controllable,
+            });
+        }
+    };
+    push("cooling_fan_speed", "part", None, true);
+    push("big_fan1_speed", "auxiliary", None, true);
+    push("big_fan2_speed", "chamber", None, true);
+    push("heatbreak_fan_speed", "heatbreak", None, false);
+    if fans.is_empty() {
+        return None;
+    }
+    if report
+        .get("aux_part_fan")
+        .and_then(Value::as_bool)
+        .is_some_and(|present| !present)
+    {
+        fans.retain(|fan| fan.id != "auxiliary");
+    }
+    Some(fans)
+}
+
+/// Узлы подсветки из отчёта; fallback — бит 7 поля `cfg` (NP-протокол).
+fn light_states(report: &Value) -> Option<Vec<LightState>> {
+    if let Some(items) = report.get("lights_report").and_then(Value::as_array) {
+        let lights: Vec<LightState> = items
+            .iter()
+            .filter_map(|item| {
+                let node = item.get("node")?.as_str()?.trim().to_owned();
+                let mode = item.get("mode")?.as_str()?.trim().to_owned();
+                (!node.is_empty() && !mode.is_empty()).then_some(LightState { node, mode })
+            })
+            .collect();
+        if !lights.is_empty() {
+            return Some(lights);
+        }
+    }
+    let cfg = report
+        .get("cfg")
+        .and_then(Value::as_str)
+        .and_then(|value| u64::from_str_radix(value.trim_start_matches("0x"), 16).ok())?;
+    Some(vec![LightState {
+        node: "chamber_light".to_owned(),
+        mode: if (cfg >> 7) & 1 == 1 { "on" } else { "off" }.to_owned(),
+    }])
+}
+
+/// Все температурные датчики, о которых известно из отчёта.
+fn sensors(telemetry: &Telemetry) -> Vec<SensorReading> {
+    let mut sensors = Vec::new();
+    if telemetry.nozzle_celsius.is_some() || telemetry.nozzle_target_celsius.is_some() {
+        sensors.push(SensorReading {
+            id: "nozzle".to_owned(),
+            name: None,
+            actual: telemetry.nozzle_celsius,
+            target: telemetry.nozzle_target_celsius,
+        });
+    }
+    if telemetry.bed_celsius.is_some() || telemetry.bed_target_celsius.is_some() {
+        sensors.push(SensorReading {
+            id: "bed".to_owned(),
+            name: None,
+            actual: telemetry.bed_celsius,
+            target: telemetry.bed_target_celsius,
+        });
+    }
+    if telemetry.chamber_celsius.is_some() {
+        sensors.push(SensorReading {
+            id: "chamber".to_owned(),
+            name: None,
+            actual: telemetry.chamber_celsius,
+            target: None,
+        });
+    }
+    if let Some(ams) = &telemetry.ams {
+        for unit in &ams.units {
+            if unit.temperature.is_some() {
+                sensors.push(SensorReading {
+                    id: format!("ams.{}", unit.index),
+                    name: Some(format!("AMS {}", unit.index + 1)),
+                    actual: unit.temperature,
+                    target: None,
+                });
+            }
+        }
+    }
+    sensors
+}
+
+/// Локальный IPv4 принтера: `net.info[].ip` — little-endian число.
+fn local_ip(report: &Value) -> Option<std::net::IpAddr> {
+    let info = report.get("net")?.get("info")?.as_array()?;
+    let raw = info.iter().find_map(|entry| number(entry.get("ip")))?;
+    let raw = u32::try_from(raw).ok()?;
+    // `net.info[].ip` приходит little-endian: байты адреса идут в обратном порядке.
+    Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(
+        raw.to_le_bytes(),
+    )))
 }
 
 /// Разбирает блок `ams` из отчёта принтера.
@@ -401,6 +651,19 @@ pub(crate) async fn command(
     command: &PrinterCommand,
 ) -> Result<(), PrinterError> {
     let payload = payload(command)?;
+    publish(row, secret, payload, true).await
+}
+
+/// Публикует одно сообщение в топик запросов принтера.
+///
+/// `wait_ack` выключен для аварийных кадров: прошивка может оборвать связь
+/// раньше, чем придёт подтверждение, и ждать его бессмысленно.
+async fn publish(
+    row: &Registration,
+    secret: String,
+    payload: Value,
+    wait_ack: bool,
+) -> Result<(), PrinterError> {
     let (options, _, request_topic) = options(row, secret, 8883)?;
     let (client, mut events) = AsyncClient::new(options, 8);
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
@@ -411,13 +674,95 @@ pub(crate) async fn command(
             event = events.poll() => {
                 match event.map_err(mqtt_error)? {
                     Event::Incoming(Incoming::ConnAck(_)) => {
+                        let qos = if wait_ack { QoS::AtLeastOnce } else { QoS::AtMostOnce };
                         client
-                            .try_publish(&request_topic, QoS::AtLeastOnce, false, payload.to_string())
+                            .try_publish(&request_topic, qos, false, payload.to_string())
                             .map_err(|_| PrinterError::Network)?;
                         sent = true;
+                        if !wait_ack { return Ok(()); }
                     }
                     Event::Incoming(Incoming::PubAck(_)) if sent => return Ok(()),
                     Event::Outgoing(Outgoing::Disconnect) if sent => return Ok(()),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Аварийная остановка: стоп задания, нагрев в 0 и M112.
+///
+/// Не проходит через общий мьютекс команд и не выключает вентиляторы:
+/// при аварии важнее не ждать очереди и не менять охлаждение вслепую.
+/// M112 на Bambu — best-effort, физический выключатель надёжнее.
+pub(crate) async fn emergency_stop(row: &Registration, secret: String) -> Result<(), PrinterError> {
+    publish(
+        row,
+        secret.clone(),
+        json!({"print": {"sequence_id": "0", "command": "stop"}}),
+        true,
+    )
+    .await?;
+    publish(
+        row,
+        secret,
+        json!({"print": {
+            "sequence_id": "0",
+            "command": "gcode_line",
+            "param": "M104 S0\nM140 S0\nM112"
+        }}),
+        false,
+    )
+    .await
+}
+
+/// Запрашивает LAN-код доступа по MQTT (работает и через облако).
+pub(crate) async fn access_code(
+    row: &Registration,
+    secret: String,
+) -> Result<String, PrinterError> {
+    let (options, report_topic, request_topic) = options(row, secret, 8883)?;
+    let (client, mut events) = AsyncClient::new(options, 8);
+    let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
+    let mut requested = false;
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => return Err(PrinterError::Timeout),
+            event = events.poll() => {
+                match event.map_err(mqtt_error)? {
+                    Event::Incoming(Incoming::ConnAck(_)) => {
+                        client
+                            .try_subscribe(&report_topic, QoS::AtMostOnce)
+                            .map_err(|_| PrinterError::Network)?;
+                    }
+                    Event::Incoming(Incoming::SubAck(ack)) => {
+                        if ack.return_codes.contains(&rumqttc::SubscribeReasonCode::Failure) {
+                            return Err(PrinterError::Authentication);
+                        }
+                        client
+                            .try_publish(
+                                &request_topic,
+                                QoS::AtMostOnce,
+                                false,
+                                json!({"system": {"sequence_id": "1", "command": "get_access_code"}})
+                                    .to_string(),
+                            )
+                            .map_err(|_| PrinterError::Network)?;
+                        requested = true;
+                    }
+                    Event::Incoming(Incoming::Publish(packet)) if requested && packet.topic == report_topic => {
+                        let Ok(value) = serde_json::from_slice::<Value>(&packet.payload) else { continue };
+                        if let Some(code) = value
+                            .get("system")
+                            .filter(|system| system.get("command").and_then(Value::as_str) == Some("get_access_code"))
+                            .and_then(|system| system.get("access_code"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|code| !code.is_empty() && code.len() <= 32)
+                        {
+                            return Ok(code.to_owned());
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -458,20 +803,39 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             gcode(format!("G91\nG1 {axis}{distance_mm} F1200\nG90"))
         }
         PrinterCommand::SetFan { percent } => gcode(format!("M106 P1 S{}", percent * 255 / 100)),
+        PrinterCommand::SetFanSpeed { fan, percent } => {
+            let index = fan_index(fan)?;
+            gcode(format!("M106 P{index} S{}", percent * 255 / 100))
+        }
+        PrinterCommand::SetLight { node, on } => json!({"system": {
+            "sequence_id": "0",
+            "command": "ledctrl",
+            "led_node": node,
+            "led_mode": if *on { "on" } else { "off" },
+            "led_on_time": 0,
+            "led_off_time": 0,
+            "loop_times": 0,
+            "interval_time": 0
+        }}),
+        // Аварийная остановка идёт отдельным путём, без общего мьютекса.
+        PrinterCommand::EmergencyStop => return Err(PrinterError::Unsupported),
         // Пользовательские макросы есть только у Klipper.
         PrinterCommand::RunMacro { .. } => return Err(PrinterError::Unsupported),
     })
 }
 
-/// Забирает один JPEG-кадр с локальной камеры принтера.
-///
-/// Протокол: TLS на порту 6000, 80-байтный пакет авторизации `bblp` +
-/// код доступа, затем 16-байтный заголовок кадра и сам JPEG.
-pub(crate) async fn frame(row: &Registration, secret: &str) -> Result<Vec<u8>, PrinterError> {
-    frame_at(row, secret, CAMERA_PORT).await
+/// Номер вентилятора Bambu для M106 по семантическому id.
+fn fan_index(fan: &str) -> Result<u8, PrinterError> {
+    match fan {
+        "part" => Ok(1),
+        "auxiliary" => Ok(2),
+        "chamber" => Ok(3),
+        _ => Err(PrinterError::Unsupported),
+    }
 }
 
-async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>, PrinterError> {
+/// Забирает один JPEG-кадр с камеры локальной регистрации.
+pub(crate) async fn frame(row: &Registration, secret: &str) -> Result<Vec<u8>, PrinterError> {
     let PrinterConnection::Local {
         address,
         protocol: PrinterProtocol::Bambu,
@@ -480,15 +844,41 @@ async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>
     else {
         return Err(PrinterError::Unsupported);
     };
-    let address = *address;
     let pin = row.tls_pin.clone().ok_or(PrinterError::Tls)?;
+    frame_with(*address, secret, &pin, CAMERA_PORT).await
+}
+
+#[cfg(test)]
+async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>, PrinterError> {
+    let PrinterConnection::Local { address, .. } = &row.printer.connection else {
+        return Err(PrinterError::Unsupported);
+    };
+    frame_with(
+        *address,
+        secret,
+        row.tls_pin.as_deref().unwrap_or_default(),
+        port,
+    )
+    .await
+}
+
+/// Забирает кадр с адреса и закреплённым отпечатком сертификата.
+pub(crate) async fn frame_with(
+    address: std::net::IpAddr,
+    secret: &str,
+    pin: &str,
+    port: u16,
+) -> Result<Vec<u8>, PrinterError> {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .map_err(|_| PrinterError::Tls)?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinnedCertificate(Some(pin), algorithms)))
+        .with_custom_certificate_verifier(Arc::new(PinnedCertificate(
+            Some(pin.to_owned()),
+            algorithms,
+        )))
         .with_no_client_auth();
     let connector = rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config));
     let socket = tokio::net::TcpStream::connect((address, port))
@@ -539,9 +929,11 @@ async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>
 /// Возможности Bambu-принтера по данным последнего отчёта.
 #[must_use]
 pub(crate) fn capabilities(row: &Registration, telemetry: &Telemetry) -> PrinterCapabilities {
-    let local = matches!(&row.printer.connection, PrinterConnection::Local { .. });
+    let camera_mode = camera_mode(row);
     PrinterCapabilities {
-        camera: local && camera_likely(row.printer.model.as_deref()),
+        camera: matches!(camera_mode, CameraMode::Local | CameraMode::CloudViaLan),
+        camera_mode,
+        limits: model_limits(row.printer.model.as_deref()),
         ams: telemetry.ams.is_some(),
         controls: true,
         jog: true,
@@ -549,18 +941,46 @@ pub(crate) fn capabilities(row: &Registration, telemetry: &Telemetry) -> Printer
     }
 }
 
-/// X1/H2/P2S отдают видео по RTSP, который в 0.2.3 не поддерживается.
-fn camera_likely(model: Option<&str>) -> bool {
-    model.is_none_or(|model| {
-        let model = model.trim().to_ascii_uppercase();
-        !(model.starts_with("X1")
-            || model.starts_with("X2")
-            || model.starts_with("H2")
-            || model.starts_with("P2"))
-    })
+/// Откуда брать кадр: локальная сеть или облако с LAN-доступом.
+pub(crate) fn camera_mode(row: &Registration) -> CameraMode {
+    let rtsp = row.printer.model.as_deref().is_some_and(is_rtsp_model);
+    match &row.printer.connection {
+        PrinterConnection::Local { .. } => {
+            if rtsp {
+                CameraMode::Rtsp
+            } else {
+                CameraMode::Local
+            }
+        }
+        PrinterConnection::Cloud { .. } => {
+            if rtsp {
+                CameraMode::Rtsp
+            } else {
+                CameraMode::CloudViaLan
+            }
+        }
+    }
+}
+
+/// X1/X2/H2/P2 отдают видео по RTSP, а не JPEG-потоком порта 6000.
+fn is_rtsp_model(model: &str) -> bool {
+    let model = model.trim().to_ascii_uppercase();
+    model.starts_with("X1")
+        || model.starts_with("X2")
+        || model.starts_with("H2")
+        || model.starts_with("P2")
 }
 
 pub(crate) async fn fingerprint(address: std::net::IpAddr) -> Result<String, PrinterError> {
+    fingerprint_at(address, 8883).await
+}
+
+/// Отпечаток TLS-сертификата камеры (порт 6000) для подтверждения пользователем.
+pub(crate) async fn camera_fingerprint(address: std::net::IpAddr) -> Result<String, PrinterError> {
+    fingerprint_at(address, CAMERA_PORT).await
+}
+
+async fn fingerprint_at(address: std::net::IpAddr, port: u16) -> Result<String, PrinterError> {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     // Discovery sends no MQTT credentials. Only a confirmed fingerprint can be used for MQTT.
@@ -571,13 +991,16 @@ pub(crate) async fn fingerprint(address: std::net::IpAddr) -> Result<String, Pri
         .with_custom_certificate_verifier(Arc::new(PinnedCertificate(None, algorithms)))
         .with_no_client_auth();
     let connector = rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config));
-    let socket = tokio::net::TcpStream::connect((address, 8883))
+    let socket = tokio::net::TcpStream::connect((address, port))
         .await
         .map_err(|_| PrinterError::Network)?;
     let stream = connector
         .connect(ServerName::IpAddress(address.into()), socket)
         .await
-        .map_err(|_| PrinterError::Tls)?;
+        .map_err(|error| {
+            tracing::warn!(%error, "printer TLS handshake failed");
+            PrinterError::Tls
+        })?;
     let cert = stream
         .get_ref()
         .1
@@ -829,13 +1252,172 @@ mod tests {
             secret_ref: None,
             tls_pin: None,
         };
-        assert!(capabilities(&row, &telemetry).camera);
-        row.printer.model = Some("X1C".into());
-        assert!(!capabilities(&row, &telemetry).camera);
+        let local = capabilities(&row, &telemetry);
+        assert!(local.camera);
+        assert_eq!(local.camera_mode, CameraMode::Local);
+        assert_eq!(local.limits.nozzle_max, 300);
+        assert_eq!(local.limits.bed_max, 100);
+
         row.printer.connection = PrinterConnection::Cloud {
             account_id: "global:user".into(),
         };
-        assert!(!capabilities(&row, &telemetry).camera);
+        let cloud = capabilities(&row, &telemetry);
+        assert!(cloud.camera, "облачный P1S идёт через LAN-камеру");
+        assert_eq!(cloud.camera_mode, CameraMode::CloudViaLan);
+
+        row.printer.model = Some("X1C".into());
+        let rtsp = capabilities(&row, &telemetry);
+        assert!(!rtsp.camera);
+        assert_eq!(rtsp.camera_mode, CameraMode::Rtsp);
+        assert_eq!(rtsp.limits.bed_max, 120);
+    }
+
+    #[test]
+    fn model_limits_follow_documented_specs() {
+        assert_eq!(
+            model_limits(Some("A1 mini")),
+            TemperatureLimits {
+                nozzle_max: 300,
+                bed_max: 80
+            }
+        );
+        assert_eq!(model_limits(Some("H2D")).nozzle_max, 350);
+        assert_eq!(model_limits(None).bed_max, 100);
+        assert_eq!(model_limits(Some("Unknown")).nozzle_max, 300);
+    }
+
+    #[test]
+    fn fans_lights_and_sensors_come_from_report() {
+        let mut telemetry = Telemetry::default();
+        let report = json!({
+            "gcode_state": "RUNNING",
+            "mc_percent": 42,
+            "mc_remaining_time": 30,
+            "stg_cur": 0,
+            "cooling_fan_speed": "15",
+            "big_fan1_speed": "7",
+            "big_fan2_speed": "0",
+            "heatbreak_fan_speed": "15",
+            "aux_part_fan": true,
+            "lights_report": [{"node": "chamber_light", "mode": "on"}],
+            "nozzle_temper": 210,
+            "nozzle_target_temper": 210,
+            "bed_temper": 60,
+            "bed_target_temper": 60,
+            "chamber_temper": 5,
+            "net": {"info": [{"ip": 16885952u32}]}
+        });
+        assert!(merge_with_model(&mut telemetry, &report, Some("P1S")));
+        assert_eq!(telemetry.part_fan_level, Some(100));
+        assert_eq!(
+            telemetry
+                .fans
+                .iter()
+                .map(|fan| (fan.id.as_str(), fan.percent))
+                .collect::<Vec<_>>(),
+            vec![
+                ("part", Some(100)),
+                ("auxiliary", Some(47)),
+                ("chamber", Some(0)),
+                ("heatbreak", Some(100))
+            ]
+        );
+        assert!(!telemetry.fans[3].controllable, "heatbreak is read-only");
+        assert_eq!(telemetry.lights[0].node, "chamber_light");
+        assert_eq!(telemetry.lights[0].mode, "on");
+        assert_eq!(telemetry.chamber_celsius, None, "P1S has no real sensor");
+        assert_eq!(
+            telemetry
+                .sensors
+                .iter()
+                .map(|sensor| sensor.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["nozzle", "bed"]
+        );
+        assert_eq!(
+            telemetry.local_ip.map(|ip| ip.to_string()).as_deref(),
+            Some("192.168.1.1")
+        );
+    }
+
+    #[test]
+    fn real_chamber_sensor_is_shown_for_x1() {
+        let mut telemetry = Telemetry::default();
+        let report = json!({
+            "chamber_temper": 35,
+            "nozzle_temper": 200,
+            "bed_temper": 60,
+            "ams": {"ams": [{"id": "0", "temp": "26.5", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_color": "FFFFFFFF"}
+            ]}]}
+        });
+        assert!(merge_with_model(&mut telemetry, &report, Some("X1C")));
+        assert_eq!(telemetry.chamber_celsius, Some(35.0));
+        let ids: Vec<_> = telemetry
+            .sensors
+            .iter()
+            .map(|sensor| sensor.id.as_str())
+            .collect();
+        assert!(ids.contains(&"chamber"));
+        assert!(ids.contains(&"ams.0"));
+        assert_eq!(telemetry.sensors.len(), 4);
+    }
+
+    #[test]
+    fn terminal_states_clear_remaining_and_stage() {
+        let mut telemetry = Telemetry::default();
+        assert!(merge_with_model(
+            &mut telemetry,
+            &json!({"gcode_state":"RUNNING","mc_percent":42,"mc_remaining_time":30,"stg_cur":3}),
+            Some("P1S")
+        ));
+        assert_eq!(telemetry.remaining_minutes, Some(30));
+        assert_eq!(telemetry.stage, Some(3));
+
+        assert!(merge_with_model(
+            &mut telemetry,
+            &json!({"gcode_state":"FINISH","mc_percent":100,"mc_remaining_time":0}),
+            Some("P1S")
+        ));
+        assert_eq!(telemetry.progress_percent, Some(100));
+        assert_eq!(telemetry.remaining_minutes, None);
+        assert_eq!(telemetry.stage, None);
+
+        assert!(merge_with_model(
+            &mut telemetry,
+            &json!({"gcode_state":"FAILED"}),
+            Some("P1S")
+        ));
+        assert_eq!(telemetry.progress_percent, None);
+        assert_eq!(telemetry.remaining_minutes, None);
+    }
+
+    #[test]
+    fn fan_and_light_payloads_are_typed() {
+        let fan = payload(&PrinterCommand::SetFanSpeed {
+            fan: "part".into(),
+            percent: 50,
+        })
+        .expect("fan");
+        assert_eq!(fan["print"]["param"], json!("M106 P1 S127"));
+        assert!(matches!(
+            payload(&PrinterCommand::SetFanSpeed {
+                fan: "unknown".into(),
+                percent: 50
+            }),
+            Err(PrinterError::Unsupported)
+        ));
+        let light = payload(&PrinterCommand::SetLight {
+            node: "chamber_light".into(),
+            on: true,
+        })
+        .expect("light");
+        assert_eq!(light["system"]["command"], json!("ledctrl"));
+        assert_eq!(light["system"]["led_mode"], json!("on"));
+        assert!(matches!(
+            payload(&PrinterCommand::EmergencyStop),
+            Err(PrinterError::Unsupported)
+        ));
     }
 
     #[tokio::test]

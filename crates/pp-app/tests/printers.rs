@@ -237,7 +237,10 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .await
         .expect("default workspace");
     let widgets = default["widgets"].as_array().expect("widgets");
-    assert_eq!(widgets.len(), 8);
+    assert_eq!(widgets.len(), 10);
+    assert_eq!(default["version"], 2);
+    assert!(widgets.iter().any(|widget| widget["kind"] == "fans"));
+    assert!(widgets.iter().any(|widget| widget["kind"] == "lights"));
 
     // Пересечение виджетов не проходит валидацию на границе API.
     let invalid = json!({"widgets": [
@@ -254,7 +257,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
-    let custom = json!({"widgets": [
+    let custom = json!({"version": 2, "widgets": [
         {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 6, "height": 3},
         {"id": "b", "kind": "camera", "column": 6, "row": 0, "width": 6, "height": 4}
     ]});
@@ -285,7 +288,39 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .json()
         .await
         .expect("reset body");
-    assert_eq!(reset["widgets"].as_array().expect("widgets").len(), 8);
+    assert_eq!(reset["widgets"].as_array().expect("widgets").len(), 10);
+
+    // Компоновка прошлой версии дополняется вентиляторами и подсветкой.
+    let legacy = json!({"version": 1, "widgets": [
+        {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 7, "height": 3},
+        {"id": "b", "kind": "controls", "column": 7, "row": 0, "width": 5, "height": 3}
+    ]});
+    assert_eq!(
+        request(&client, &core, Method::PUT, "/workspace")
+            .json(&legacy)
+            .send()
+            .await
+            .expect("save legacy")
+            .status(),
+        StatusCode::OK
+    );
+    let upgraded: Value = request(&client, &core, Method::GET, "/workspace")
+        .send()
+        .await
+        .expect("upgraded workspace")
+        .json()
+        .await
+        .expect("upgraded body");
+    assert_eq!(upgraded["version"], 2);
+    let kinds: Vec<_> = upgraded["widgets"]
+        .as_array()
+        .expect("widgets")
+        .iter()
+        .filter_map(|widget| widget["kind"].as_str())
+        .collect();
+    assert_eq!(kinds.len(), 4);
+    assert!(kinds.contains(&"fans"));
+    assert!(kinds.contains(&"lights"));
 
     // Klipper-принтер без учётных данных: только IP и порт.
     let klipper = json!({
@@ -320,6 +355,46 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
             .expect("unknown printer")
             .status(),
         StatusCode::NOT_FOUND
+    );
+
+    // Неизвестный вентилятор или узел подсветки не должны дойти до принтера.
+    for payload in [
+        json!({"command": "set_fan_speed", "fan": "invented", "percent": 10}),
+        json!({"command": "set_light", "node": "invented", "on": true}),
+    ] {
+        assert_eq!(
+            request(&client, &core, Method::POST, &command)
+                .json(&payload)
+                .send()
+                .await
+                .expect("unknown target")
+                .status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    // Сертификат камеры Klipper не поддерживает, отпечаток проверяется.
+    assert_eq!(
+        request(
+            &client,
+            &core,
+            Method::GET,
+            &format!("/{id}/camera/certificate")
+        )
+        .send()
+        .await
+        .expect("camera certificate")
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        request(&client, &core, Method::POST, &format!("/{id}/camera/trust"))
+            .json(&json!({"fingerprint": "bad"}))
+            .send()
+            .await
+            .expect("bad fingerprint")
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
     );
 
     core.shutdown().await.expect("shutdown");

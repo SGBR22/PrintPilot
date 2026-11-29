@@ -68,6 +68,10 @@ pub enum PrinterWidgetKind {
     Chart,
     /// Элементы управления печатью и механике.
     Controls,
+    /// Вентиляторы, о которых сообщает принтер.
+    Fans,
+    /// Узлы подсветки, о которых сообщает принтер.
+    Lights,
     /// Макросы, объявленные в прошивке.
     Macros,
     /// Паспорт принтера: модель, прошивка, адрес, последний отчёт.
@@ -76,13 +80,15 @@ pub enum PrinterWidgetKind {
 
 impl PrinterWidgetKind {
     /// Все типы в порядке библиотеки.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Job,
         Self::Temperatures,
         Self::Ams,
         Self::Camera,
         Self::Chart,
         Self::Controls,
+        Self::Fans,
+        Self::Lights,
         Self::Macros,
         Self::Info,
     ];
@@ -95,8 +101,10 @@ impl PrinterWidgetKind {
             Self::Temperatures => limits(3, 2, 8, 5, 4, 3),
             Self::Ams => limits(3, 2, 8, 7, 5, 3),
             Self::Camera => limits(3, 2, 8, 7, 6, 4),
-            Self::Chart => limits(4, 2, 12, 6, 6, 3),
+            Self::Chart => limits(4, 3, 12, 7, 6, 4),
             Self::Controls => limits(3, 2, 8, 6, 5, 3),
+            Self::Fans => limits(3, 2, 8, 6, 4, 3),
+            Self::Lights => limits(3, 2, 6, 4, 4, 2),
             Self::Macros => limits(3, 2, 8, 6, 4, 3),
             Self::Info => limits(3, 2, 8, 6, 3, 3),
         }
@@ -112,6 +120,8 @@ impl PrinterWidgetKind {
             Self::Camera => "camera",
             Self::Chart => "chart",
             Self::Controls => "controls",
+            Self::Fans => "fans",
+            Self::Lights => "lights",
             Self::Macros => "macros",
             Self::Info => "info",
         }
@@ -220,11 +230,25 @@ impl PrinterWidget {
     }
 }
 
+/// Текущая версия документа компоновки.
+///
+/// Версия 2 добавила виджеты вентиляторов и подсветки; старые документы
+/// читаются как версия 1 и дополняются сервисом без потери позиций.
+pub const PRINTER_WORKSPACE_VERSION: u32 = 2;
+
 /// Документ компоновки рабочего места.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrinterWorkspace {
+    /// Версия документа; отсутствует в документах 0.2.3.
+    #[serde(default = "legacy_version")]
+    pub version: u32,
     pub widgets: Vec<PrinterWidget>,
+}
+
+/// Версия документа, сохранённого до появления поля.
+const fn legacy_version() -> u32 {
+    1
 }
 
 impl Default for PrinterWorkspace {
@@ -235,12 +259,14 @@ impl Default for PrinterWorkspace {
 
 impl PrinterWorkspace {
     /// Компоновка по умолчанию: задание и управление сверху, камера и график
-    /// в центре, температуры, AMS и паспорт ниже.
+    /// в центре, температуры, AMS и паспорт ниже, вентиляторы и подсветка —
+    /// отдельными блоками.
     #[must_use]
     pub fn default_layout() -> Self {
-        let mut macros = PrinterWidget::new(PrinterWidgetKind::Macros, 0, 10);
+        let mut macros = PrinterWidget::new(PrinterWidgetKind::Macros, 8, 10);
         macros.hidden = true;
         Self {
+            version: PRINTER_WORKSPACE_VERSION,
             widgets: vec![
                 PrinterWidget::new(PrinterWidgetKind::Job, 0, 0),
                 PrinterWidget::new(PrinterWidgetKind::Controls, 7, 0),
@@ -249,9 +275,56 @@ impl PrinterWorkspace {
                 PrinterWidget::new(PrinterWidgetKind::Temperatures, 0, 7),
                 PrinterWidget::new(PrinterWidgetKind::Ams, 4, 7),
                 PrinterWidget::new(PrinterWidgetKind::Info, 9, 7),
+                PrinterWidget::new(PrinterWidgetKind::Fans, 0, 10),
+                PrinterWidget::new(PrinterWidgetKind::Lights, 4, 10),
                 macros,
             ],
         }
+    }
+
+    /// Дополняет документ прошлой версии новыми виджетами.
+    ///
+    /// Позиции и скрытость существующих виджетов не меняются: новые блоки
+    /// ставятся на свободные места. Возвращает `true`, если документ изменён.
+    pub fn upgrade(&mut self) -> bool {
+        if self.version >= PRINTER_WORKSPACE_VERSION {
+            return false;
+        }
+        for kind in [PrinterWidgetKind::Fans, PrinterWidgetKind::Lights] {
+            if self.widgets.iter().any(|widget| widget.kind == kind) {
+                continue;
+            }
+            if self.widgets.len() >= PRINTER_WIDGETS_MAX {
+                break;
+            }
+            if let Some((column, row)) = self.free_position(kind.limits()) {
+                self.widgets.push(PrinterWidget::new(kind, column, row));
+            }
+        }
+        self.version = PRINTER_WORKSPACE_VERSION;
+        true
+    }
+
+    /// Ищет свободный прямоугольник под виджет с заданными размерами.
+    fn free_position(&self, limits: PrinterWidgetLimits) -> Option<(u16, u16)> {
+        let mut probe = PrinterWidget::new(PrinterWidgetKind::Job, 0, 0);
+        probe.width = limits.default_width;
+        probe.height = limits.default_height;
+        for row in 0..=PRINTER_GRID_MAX_ROWS.saturating_sub(probe.height) {
+            for column in 0..=PRINTER_GRID_COLUMNS.saturating_sub(probe.width) {
+                probe.column = column;
+                probe.row = row;
+                let conflicts = self
+                    .widgets
+                    .iter()
+                    .filter(|widget| !widget.hidden)
+                    .any(|widget| probe.overlaps(widget));
+                if !conflicts {
+                    return Some((column, row));
+                }
+            }
+        }
+        None
     }
 
     /// Проверяет документ целиком.
@@ -261,6 +334,12 @@ impl PrinterWorkspace {
     /// Возвращает [`DomainError::InvalidPrinterWorkspace`], если виджетов
     /// слишком много, их идентификаторы повторяются или виджеты пересекаются.
     pub fn validate(&self) -> Result<(), DomainError> {
+        if self.version == 0 || self.version > PRINTER_WORKSPACE_VERSION {
+            return Err(invalid(
+                "version",
+                format!("поддерживается версия документа 1–{PRINTER_WORKSPACE_VERSION}"),
+            ));
+        }
         if self.widgets.is_empty() {
             return Err(invalid("widgets", "нужен хотя бы один виджет".to_owned()));
         }
@@ -322,11 +401,52 @@ mod tests {
     fn default_layout_is_valid_and_covers_all_kinds() {
         let workspace = PrinterWorkspace::default_layout();
         workspace.validate().expect("default layout");
+        assert_eq!(workspace.version, PRINTER_WORKSPACE_VERSION);
         assert_eq!(workspace.widgets.len(), PrinterWidgetKind::ALL.len());
         let present: HashSet<_> = workspace.widgets.iter().map(|widget| widget.kind).collect();
         for kind in PrinterWidgetKind::ALL {
             assert!(present.contains(&kind), "kind {kind:?} missing");
         }
+    }
+
+    #[test]
+    fn legacy_document_reads_as_version_one() {
+        let json = r#"{"widgets":[
+            {"id":"a","kind":"job","column":0,"row":0,"width":7,"height":3},
+            {"id":"b","kind":"controls","column":7,"row":0,"width":5,"height":3}
+        ]}"#;
+        let workspace: PrinterWorkspace = serde_json::from_str(json).expect("legacy layout");
+        assert_eq!(workspace.version, 1);
+        workspace.validate().expect("legacy layout is valid");
+    }
+
+    #[test]
+    fn upgrade_adds_new_widgets_once_and_keeps_existing_positions() {
+        let mut workspace = PrinterWorkspace {
+            version: 1,
+            widgets: vec![PrinterWidget::new(PrinterWidgetKind::Job, 0, 0)],
+        };
+        assert!(workspace.upgrade());
+        assert_eq!(workspace.version, PRINTER_WORKSPACE_VERSION);
+        assert_eq!(workspace.widgets.len(), 3);
+        assert_eq!(workspace.widgets[0].kind, PrinterWidgetKind::Job);
+        assert_eq!(
+            workspace
+                .widgets
+                .iter()
+                .filter(|widget| widget.kind == PrinterWidgetKind::Fans)
+                .count(),
+            1
+        );
+        workspace.validate().expect("upgraded layout");
+        assert!(!workspace.upgrade(), "upgrade is idempotent");
+    }
+
+    #[test]
+    fn future_document_version_is_rejected() {
+        let mut workspace = PrinterWorkspace::default_layout();
+        workspace.version = PRINTER_WORKSPACE_VERSION + 1;
+        assert!(workspace.validate().is_err());
     }
 
     #[test]

@@ -39,6 +39,9 @@ fn error(error: PrinterError) -> ApiError {
                 PrinterError::Timeout => "printer_timeout",
                 PrinterError::Unsupported => "printer_unsupported",
                 PrinterError::Busy => "printer_busy",
+                PrinterError::CameraOffline => "printer_camera_offline",
+                PrinterError::CameraCode => "printer_camera_code",
+                PrinterError::CameraTrust => "printer_camera_trust",
                 _ => "validation_error",
             },
             message: other.to_string(),
@@ -169,6 +172,38 @@ pub(crate) async fn camera(
         frame,
     )
         .into_response())
+}
+
+/// Отпечаток сертификата камеры: показывается пользователю до доверия.
+pub(crate) async fn camera_certificate(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Json<String>, ApiError> {
+    service(&state)?
+        .camera_certificate(&id)
+        .await
+        .map(Json)
+        .map_err(error)
+}
+
+/// Подтверждение отпечатка: без него камера не отдаёт кадры.
+pub(crate) async fn camera_trust(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    input: Result<Json<TrustInput>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let TrustInput { fingerprint } = body(input)?;
+    service(&state)?
+        .trust_camera(&id, &fingerprint)
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TrustInput {
+    pub(crate) fingerprint: String,
 }
 
 pub(crate) async fn workspace(
