@@ -109,6 +109,8 @@ export interface Telemetry {
   speed_level?: number | null;
   local_ip?: string | null;
   print_type?: string | null;
+  velocity_mm_s?: number | null;
+  wifi_signal_dbm?: number | null;
   fans?: FanState[];
   lights?: LightState[];
   sensors?: SensorReading[];
@@ -178,6 +180,11 @@ export type PrinterWidgetKind =
   | 'macros'
   | 'info';
 
+export interface PrinterWidgetSettings {
+  jog_step?: number;
+  series?: string[];
+}
+
 export interface PrinterWidget {
   id: string;
   kind: PrinterWidgetKind;
@@ -186,6 +193,7 @@ export interface PrinterWidget {
   width: number;
   height: number;
   hidden: boolean;
+  settings?: PrinterWidgetSettings;
 }
 
 export interface PrinterWorkspace {

@@ -14,11 +14,14 @@
 
   import { navigate } from '$app/router.svelte';
   import type { LocaleCode, SpoolInput, WidgetInstance, WidgetKind } from '$lib/api/types';
+  import { isPrinterKind } from '$lib/api/types';
   import type { ContentDensity, GridRect } from '$lib/dashboard/grid';
+  import PrinterWidgetHost from '$lib/dashboard/components/PrinterWidgetHost.svelte';
   import { profileName, rowCount } from '$lib/dashboard/layout';
   import { definitionFor } from '$lib/dashboard/registry';
   import { formatDateTime } from '$lib/format';
   import { t } from '$lib/i18n';
+  import { startPrinterStream } from '$lib/printers/store.svelte';
   import {
     addWidget,
     beginEdit,
@@ -84,8 +87,12 @@
 
   onMount(() => {
     void refresh();
+    const stopPrinters = startPrinterStream();
     window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
+    return () => {
+      stopPrinters();
+      window.removeEventListener('focus', handleFocus);
+    };
   });
 
   function handleFocus(): void {
@@ -300,6 +307,8 @@
             onadd={openSpoolDialog}
             onopenstock={() => openMaterials()}
           />
+        {:else if isPrinterKind(widget.kind)}
+          <PrinterWidgetHost {widget} onopen={() => openSettings(widget)} />
         {/if}
       {/snippet}
     </WorkspaceGrid>

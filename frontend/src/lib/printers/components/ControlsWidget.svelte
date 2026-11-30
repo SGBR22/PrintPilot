@@ -1,18 +1,29 @@
 <script lang="ts">
   import { sendPrinterCommand } from '$lib/api/client';
-  import type { Axis, PrinterSnapshot } from '$lib/api/printers';
+  import type { Axis, PrinterSnapshot, PrinterWidgetSettings } from '$lib/api/printers';
   import { errorMessage } from '$lib/api/errors';
+  import { JOG_STEPS_MM } from '$lib/api/types';
   import { t } from '$lib/i18n';
+  import { untrack } from 'svelte';
 
   import { canControl, canJog, isPrinting } from '../format';
+  import BedSlider from './BedSlider.svelte';
+  import JogJoystick from './JogJoystick.svelte';
 
-  let { snapshot }: { snapshot: PrinterSnapshot } = $props();
+  let {
+    snapshot,
+    settings = {},
+    onSettings,
+  }: {
+    snapshot: PrinterSnapshot;
+    settings?: PrinterWidgetSettings;
+    onSettings?: (settings: PrinterWidgetSettings) => void;
+  } = $props();
 
   let busy = $state(false);
   let error = $state('');
   let confirming = $state(false);
-  let jogOpen = $state(false);
-  let step = $state(10);
+  let step = $state(untrack(() => settings.jog_step ?? 10));
   let speed = $state(100);
 
   const connected = $derived(canControl(snapshot));
@@ -38,11 +49,28 @@
     run(() => sendPrinterCommand(snapshot.printer.id, command));
 
   function jog(axis: Axis, direction: -1 | 1) {
+    if (!jogAllowed) return;
     void send({ command: 'jog', axis, distance_mm: step * direction });
+  }
+
+  function changeStep(event: Event): void {
+    const value = Number((event.currentTarget as HTMLSelectElement).value);
+    if (!JOG_STEPS_MM.includes(value)) return;
+    step = value;
+    onSettings?.({ ...settings, jog_step: value });
   }
 </script>
 
 <div class="safety">
+  <div class="safety__top">
+    <span class="pp-label">{t('printers.control_step')}</span>
+    <select value={step} disabled={busy || !jogAllowed} aria-label={t('printers.control_step')} onchange={changeStep}>
+      {#each JOG_STEPS_MM as value (value)}
+        <option value={value}>{value} {t('printers.jog.mm')}</option>
+      {/each}
+    </select>
+  </div>
+
   <div class="safety__row">
     {#if printing}
       {#if paused}
@@ -84,6 +112,17 @@
     <p class="safety__warning">{t('printers.control_emergency_hint')}</p>
   {/if}
 
+  <JogJoystick
+    {step}
+    disabled={busy || !jogAllowed}
+    onjog={(axis, delta) => jog(axis as Axis, delta)}
+    onhome={() => void send({ command: 'home' })}
+  />
+
+  <BedSlider {step} disabled={busy || !jogAllowed} onjog={(delta) => jog('z', delta)} />
+
+  {#if !jogAllowed}<p class="hint">{t('printers.control_idle_required')}</p>{/if}
+
   <div class="safety__speed">
     <span class="pp-label">{t('printers.control_speed')}</span>
     <div class="presets">
@@ -99,27 +138,6 @@
     </div>
   </div>
 
-  <details class="jog" bind:open={jogOpen}>
-    <summary>{t('printers.control_jog')}</summary>
-    <div class="jog__body">
-      <label class="jog__step">
-        {t('printers.control_step')}
-        <select bind:value={step} disabled={busy || !jogAllowed}>
-          <option value={1}>1</option>
-          <option value={10}>10</option>
-          <option value={50}>50</option>
-        </select>
-      </label>
-      {#each ['x', 'y', 'z'] as axis (axis)}
-        <span class="jog__axis">
-          <button type="button" class="chip" disabled={busy || !jogAllowed} onclick={() => jog(axis as Axis, -1)}>{axis.toUpperCase()} −</button>
-          <button type="button" class="chip" disabled={busy || !jogAllowed} onclick={() => jog(axis as Axis, 1)}>{axis.toUpperCase()} +</button>
-        </span>
-      {/each}
-      {#if !jogAllowed}<p class="hint">{t('printers.control_idle_required')}</p>{/if}
-    </div>
-  </details>
-
   {#if error}<p role="alert" class="error">{error}</p>{/if}
   {#if !connected}<p class="hint">{t(`printers.${snapshot.connection}`)}</p>{/if}
 </div>
@@ -134,13 +152,27 @@
   }
 
   .safety__row,
-  .presets,
-  .jog__body,
-  .jog__axis {
+  .presets {
     display: flex;
     align-items: center;
     gap: var(--pp-space-2);
     flex-wrap: wrap;
+  }
+
+  .safety__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pp-space-2);
+  }
+
+  .safety__top > span {
+    white-space: nowrap;
+  }
+
+  .safety__top select {
+    padding: 3px 6px;
+    font-size: 10px;
   }
 
   .ctl,
@@ -193,29 +225,6 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-  }
-
-  .jog summary {
-    cursor: pointer;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--pp-ink-muted);
-  }
-
-  .jog__body {
-    padding-block-start: var(--pp-space-2);
-  }
-
-  .jog__step {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    color: var(--pp-ink-muted);
   }
 
   .safety__warning,

@@ -12,6 +12,7 @@ import {
   removeWidget,
   showWidget,
   toggleHidden,
+  updateWidgetSettings,
   visibleWidgets,
 } from './layout';
 
@@ -26,6 +27,18 @@ function workspace(): PrinterWorkspace {
 }
 
 describe('printer layout', () => {
+  it('сохраняет настройки шага только у выбранного виджета', () => {
+    const next = updateWidgetSettings(workspace(), 'job', { jog_step: 25 });
+    expect(next.widgets.find((widget) => widget.id === 'job')?.settings).toEqual({ jog_step: 25 });
+    expect(next.widgets.find((widget) => widget.id === 'camera')?.settings).toBeUndefined();
+  });
+
+  it('ставит шаг джойстика по умолчанию при добавлении управления', () => {
+    const next = addWidget(workspace(), 'controls');
+    const added = next.widgets.at(-1);
+    expect(added?.settings).toEqual({ jog_step: 10 });
+  });
+
   it('ограничивает размеры и положение границами сетки', () => {
     const limits = definitionFor('job').limits;
     expect(clampRect({ column: -5, row: -2, width: 1, height: 1 }, limits)).toEqual({

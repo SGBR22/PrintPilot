@@ -11,11 +11,13 @@
   import { onMount, untrack } from 'svelte';
 
   import type { ThresholdUnit, WidgetInstance } from '$lib/api/types';
-  import { DEFAULT_LOW_STOCK_THRESHOLD } from '$lib/api/types';
+  import { DEFAULT_LOW_STOCK_THRESHOLD, isPrinterKind, JOG_STEPS_MM } from '$lib/api/types';
   import { spoolTitle } from '$lib/dashboard/data';
   import { t } from '$lib/i18n';
   import { formatNumber, formatPercentValue } from '$lib/format';
   import type { LocaleCode } from '$lib/api/types';
+  import { seriesCatalog } from '$lib/printers/series';
+  import { printersState } from '$lib/printers/store.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { spoolsState } from '$lib/stores/spools.svelte';
   import { updateWidgetSettings } from '$lib/stores/dashboard.svelte';
@@ -35,6 +37,9 @@
   // Начальные значения снимаются один раз при открытии диалога: это черновик,
   // а не живая связь с виджетом.
   let spoolId = $state(untrack(() => widget.settings.spool_id ?? ''));
+  let printerId = $state(untrack(() => widget.settings.printer_id ?? ''));
+  let series = $state<string[]>(untrack(() => [...(widget.settings.series ?? [])]));
+  let jogStep = $state(untrack(() => widget.settings.jog_step ?? 10));
   let search = $state('');
   // `type="number"` отдаёт из привязки число, поэтому черновик принимает оба
   // вида и нормализует их перед проверкой.
@@ -72,10 +77,25 @@
   const thresholdValid = $derived(
     Number.isFinite(numeric) && numeric >= 0 && numeric <= thresholdMax,
   );
-  const hasSettings = $derived(widget.kind === 'spool_detail' || widget.kind === 'low_stock');
+  const hasSettings = $derived(
+    widget.kind === 'spool_detail' ||
+      widget.kind === 'low_stock' ||
+      isPrinterKind(widget.kind),
+  );
   const canApply = $derived(
     widget.kind === 'low_stock' ? thresholdValid : true,
   );
+  const printers = $derived(printersState.snapshots);
+  const selectedPrinter = $derived(
+    printers.find((snapshot) => snapshot.printer.id === printerId),
+  );
+  const availableSeries = $derived(
+    selectedPrinter ? seriesCatalog(selectedPrinter.telemetry) : [],
+  );
+
+  function toggleSeries(key: string): void {
+    series = series.includes(key) ? series.filter((entry) => entry !== key) : [...series, key];
+  }
 
   function choose(spool: { id: string }): void {
     spoolId = spool.id;
@@ -88,6 +108,13 @@
     } else if (widget.kind === 'low_stock') {
       updateWidgetSettings(widget.id, {
         threshold: { value: numeric, unit },
+      });
+    } else if (isPrinterKind(widget.kind)) {
+      updateWidgetSettings(widget.id, {
+        ...widget.settings,
+        printer_id: printerId === '' ? undefined : printerId,
+        ...(widget.kind === 'printer_chart' ? { series } : {}),
+        ...(widget.kind === 'printer_controls' ? { jog_step: jogStep } : {}),
       });
     }
     onclose();
@@ -185,6 +212,59 @@
           <p class="error" role="alert">{t('dashboard.settings.invalid')}</p>
         {/if}
       </div>
+    {:else if isPrinterKind(widget.kind)}
+      <div class="pp-settings__field">
+        <span class="pp-settings__label">
+          {t('dashboard.settings.printer')}
+          <span class="pp-settings__hint">{t('dashboard.settings.printer.hint')}</span>
+        </span>
+        {#if printers.length === 0}
+          <p class="pp-settings__hint">{t('dashboard.settings.printer.empty')}</p>
+        {:else}
+          <select class="pp-profile__input" bind:value={printerId} aria-label={t('dashboard.settings.printer')}>
+            <option value="">{t('dashboard.settings.printer.none')}</option>
+            {#each printers as snapshot (snapshot.printer.id)}
+              <option value={snapshot.printer.id}>
+                {snapshot.printer.name} · {snapshot.printer.model ?? snapshot.printer.serial}
+              </option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+
+      {#if widget.kind === 'printer_chart'}
+        <div class="pp-settings__field">
+          <span class="pp-settings__label">
+            {t('dashboard.settings.series')}
+            <span class="pp-settings__hint">{t('dashboard.settings.series.hint')}</span>
+          </span>
+          {#if availableSeries.length === 0}
+            <p class="pp-settings__hint">{t('dashboard.settings.series.empty')}</p>
+          {:else}
+            <div class="series">
+              {#each availableSeries as entry (entry.key)}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={series.includes(entry.key)}
+                    onchange={() => toggleSeries(entry.key)}
+                  />
+                  {entry.label}
+                </label>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {:else if widget.kind === 'printer_controls'}
+        <div class="pp-settings__field">
+          <span class="pp-settings__label">{t('dashboard.settings.step')}</span>
+          <select class="pp-profile__input" bind:value={jogStep}>
+            {#each JOG_STEPS_MM as value (value)}
+              <option value={value}>{value} {t('printers.jog.mm')}</option>
+            {/each}
+          </select>
+        </div>
+      {/if}
     {:else}
       <p class="pp-settings__hint">{t('dashboard.settings.none')}</p>
     {/if}
@@ -217,5 +297,20 @@
 
   .pick__empty {
     padding: var(--pp-space-3);
+  }
+
+  .series {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 2px 10px;
+    max-height: 180px;
+    overflow: auto;
+  }
+
+  .series label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
   }
 </style>

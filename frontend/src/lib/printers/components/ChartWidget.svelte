@@ -1,147 +1,229 @@
 <script lang="ts">
-  import type { PrinterSnapshot } from '$lib/api/printers';
+  import type { PrinterSnapshot, PrinterWidgetSettings } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
   import {
+    axisBounds,
+    axisTicks,
     downsample,
-    progressPath,
     seriesPath,
     seriesValues,
-    temperatureBounds,
     timeLabels,
     type HistorySample,
   } from '../history';
-  import { sensorLabel } from '../format';
+  import {
+    groupLabel,
+    seriesCatalog,
+    unitLabel,
+    type SeriesDescriptor,
+    type SeriesGroup,
+    type SeriesUnit,
+  } from '../series';
 
   let {
     points,
     snapshot,
+    settings = {},
+    onSettings,
   }: {
     points: readonly HistorySample[];
     snapshot: PrinterSnapshot;
+    settings?: PrinterWidgetSettings;
+    onSettings?: (settings: PrinterWidgetSettings) => void;
   } = $props();
 
-  let mode = $state<'temperatures' | 'progress'>('temperatures');
+  let pickerOpen = $state(false);
   let hidden = $state<Set<string>>(new Set());
 
   const thinned = $derived(downsample(points, 240));
-  const sensors = $derived(snapshot.telemetry.sensors ?? []);
-  const labels = $derived(
-    sensors.map((sensor) => ({ id: sensor.id, label: sensorLabel(sensor) })),
+  const catalog = $derived(seriesCatalog(snapshot.telemetry));
+  const explicit = $derived(settings.series ?? []);
+  const selectedKeys = $derived(
+    explicit.length > 0
+      ? explicit.filter((key) => catalog.some((series) => series.key === key))
+      : defaultKeys(catalog),
   );
+  const selected = $derived(catalog.filter((series) => selectedKeys.includes(series.key)));
 
-  const values = $derived(
-    sensors.flatMap((sensor) => [
-      ...seriesValues(thinned, sensor.id, 'actual'),
-      ...seriesValues(thinned, sensor.id, 'target'),
-    ]),
-  );
-  const bounds = $derived(temperatureBounds(values));
-  const yTicks = $derived.by(() => {
-    const span = bounds.max - bounds.min;
-    const step = span > 120 ? 50 : span > 60 ? 25 : 10;
-    const ticks: number[] = [];
-    for (let value = bounds.min; value <= bounds.max; value += step) ticks.push(value);
-    if (ticks.length < 2) ticks.push(bounds.max);
-    return ticks;
+  const units = $derived.by(() => {
+    const order: SeriesUnit[] = ['celsius', 'percent', 'mm_s', 'dbm', 'count'];
+    const map = new Map<SeriesUnit, SeriesDescriptor[]>();
+    for (const series of selected) {
+      const list = map.get(series.unit) ?? [];
+      list.push(series);
+      map.set(series.unit, list);
+    }
+    return order
+      .filter((unit) => map.has(unit))
+      .map((unit) => ({ unit, series: map.get(unit) ?? [] }));
   });
+
+  const groups = $derived.by(() => {
+    const order: SeriesGroup[] = ['temperature', 'fan', 'print', 'network', 'ams'];
+    return order
+      .map((group) => ({ group, series: catalog.filter((series) => series.group === group) }))
+      .filter((entry) => entry.series.length > 0);
+  });
+
   const xTicks = $derived(timeLabels(thinned, 4));
+  const palette = [
+    'var(--pp-accent)',
+    'var(--pp-ink)',
+    'var(--pp-ink-soft)',
+    'var(--pp-ink-muted)',
+    'var(--pp-line-strong)',
+  ];
+  const colorFor = (key: string) => palette[Math.max(0, selectedKeys.indexOf(key)) % palette.length];
 
-  const plotWidth = 286;
-  const plotHeight = 104;
-
-  const paths = $derived(
-    sensors.flatMap((sensor) => {
-      if (hidden.has(sensor.id)) return [];
-      const actual = seriesPath(thinned, sensor.id, 'actual', plotWidth, plotHeight, bounds);
-      const target = seriesPath(thinned, sensor.id, 'target', plotWidth, plotHeight, bounds);
-      return [{ id: sensor.id, actual, target }];
-    }),
-  );
-  const progress = $derived(progressPath(thinned, plotWidth, plotHeight));
-
-  const hasData = $derived(
-    mode === 'temperatures'
-      ? paths.some((entry) => entry.actual.length > 0)
-      : progress.length > 0,
-  );
-
-  const palette = ['var(--pp-accent)', 'var(--pp-ink)', 'var(--pp-ink-soft)', 'var(--pp-ink-muted)'];
-  const colorFor = (id: string) => palette[Math.max(0, labels.findIndex((entry) => entry.id === id)) % palette.length];
-
-  function toggle(id: string) {
-    const next = new Set(hidden);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    hidden = next;
+  function defaultKeys(list: readonly SeriesDescriptor[]): string[] {
+    const fallback = list
+      .filter((series) => series.group === 'temperature')
+      .map((series) => series.key);
+    const progress = list.find((series) => series.key === 'print:progress');
+    if (progress) fallback.push(progress.key);
+    return fallback.length ? fallback : list.slice(0, 4).map((series) => series.key);
   }
 
-  const y = (value: number) =>
-    plotHeight - ((value - bounds.min) / Math.max(1, bounds.max - bounds.min)) * plotHeight;
+  function persist(keys: string[]): void {
+    onSettings?.({ ...settings, series: keys });
+  }
+
+  function toggleSeries(key: string): void {
+    const next = selectedKeys.includes(key)
+      ? selectedKeys.filter((entry) => entry !== key)
+      : [...selectedKeys, key];
+    persist(next);
+  }
+
+  function selectAll(): void {
+    persist(catalog.map((series) => series.key));
+  }
+
+  function onlyTemperatures(): void {
+    persist(catalog.filter((series) => series.group === 'temperature').map((series) => series.key));
+  }
+
+  function panelBounds(series: readonly SeriesDescriptor[]): { min: number; max: number; step: number } {
+    return axisBounds(
+      series.flatMap((entry) => seriesValues(thinned, entry.key)),
+      series[0]?.unit ?? 'celsius',
+    );
+  }
+
+  function panelTicks(series: readonly SeriesDescriptor[]): number[] {
+    return axisTicks(panelBounds(series));
+  }
+
+  function panelPath(series: SeriesDescriptor, bounds: { min: number; max: number }): string {
+    return seriesPath(thinned, series.key, 300, 100, bounds);
+  }
+
+  function formatTick(value: number, unit: SeriesUnit): string {
+    if (unit === 'count') return String(Math.round(value));
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  }
 </script>
 
 <div class="chart">
   <div class="chart__head">
-    <div class="chart__tabs" role="tablist" aria-label={t('printers.widget.chart.title')}>
-      <button type="button" role="tab" aria-selected={mode === 'temperatures'} class:is-active={mode === 'temperatures'} onclick={() => (mode = 'temperatures')}>
-        {t('printers.chart_temperatures')}
-      </button>
-      <button type="button" role="tab" aria-selected={mode === 'progress'} class:is-active={mode === 'progress'} onclick={() => (mode = 'progress')}>
-        {t('printers.chart_progress')}
-      </button>
-    </div>
+    <button
+      type="button"
+      class="chart__picker"
+      aria-expanded={pickerOpen}
+      onclick={() => (pickerOpen = !pickerOpen)}
+    >
+      {t('printers.chart_series')}
+      <span>{selected.length}</span>
+    </button>
     <span class="chart__window">{t('printers.chart_window')}</span>
   </div>
 
-  {#if hasData}
-    <div class="chart__plot">
-      <svg viewBox="0 0 320 134" preserveAspectRatio="none" aria-hidden="true">
-        {#if mode === 'temperatures'}
-          {#each yTicks as tick (tick)}
-            <line class="chart__grid" x1="34" y1={8 + y(tick)} x2="320" y2={8 + y(tick)} />
-            <text class="chart__tick" x="30" y={12 + y(tick)} text-anchor="end">{tick}</text>
+  {#if pickerOpen}
+    <div class="picker">
+      <div class="picker__actions">
+        <button type="button" onclick={selectAll}>{t('printers.chart_all')}</button>
+        <button type="button" onclick={onlyTemperatures}>{t('printers.chart_only_temps')}</button>
+      </div>
+      {#each groups as group (group.group)}
+        <fieldset class="picker__group">
+          <legend>{groupLabel(group.group)}</legend>
+          {#each group.series as series (series.key)}
+            <label>
+              <input
+                type="checkbox"
+                checked={selectedKeys.includes(series.key)}
+                onchange={() => toggleSeries(series.key)}
+              />
+              <span>{series.label}</span>
+            </label>
           {/each}
-        {:else}
-          {#each [0, 25, 50, 75, 100] as tick (tick)}
-            <line class="chart__grid" x1="34" y1={8 + plotHeight - (tick / 100) * plotHeight} x2="320" y2={8 + plotHeight - (tick / 100) * plotHeight} />
-            <text class="chart__tick" x="30" y={12 + plotHeight - (tick / 100) * plotHeight} text-anchor="end">{tick}</text>
-          {/each}
-        {/if}
-        <line class="chart__axis" x1="34" y1={8 + plotHeight + 0.5} x2="320" y2={8 + plotHeight + 0.5} />
-        <g transform="translate(34 8)">
-          {#if mode === 'temperatures'}
-            {#each paths as entry (entry.id)}
-              {#if entry.target}<path class="chart__line is-target" d={entry.target} style="stroke: {colorFor(entry.id)}" />{/if}
-              {#if entry.actual}<path class="chart__line" d={entry.actual} style="stroke: {colorFor(entry.id)}" />{/if}
-            {/each}
-          {:else}
-            <path class="chart__line" d={progress} style="stroke: var(--pp-accent)" />
-          {/if}
-        </g>
-        {#each xTicks as tick, index (tick.at)}
-          {@const span = Math.max(1, (thinned.at(-1)?.at ?? tick.at) - (thinned[0]?.at ?? tick.at))}
-          {@const x = 34 + ((tick.at - (thinned[0]?.at ?? tick.at)) / span) * plotWidth}
-          <text class="chart__tick" x={Math.min(318, x)} y="130" text-anchor={index === 0 ? 'start' : index === xTicks.length - 1 ? 'end' : 'middle'}>{tick.label}</text>
-        {/each}
-      </svg>
+        </fieldset>
+      {/each}
     </div>
+  {/if}
 
-    {#if mode === 'temperatures'}
-      <div class="chart__legend">
-        {#each labels as entry (entry.id)}
-          <button
-            type="button"
-            class:is-off={hidden.has(entry.id)}
-            onclick={() => toggle(entry.id)}
-            title={entry.label}
-          >
-            <i style="background: {colorFor(entry.id)}"></i>{entry.label}
-          </button>
+  {#if selected.length === 0}
+    <p class="chart__empty">{t('printers.chart_empty')}</p>
+  {:else}
+    <div class="panels">
+      {#each units as panel (panel.unit)}
+        {@const bounds = panelBounds(panel.series)}
+        {@const ticks = panelTicks(panel.series)}
+        <section class="panel">
+          <header class="panel__head">
+            <span class="panel__unit">{unitLabel(panel.unit)}</span>
+            <span class="panel__legend">
+              {#each panel.series as series (series.key)}
+                <button
+                  type="button"
+                  class:is-off={hidden.has(series.key)}
+                  title={series.label}
+                  onclick={() => {
+                    const next = new Set(hidden);
+                    if (next.has(series.key)) next.delete(series.key);
+                    else next.add(series.key);
+                    hidden = next;
+                  }}
+                >
+                  <i style="background: {colorFor(series.key)}"></i>{series.label}
+                </button>
+              {/each}
+            </span>
+          </header>
+          <div class="panel__body">
+            <div class="panel__y">
+              {#each ticks as tick (tick)}
+                <span>{formatTick(tick, panel.unit)}</span>
+              {/each}
+            </div>
+            <div class="panel__plot">
+              <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+                {#each ticks as tick (tick)}
+                  {@const y = 100 - ((tick - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100}
+                  <line class="chart__grid" x1="0" y1={y} x2="300" y2={y} />
+                {/each}
+                {#each panel.series as series (series.key)}
+                  {#if !hidden.has(series.key)}
+                    <path
+                      class="chart__line"
+                      d={panelPath(series, bounds)}
+                      style="stroke: {colorFor(series.key)}"
+                    />
+                  {/if}
+                {/each}
+              </svg>
+            </div>
+          </div>
+        </section>
+      {/each}
+      <div class="chart__times">
+        {#each xTicks as tick, index (tick.at)}
+          <span class:is-first={index === 0} class:is-last={index === xTicks.length - 1}>
+            {tick.label}
+          </span>
         {/each}
       </div>
-    {/if}
-  {:else}
-    <p class="chart__empty">{t('printers.chart_empty')}</p>
+    </div>
   {/if}
 </div>
 
@@ -161,101 +243,203 @@
     gap: var(--pp-space-2);
   }
 
-  .chart__tabs {
-    display: flex;
-    gap: var(--pp-space-1);
-  }
-
-  .chart__tabs button {
-    padding: 2px 8px;
+  .chart__picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
     border: 1px solid var(--pp-line);
     font-family: var(--pp-font-mono);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--pp-ink-muted);
   }
 
-  .chart__tabs button.is-active {
-    border-color: var(--pp-ink);
-    color: var(--pp-ink);
+  .chart__picker span {
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 14px;
+    background: var(--pp-ink);
+    color: var(--pp-bg);
+    font-size: 9px;
   }
 
   .chart__window {
     font-family: var(--pp-font-mono);
     font-size: 9px;
-    letter-spacing: 0.08em;
     color: var(--pp-ink-muted);
   }
 
-  .chart__plot {
-    flex: 1;
-    min-height: 90px;
+  .picker {
+    border: 1px solid var(--pp-line);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 210px;
+    overflow: auto;
   }
 
-  .chart__plot svg {
-    width: 100%;
-    height: 100%;
+  .picker__actions {
+    display: flex;
+    gap: 4px;
   }
 
-  .chart__grid {
-    stroke: var(--pp-line);
-    stroke-width: 0.3;
-  }
-
-  .chart__axis {
-    stroke: var(--pp-line-strong);
-    stroke-width: 0.4;
-  }
-
-  .chart__tick {
-    fill: var(--pp-ink-muted);
+  .picker__actions button {
+    border: 1px solid var(--pp-line);
+    padding: 2px 6px;
     font-family: var(--pp-font-mono);
-    font-size: 5.5px;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
   }
 
-  .chart__line {
-    fill: none;
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
-    stroke-linejoin: round;
+  .picker__group {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 2px 10px;
   }
 
-  .chart__line.is-target {
-    stroke-dasharray: 2 2;
-    opacity: 0.55;
+  .picker__group legend {
+    grid-column: 1 / -1;
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pp-ink-muted);
   }
 
-  .chart__legend {
+  .picker__group label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    min-width: 0;
+  }
+
+  .picker__group input {
+    accent-color: var(--pp-accent);
+  }
+
+  .panels {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .panel__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .panel__unit {
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--pp-ink-muted);
+  }
+
+  .panel__legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 10px;
+    gap: 4px 8px;
+  }
+
+  .panel__legend button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-family: var(--pp-font-mono);
     font-size: 9px;
     color: var(--pp-ink-muted);
   }
 
-  .chart__legend button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: inherit;
-    font-size: inherit;
-  }
-
-  .chart__legend button.is-off {
-    opacity: 0.35;
+  .panel__legend button.is-off {
+    opacity: 0.4;
     text-decoration: line-through;
   }
 
-  .chart__legend i {
-    width: 9px;
-    height: 2px;
+  .panel__legend i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .panel__body {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 4px;
+    align-items: stretch;
+  }
+
+  .panel__y {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: space-between;
+    align-items: flex-end;
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    line-height: 1;
+    color: var(--pp-ink-muted);
+    padding-block: 0;
+  }
+
+  .panel__plot {
+    height: 92px;
+    border-left: 1px solid var(--pp-line);
+    border-bottom: 1px solid var(--pp-line);
+  }
+
+  .panel__plot svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+
+  .chart__grid {
+    stroke: var(--pp-line);
+    stroke-width: 0.4;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .chart__line {
+    fill: none;
+    stroke-width: 1.4;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+  }
+
+  .chart__times {
+    display: flex;
+    justify-content: space-between;
+    padding-inline-start: 34px;
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    color: var(--pp-ink-muted);
+  }
+
+  .chart__times span.is-last {
+    text-align: end;
   }
 
   .chart__empty {
-    margin: auto;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chart__line {
+      transition: none;
+    }
   }
 </style>

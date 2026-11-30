@@ -4,14 +4,12 @@ import type { Telemetry } from '$lib/api/printers';
 
 import {
   appendSample,
+  axisBounds,
   downsample,
   HISTORY_WINDOW_MS,
-  progressPath,
   sample,
-  sensorIds,
   seriesPath,
   seriesValues,
-  temperatureBounds,
   timeLabels,
   type HistorySample,
 } from './history';
@@ -39,33 +37,47 @@ const TELEMETRY: Telemetry = {
     { id: 'bed', actual: 60, target: 60 },
     { id: 'chamber', actual: 31, target: null },
   ],
+  fans: [
+    { id: 'part', name: 'part', percent: 50, controllable: true },
+    { id: 'heatbreak', name: 'heatbreak', percent: 100, controllable: false },
+  ],
+  velocity_mm_s: 120,
+  wifi_signal_dbm: -55,
+  ams: {
+    units: [{ index: 0, humidity: 12, temperature: 29, trays: [] }],
+  },
 };
 
 function point(at: number, nozzle = 200, progress = 10): HistorySample {
   return {
     at,
-    sensors: {
-      nozzle: { actual: nozzle, target: 210 },
-      bed: { actual: 60, target: 60 },
+    values: {
+      'sensor:nozzle:actual': nozzle,
+      'sensor:nozzle:target': 210,
+      'sensor:bed:actual': 60,
+      'sensor:bed:target': 60,
+      'print:progress': progress,
     },
-    progress,
   };
 }
 
 describe('printer history', () => {
-  it('строит замер из датчиков телеметрии', () => {
+  it('строит замер из всех серий телеметрии', () => {
     const entry = sample(TELEMETRY, 1000);
     expect(entry.at).toBe(1000);
-    expect(entry.progress).toBe(42);
-    expect(entry.sensors.nozzle).toEqual({ actual: 215, target: 215 });
-    expect(entry.sensors.chamber).toEqual({ actual: 31, target: null });
-    expect(sensorIds([entry])).toEqual(['nozzle', 'bed', 'chamber']);
+    expect(entry.values['sensor:nozzle:actual']).toBe(215);
+    expect(entry.values['sensor:chamber:target']).toBeNull();
+    expect(entry.values['fan:part']).toBe(50);
+    expect(entry.values['print:progress']).toBe(42);
+    expect(entry.values['print:velocity']).toBe(120);
+    expect(entry.values['print:wifi']).toBe(-55);
+    expect(entry.values['ams:0:humidity']).toBe(12);
   });
 
   it('строит замер из старых полей, если sensors ещё нет', () => {
     const entry = sample({ ...TELEMETRY, sensors: [] }, 1);
-    expect(entry.sensors.nozzle).toEqual({ actual: 215, target: 215 });
-    expect(entry.sensors.bed).toEqual({ actual: 60, target: 60 });
+    expect(entry.values['sensor:nozzle:actual']).toBe(215);
+    expect(entry.values['sensor:bed:target']).toBe(60);
   });
 
   it('обновляет последний замер, если интервал не прошёл', () => {
@@ -73,7 +85,7 @@ describe('printer history', () => {
     const updated = appendSample(points, point(2000, 201), 5000);
     expect(updated).toHaveLength(1);
     expect(updated[0]?.at).toBe(0);
-    expect(updated[0]?.sensors.nozzle?.actual).toBe(201);
+    expect(updated[0]?.values['sensor:nozzle:actual']).toBe(201);
   });
 
   it('добавляет точку, когда от последнего замера прошёл интервал', () => {
@@ -102,32 +114,51 @@ describe('printer history', () => {
   });
 
   it('не рисует путь без данных и строит его для серии', () => {
-    expect(seriesPath([], 'nozzle', 'actual', 100, 40)).toBe('');
-    expect(seriesPath([point(0)], 'nozzle', 'actual', 100, 40)).toBe('');
-    const path = seriesPath([point(0, 200), point(5000, 210)], 'nozzle', 'actual', 100, 40, {
-      min: 200,
-      max: 210,
-    });
+    expect(seriesPath([], 'sensor:nozzle:actual', 100, 40)).toBe('');
+    expect(seriesPath([point(0)], 'sensor:nozzle:actual', 100, 40)).toBe('');
+    const path = seriesPath(
+      [point(0, 200), point(5000, 210)],
+      'sensor:nozzle:actual',
+      100,
+      40,
+      { min: 200, max: 210 },
+    );
     expect(path.startsWith('M0.0 40.0')).toBe(true);
     expect(path).toContain('L100.0 0.0');
-    expect(seriesValues([point(0, 200), point(1, 210)], 'nozzle', 'actual')).toEqual([200, 210]);
+    expect(
+      seriesValues([point(0, 200), point(1, 210)], 'sensor:nozzle:actual'),
+    ).toEqual([200, 210]);
   });
 
-  it('рисует цель отдельной серией и прогресс в процентах', () => {
-    const target = seriesPath([point(0), point(5000)], 'nozzle', 'target', 100, 40, {
-      min: 200,
-      max: 210,
-    });
-    expect(target.length).toBeGreaterThan(0);
-    const progress = progressPath([point(0, 200, 0), point(5000, 200, 50)], 100, 40);
+  it('разрывает линию на пропуске и рисует прогресс', () => {
+    const gap: HistorySample = {
+      at: 2500,
+      values: { 'sensor:nozzle:actual': null, 'print:progress': 30 },
+    };
+    const path = seriesPath(
+      [point(0, 200, 0), gap, point(5000, 210, 50)],
+      'sensor:nozzle:actual',
+      100,
+      40,
+      { min: 200, max: 210 },
+    );
+    expect(path.match(/M/g)).toHaveLength(2);
+    const progress = seriesPath(
+      [point(0, 200, 0), point(5000, 200, 50)],
+      'print:progress',
+      100,
+      40,
+      { min: 0, max: 100 },
+    );
     expect(progress).toContain('L100.0 20.0');
   });
 
-  it('строит метки времени и границы температуры', () => {
+  it('строит метки времени и границы осей', () => {
     const labels = timeLabels([point(0), point(60_000)], 3);
     expect(labels).toHaveLength(3);
     expect(labels[0]?.at).toBe(0);
-    expect(temperatureBounds([215, 60])).toEqual({ min: 50, max: 230 });
-    expect(temperatureBounds([])).toEqual({ min: 0, max: 100 });
+    expect(axisBounds([215, 60], 'celsius')).toEqual({ min: 50, max: 250, step: 50 });
+    expect(axisBounds([], 'celsius')).toEqual({ min: 0, max: 100, step: 20 });
+    expect(axisBounds([10, 90], 'percent')).toEqual({ min: 0, max: 100, step: 20 });
   });
 });

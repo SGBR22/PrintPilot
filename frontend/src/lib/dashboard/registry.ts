@@ -34,6 +34,16 @@ const CODES: Record<WidgetKind, string> = {
   low_stock: 'LOW',
   material_breakdown: 'SPLIT',
   quick_actions: 'ACTIONS',
+  printer_job: 'PJOB',
+  printer_temperatures: 'PTEMP',
+  printer_ams: 'PAMS',
+  printer_camera: 'PCAM',
+  printer_chart: 'PCHART',
+  printer_controls: 'PCTRL',
+  printer_fans: 'PFAN',
+  printer_lights: 'PLIGHT',
+  printer_macros: 'PMACRO',
+  printer_info: 'PINFO',
 };
 
 /** Библиотека доступных виджетов в порядке отображения. */

@@ -75,14 +75,53 @@
     border: 1px solid var(--pp-line);
     border-radius: var(--pp-radius);
     overflow: hidden;
+    animation: widget-in 240ms var(--pp-ease) both;
     transition:
       border-color var(--pp-transition),
       background var(--pp-transition),
       transform var(--pp-transition);
   }
 
+  .widget::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-top: 1px solid var(--pp-accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--pp-transition);
+  }
+
   .widget:hover {
     border-color: var(--pp-line-strong);
+  }
+
+  .widget:hover::after {
+    opacity: 0.55;
+  }
+
+  .widget::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 10px;
+    height: 10px;
+    border-block-start: 1px solid var(--pp-ink-muted);
+    border-inline-start: 1px solid var(--pp-ink-muted);
+    pointer-events: none;
+    opacity: 0.6;
+  }
+
+  @keyframes widget-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .widget.is-editing {
@@ -168,5 +207,15 @@
     background:
       linear-gradient(135deg, transparent 48%, var(--pp-line-strong) 50%, transparent 56%),
       linear-gradient(135deg, transparent 68%, var(--pp-line-strong) 70%, transparent 76%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .widget {
+      animation: none;
+      transition: none;
+    }
+    .widget::after {
+      transition: none;
+    }
   }
 </style>

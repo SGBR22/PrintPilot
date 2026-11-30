@@ -11,6 +11,7 @@
     PRINTER_WIDGET_LIBRARY,
     removeWidget,
     showWidget,
+    updateWidgetSettings,
     type WidgetRect,
   } from '../layout';
   import { historyFor, printersState, resetWorkspace, updateWorkspace } from '../store.svelte';
@@ -77,6 +78,10 @@
     // Скрытый по умолчанию виджет возвращается на сетку, а не дублируется.
     const hidden = workspace.widgets.find((widget) => widget.kind === kind && widget.hidden);
     updateWorkspace(hidden ? showWidget(workspace, hidden) : addWidget(workspace, kind));
+  }
+
+  function changeSettings(widget: PrinterWidget, settings: PrinterWidget['settings']): void {
+    if (workspace) updateWorkspace(updateWidgetSettings(workspace, widget.id, settings));
   }
 </script>
 
@@ -156,9 +161,18 @@
         {:else if widget.kind === 'camera'}
           <CameraWidget {snapshot} />
         {:else if widget.kind === 'chart'}
-          <ChartWidget {points} {snapshot} />
+          <ChartWidget
+            {points}
+            {snapshot}
+            settings={widget.settings}
+            onSettings={(settings) => changeSettings(widget, settings)}
+          />
         {:else if widget.kind === 'controls'}
-          <ControlsWidget {snapshot} />
+          <ControlsWidget
+            {snapshot}
+            settings={widget.settings}
+            onSettings={(settings) => changeSettings(widget, settings)}
+          />
         {:else if widget.kind === 'fans'}
           <FansWidget {snapshot} />
         {:else if widget.kind === 'lights'}

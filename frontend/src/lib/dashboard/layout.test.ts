@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_KIND_LIMITS, WIDGET_KINDS } from '$lib/api/types';
+import { DEFAULT_KIND_LIMITS } from '$lib/api/types';
 import type { DashboardView, WidgetInstance } from '$lib/api/types';
 import { rectsIntersect } from './grid';
 import {
@@ -85,7 +85,7 @@ describe('defaultState', () => {
     expect(state.profiles).toHaveLength(1);
     expect(state.activeProfileId).toBe(profileOf(state).id);
     const widgets = widgetsOf(state);
-    expect(widgets).toHaveLength(WIDGET_KINDS.length);
+    expect(widgets).toHaveLength(5);
     expectNoOverlaps(widgets);
   });
 
@@ -107,7 +107,7 @@ describe('addWidget', () => {
     const result = addWidget(baseState(), 'stock_summary', limits, idFactory());
     expect(result).not.toBeNull();
     expect(countWidgets(result!.state, 'stock_summary')).toBe(2);
-    expect(widgetsOf(result!.state)).toHaveLength(WIDGET_KINDS.length + 1);
+    expect(widgetsOf(result!.state)).toHaveLength(6);
   });
 
   it('ставит новый виджет в свободное место и не создаёт пересечений', () => {
@@ -129,7 +129,7 @@ describe('removeWidget', () => {
     const state = baseState();
     const target = at(widgetsOf(state), 0).id;
     const next = removeWidget(state, target);
-    expect(widgetsOf(next)).toHaveLength(WIDGET_KINDS.length - 1);
+    expect(widgetsOf(next)).toHaveLength(4);
     expect(widgetsOf(next).some((widget) => widget.id === target)).toBe(false);
   });
 
@@ -199,7 +199,7 @@ describe('профили', () => {
     expect(state!.profiles).toHaveLength(2);
     expect(state!.activeProfileId).toBe(profileOf(state!, 1).id);
     expect(profileOf(state!, 1).name).toBe('Подарки');
-    expect(widgetsOf(state!, 1)).toHaveLength(WIDGET_KINDS.length);
+    expect(widgetsOf(state!, 1)).toHaveLength(5);
   });
 
   it('соблюдает предел профилей', () => {
@@ -251,7 +251,7 @@ describe('resetProfile', () => {
   it('возвращает стандартные виджеты активному профилю', () => {
     const state = withWidgets(baseState(), []);
     const next = resetProfile(state, limits, idFactory());
-    expect(widgetsOf(next)).toHaveLength(WIDGET_KINDS.length);
+    expect(widgetsOf(next)).toHaveLength(5);
   });
 });
 
