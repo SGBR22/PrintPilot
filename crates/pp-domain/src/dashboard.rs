@@ -56,6 +56,26 @@ pub enum WidgetKind {
     MaterialBreakdown,
     /// Быстрые действия со складом.
     QuickActions,
+    /// Задание принтера.
+    PrinterJob,
+    /// Температуры принтера.
+    PrinterTemperatures,
+    /// AMS принтера.
+    PrinterAms,
+    /// Камера принтера.
+    PrinterCamera,
+    /// Графики принтера.
+    PrinterChart,
+    /// Управление принтером.
+    PrinterControls,
+    /// Вентиляторы принтера.
+    PrinterFans,
+    /// Подсветка принтера.
+    PrinterLights,
+    /// Макросы принтера.
+    PrinterMacros,
+    /// Паспорт принтера.
+    PrinterInfo,
 }
 
 /// Допустимые размеры типа виджета в единицах сетки.
@@ -97,13 +117,41 @@ impl WidgetLimits {
 
 impl WidgetKind {
     /// Все типы в порядке библиотеки виджетов.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 15] = [
         Self::StockSummary,
         Self::SpoolDetail,
         Self::LowStock,
         Self::MaterialBreakdown,
         Self::QuickActions,
+        Self::PrinterJob,
+        Self::PrinterTemperatures,
+        Self::PrinterAms,
+        Self::PrinterCamera,
+        Self::PrinterChart,
+        Self::PrinterControls,
+        Self::PrinterFans,
+        Self::PrinterLights,
+        Self::PrinterMacros,
+        Self::PrinterInfo,
     ];
+
+    /// Виджет показывает данные конкретного принтера.
+    #[must_use]
+    pub const fn is_printer(self) -> bool {
+        matches!(
+            self,
+            Self::PrinterJob
+                | Self::PrinterTemperatures
+                | Self::PrinterAms
+                | Self::PrinterCamera
+                | Self::PrinterChart
+                | Self::PrinterControls
+                | Self::PrinterFans
+                | Self::PrinterLights
+                | Self::PrinterMacros
+                | Self::PrinterInfo
+        )
+    }
 
     /// Стабильный строковый идентификатор для API и базы.
     #[must_use]
@@ -114,6 +162,16 @@ impl WidgetKind {
             Self::LowStock => "low_stock",
             Self::MaterialBreakdown => "material_breakdown",
             Self::QuickActions => "quick_actions",
+            Self::PrinterJob => "printer_job",
+            Self::PrinterTemperatures => "printer_temperatures",
+            Self::PrinterAms => "printer_ams",
+            Self::PrinterCamera => "printer_camera",
+            Self::PrinterChart => "printer_chart",
+            Self::PrinterControls => "printer_controls",
+            Self::PrinterFans => "printer_fans",
+            Self::PrinterLights => "printer_lights",
+            Self::PrinterMacros => "printer_macros",
+            Self::PrinterInfo => "printer_info",
         }
     }
 
@@ -126,6 +184,16 @@ impl WidgetKind {
             "low_stock" => Some(Self::LowStock),
             "material_breakdown" => Some(Self::MaterialBreakdown),
             "quick_actions" => Some(Self::QuickActions),
+            "printer_job" => Some(Self::PrinterJob),
+            "printer_temperatures" => Some(Self::PrinterTemperatures),
+            "printer_ams" => Some(Self::PrinterAms),
+            "printer_camera" => Some(Self::PrinterCamera),
+            "printer_chart" => Some(Self::PrinterChart),
+            "printer_controls" => Some(Self::PrinterControls),
+            "printer_fans" => Some(Self::PrinterFans),
+            "printer_lights" => Some(Self::PrinterLights),
+            "printer_macros" => Some(Self::PrinterMacros),
+            "printer_info" => Some(Self::PrinterInfo),
             _ => None,
         }
     }
@@ -142,6 +210,16 @@ impl WidgetKind {
             Self::LowStock => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::MaterialBreakdown => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::QuickActions => WidgetLimits::new(3, 2, 6, 3, 4, 2),
+            Self::PrinterJob => WidgetLimits::new(4, 2, 12, 6, 7, 3),
+            Self::PrinterTemperatures => WidgetLimits::new(3, 3, 8, 6, 4, 4),
+            Self::PrinterAms => WidgetLimits::new(3, 2, 8, 7, 5, 3),
+            Self::PrinterCamera => WidgetLimits::new(3, 2, 8, 7, 6, 4),
+            Self::PrinterChart => WidgetLimits::new(4, 3, 12, 7, 6, 4),
+            Self::PrinterControls => WidgetLimits::new(3, 2, 8, 6, 5, 6),
+            Self::PrinterFans => WidgetLimits::new(3, 2, 8, 6, 4, 3),
+            Self::PrinterLights => WidgetLimits::new(3, 2, 6, 4, 4, 2),
+            Self::PrinterMacros => WidgetLimits::new(3, 2, 8, 6, 4, 3),
+            Self::PrinterInfo => WidgetLimits::new(3, 2, 8, 6, 3, 3),
         }
     }
 }
@@ -226,11 +304,24 @@ pub struct WidgetSettings {
     /// Порог виджета «Заканчивающиеся материалы».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub threshold: Option<LowStockThreshold>,
+    /// Принтер, к которому привязан виджет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printer_id: Option<String>,
+    /// Выбранные серии графика принтера.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<String>,
+    /// Шаг джойстика виджета управления, мм.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jog_step: Option<u16>,
 }
 
 impl WidgetSettings {
     fn is_empty(&self) -> bool {
-        self.spool_id.is_none() && self.threshold.is_none()
+        self.spool_id.is_none()
+            && self.threshold.is_none()
+            && self.printer_id.is_none()
+            && self.series.is_empty()
+            && self.jog_step.is_none()
     }
 
     fn validate(&self, kind: WidgetKind) -> Result<(), DomainError> {
@@ -239,12 +330,12 @@ impl WidgetSettings {
                 if let Some(id) = &self.spool_id {
                     validate_id(id, "widgets.settings.spool_id")?;
                 }
-                if self.threshold.is_some() {
+                if self.threshold.is_some() || self.has_printer_settings() {
                     return Err(unexpected_settings(kind));
                 }
             }
             WidgetKind::LowStock => {
-                if self.spool_id.is_some() {
+                if self.spool_id.is_some() || self.has_printer_settings() {
                     return Err(unexpected_settings(kind));
                 }
                 let Some(threshold) = self.threshold else {
@@ -260,9 +351,80 @@ impl WidgetSettings {
                     return Err(unexpected_settings(kind));
                 }
             }
+            _ => {
+                if self.spool_id.is_some() || self.threshold.is_some() {
+                    return Err(unexpected_settings(kind));
+                }
+                if let Some(id) = &self.printer_id {
+                    validate_id(id, "widgets.settings.printer_id")?;
+                }
+                match kind {
+                    WidgetKind::PrinterChart => {
+                        if self.jog_step.is_some() {
+                            return Err(unexpected_settings(kind));
+                        }
+                        validate_series(&self.series)?;
+                    }
+                    WidgetKind::PrinterControls => {
+                        if !self.series.is_empty() {
+                            return Err(unexpected_settings(kind));
+                        }
+                        if let Some(step) = self.jog_step {
+                            if !crate::printers::JOG_STEPS_MM.contains(&step) {
+                                return Err(invalid(
+                                    "widgets.settings.jog_step",
+                                    "шаг джойстика: допустимы 1, 5, 10, 25 или 50 мм".to_owned(),
+                                ));
+                            }
+                        }
+                    }
+                    _ => {
+                        if !self.series.is_empty() || self.jog_step.is_some() {
+                            return Err(unexpected_settings(kind));
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
+
+    fn has_printer_settings(&self) -> bool {
+        self.printer_id.is_some() || !self.series.is_empty() || self.jog_step.is_some()
+    }
+}
+
+/// Проверяет ключи серий графика: строчные латинские буквы, цифры и `_.:-`.
+fn validate_series(series: &[String]) -> Result<(), DomainError> {
+    if series.len() > 24 {
+        return Err(invalid(
+            "widgets.settings.series",
+            "на графике допустимо не более 24 серий".to_owned(),
+        ));
+    }
+    let mut seen = HashSet::new();
+    for key in series {
+        let valid = !key.is_empty()
+            && key.len() <= 64
+            && key.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || matches!(byte, b'_' | b'.' | b':' | b'-')
+            });
+        if !valid {
+            return Err(invalid(
+                "widgets.settings.series",
+                "серия графика: недопустимые символы".to_owned(),
+            ));
+        }
+        if !seen.insert(key.as_str()) {
+            return Err(invalid(
+                "widgets.settings.series",
+                "серия графика повторяется".to_owned(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Экземпляр виджета на рабочей сетке.
@@ -309,6 +471,11 @@ impl WidgetInstance {
                         value: LowStockThreshold::DEFAULT_PERCENT,
                         unit: ThresholdUnit::Percent,
                     }),
+                    ..WidgetSettings::default()
+                },
+                WidgetKind::PrinterControls => WidgetSettings {
+                    jog_step: Some(10),
+                    ..WidgetSettings::default()
                 },
                 _ => WidgetSettings::default(),
             },
@@ -837,5 +1004,46 @@ mod tests {
             "z_index": 4,
         });
         assert!(serde_json::from_value::<WidgetInstance>(payload).is_err());
+    }
+
+    #[test]
+    fn printer_widgets_require_and_validate_their_binding() {
+        assert!(WidgetKind::PrinterJob.is_printer());
+        assert!(!WidgetKind::StockSummary.is_printer());
+        assert_eq!(WidgetKind::ALL.len(), 15);
+
+        let mut job = WidgetInstance::new(WidgetKind::PrinterJob, 0, 0);
+        assert!(
+            job.validate().is_ok(),
+            "visible placeholder without printer"
+        );
+        job.settings.printer_id = Some("not-a-uuid".into());
+        assert!(job.validate().is_err());
+
+        let mut chart = WidgetInstance::new(WidgetKind::PrinterChart, 0, 0);
+        chart.settings.printer_id = Some(uuid::Uuid::new_v4().to_string());
+        chart.settings.series = vec!["sensor:nozzle:actual".into(), "fan:part".into()];
+        assert!(chart.validate().is_ok());
+        chart.settings.series.push("BAD SERIES".into());
+        assert!(chart.validate().is_err());
+
+        let mut controls = WidgetInstance::new(WidgetKind::PrinterControls, 0, 0);
+        assert_eq!(controls.settings.jog_step, Some(10));
+        controls.settings.jog_step = Some(7);
+        assert!(controls.validate().is_err());
+        controls.settings.jog_step = Some(25);
+        assert!(controls.validate().is_ok());
+        controls.settings.series = vec!["progress".into()];
+        assert!(controls.validate().is_err());
+    }
+
+    #[test]
+    fn stock_widgets_reject_printer_settings() {
+        let mut widget = WidgetInstance::new(WidgetKind::StockSummary, 0, 0);
+        widget.settings.printer_id = Some(uuid::Uuid::new_v4().to_string());
+        assert!(widget.validate().is_err());
+        widget.settings.printer_id = None;
+        widget.settings.jog_step = Some(10);
+        assert!(widget.validate().is_err());
     }
 }

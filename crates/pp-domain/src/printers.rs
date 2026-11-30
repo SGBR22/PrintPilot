@@ -35,6 +35,9 @@ pub const JOG_MAX_MM: i32 = 50;
 /// Максимальная мощность вентилятора, %.
 pub const FAN_MAX_PERCENT: u32 = 100;
 
+/// Допустимые шаги ручного перемещения, мм.
+pub const JOG_STEPS_MM: [u16; 5] = [1, 5, 10, 25, 50];
+
 /// Откуда приложение берёт кадр камеры.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -262,6 +265,12 @@ pub struct Telemetry {
     /// Происхождение задания: LAN, облако и т. п.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub print_type: Option<String>,
+    /// Скорость инструмента, мм/с (Klipper `motion_report`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocity_mm_s: Option<f64>,
+    /// Уровень сигнала Wi-Fi, dBm (Bambu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi_signal_dbm: Option<i32>,
     /// Вентиляторы, о которых сообщил принтер.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fans: Vec<FanState>,

@@ -316,6 +316,7 @@ pub(crate) fn merge_with_model(
     set!(speed_level, uint("spd_lvl"));
     set!(print_type, text("print_type"));
     set!(local_ip, local_ip(report));
+    set!(wifi_signal_dbm, wifi_signal(report));
 
     set!(nozzle_celsius, decimal("nozzle_temper"));
     set!(nozzle_target_celsius, decimal("nozzle_target_temper"));
@@ -525,6 +526,15 @@ fn sensors(telemetry: &Telemetry) -> Vec<SensorReading> {
         }
     }
     sensors
+}
+
+/// Уровень Wi-Fi: Bambu присылает `"-55dBm"` или число.
+fn wifi_signal(report: &Value) -> Option<i32> {
+    match report.get("wifi_signal")? {
+        Value::Number(number) => number.as_i64().and_then(|value| i32::try_from(value).ok()),
+        Value::String(text) => text.trim().trim_end_matches("dBm").trim().parse().ok(),
+        _ => None,
+    }
 }
 
 /// Локальный IPv4 принтера: `net.info[].ip` — little-endian число.
@@ -1390,6 +1400,33 @@ mod tests {
         ));
         assert_eq!(telemetry.progress_percent, None);
         assert_eq!(telemetry.remaining_minutes, None);
+    }
+
+    #[test]
+    fn wifi_signal_is_parsed_from_string_and_number() {
+        let mut telemetry = Telemetry::default();
+        assert!(merge_with_model(
+            &mut telemetry,
+            &json!({"wifi_signal": "-55dBm"}),
+            Some("P1S")
+        ));
+        assert_eq!(telemetry.wifi_signal_dbm, Some(-55));
+        assert!(merge_with_model(
+            &mut telemetry,
+            &json!({"wifi_signal": -61}),
+            Some("P1S")
+        ));
+        assert_eq!(telemetry.wifi_signal_dbm, Some(-61));
+        let _ = merge_with_model(
+            &mut telemetry,
+            &json!({"wifi_signal": "unknown"}),
+            Some("P1S"),
+        );
+        assert_eq!(
+            telemetry.wifi_signal_dbm,
+            Some(-61),
+            "неизвестное не затирает"
+        );
     }
 
     #[test]

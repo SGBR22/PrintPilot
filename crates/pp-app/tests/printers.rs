@@ -238,7 +238,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .expect("default workspace");
     let widgets = default["widgets"].as_array().expect("widgets");
     assert_eq!(widgets.len(), 10);
-    assert_eq!(default["version"], 2);
+    assert_eq!(default["version"], 3);
     assert!(widgets.iter().any(|widget| widget["kind"] == "fans"));
     assert!(widgets.iter().any(|widget| widget["kind"] == "lights"));
 
@@ -257,7 +257,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
-    let custom = json!({"version": 2, "widgets": [
+    let custom = json!({"version": 3, "widgets": [
         {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 6, "height": 3},
         {"id": "b", "kind": "camera", "column": 6, "row": 0, "width": 6, "height": 4}
     ]});
@@ -311,7 +311,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .json()
         .await
         .expect("upgraded body");
-    assert_eq!(upgraded["version"], 2);
+    assert_eq!(upgraded["version"], 3);
     let kinds: Vec<_> = upgraded["widgets"]
         .as_array()
         .expect("widgets")

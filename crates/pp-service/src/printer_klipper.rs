@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::printers::PrinterError;
 
 /// Объекты, которые нужны интерфейсу всегда.
-const BASE_OBJECTS: [&str; 8] = [
+const BASE_OBJECTS: [&str; 9] = [
     "print_stats",
     "display_status",
     "extruder",
@@ -26,6 +26,7 @@ const BASE_OBJECTS: [&str; 8] = [
     "fan",
     "gcode_move",
     "virtual_sdcard",
+    "motion_report",
 ];
 
 /// Верхняя граница кадра веб-камеры.
@@ -152,6 +153,9 @@ pub(crate) async fn discover(
                         controllable: false,
                     });
                 }
+            } else if name.starts_with("tmc") && encode_object(name).is_some() {
+                // Драйверы TMC отдают температуру, если она поддерживается.
+                profile.sensors.push(name.to_owned());
             } else if name.starts_with("extruder") && encode_object(name).is_some() {
                 profile.sensors.push(name.to_owned());
             }
@@ -391,6 +395,8 @@ fn parse_status(status: &Value, profile: &Profile) -> Telemetry {
         speed_level: None,
         local_ip: None,
         print_type: None,
+        velocity_mm_s: number("/motion_report/live_velocity"),
+        wifi_signal_dbm: None,
         fans,
         lights: Vec::new(),
         sensors,
@@ -654,6 +660,7 @@ mod tests {
             "heater_bed": {"temperature": 60.2, "target": 60.0},
             "fan": {"speed": 0.5},
             "gcode_move": {"speed_factor": 1.2},
+            "motion_report": {"live_velocity": 120.5},
             "temperature_sensor chamber": {"temperature": 31.5}
         });
         let profile = Profile {
@@ -662,6 +669,8 @@ mod tests {
         };
         let telemetry = parse_status(&status, &profile);
         assert_eq!(telemetry.state.as_deref(), Some("RUNNING"));
+        assert_eq!(telemetry.velocity_mm_s, Some(120.5));
+        assert_eq!(telemetry.wifi_signal_dbm, None);
         assert_eq!(telemetry.job.as_deref(), Some("widget.gcode"));
         assert_eq!(telemetry.progress_percent, Some(25));
         assert_eq!(telemetry.remaining_minutes, Some(30));

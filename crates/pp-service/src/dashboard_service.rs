@@ -9,7 +9,7 @@
 //! фиксирует событие и заменяет её стандартной. Это единственное место, где
 //! допустима потеря пользовательских настроек, и она всегда видна в журнале.
 
-use pp_domain::{DashboardLayout, DashboardProfile, WidgetKind};
+use pp_domain::{DashboardLayout, DashboardProfile, DomainError, WidgetKind};
 use pp_store::{dashboard, events};
 use serde::Serialize;
 use serde_json::json;
@@ -123,6 +123,7 @@ impl DashboardService {
     /// Сохраняет присланную раскладку целиком.
     pub async fn save(&self, layout: DashboardLayout) -> Result<DashboardView, ServiceError> {
         layout.validate()?;
+        self.validate_printer_bindings(&layout).await?;
         let widgets = total_widgets(&layout);
         self.store(&layout).await?;
         self.record(
@@ -135,6 +136,37 @@ impl DashboardService {
         )
         .await?;
         Ok(view(layout))
+    }
+
+    /// Проверяет, что все виджеты привязаны к существующим принтерам.
+    async fn validate_printer_bindings(
+        &self,
+        layout: &DashboardLayout,
+    ) -> Result<(), ServiceError> {
+        let referenced: Vec<&str> = layout
+            .profiles
+            .iter()
+            .flat_map(|profile| profile.widgets.iter())
+            .filter_map(|widget| widget.settings.printer_id.as_deref())
+            .collect();
+        if referenced.is_empty() {
+            return Ok(());
+        }
+        let known: std::collections::HashSet<String> = pp_store::printers::list(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| row.printer.id)
+            .collect();
+        for id in referenced {
+            if !known.contains(id) {
+                return Err(DomainError::InvalidDashboard {
+                    field: "widgets.settings.printer_id",
+                    reason: "принтер не найден".to_owned(),
+                }
+                .into());
+            }
+        }
+        Ok(())
     }
 
     /// Возвращает активному профилю стандартный набор виджетов.

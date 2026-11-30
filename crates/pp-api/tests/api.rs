@@ -624,8 +624,8 @@ async fn dashboard_layout_is_created_on_first_read() {
     );
     assert_eq!(
         layout["kinds"].as_array().map(Vec::len),
-        Some(5),
-        "библиотека знает пять типов виджетов"
+        Some(15),
+        "библиотека знает все типы виджетов"
     );
     assert_eq!(layout["kinds"][0]["kind"], "stock_summary");
     assert_eq!(layout["kinds"][0]["min_width"], 4);

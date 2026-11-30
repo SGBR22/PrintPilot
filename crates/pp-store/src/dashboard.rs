@@ -370,6 +370,7 @@ mod tests {
         let settings = WidgetSettings {
             spool_id: Some(uuid::Uuid::new_v4().to_string()),
             threshold: default_threshold(),
+            ..WidgetSettings::default()
         };
         let encoded = encode_settings(&settings).expect("encode");
         let decoded: WidgetSettings = serde_json::from_str(&encoded).expect("decode");
