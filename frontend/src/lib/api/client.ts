@@ -219,6 +219,22 @@ export function resetPrinterWorkspace(): Promise<PrinterWorkspace> {
   return request('/printers/workspace/reset', { method: 'POST' });
 }
 
+/** Отпечаток сертификата камеры: показывается пользователю до доверия. */
+export function getCameraCertificate(id: string): Promise<string> {
+  return request(`/printers/${encodeURIComponent(id)}/camera/certificate`, {
+    timeoutMs: 14_000,
+  });
+}
+
+/** Подтверждение отпечатка сертификата камеры. */
+export async function trustCameraCertificate(id: string, fingerprint: string): Promise<void> {
+  await request(`/printers/${encodeURIComponent(id)}/camera/trust`, {
+    method: 'POST',
+    body: { fingerprint },
+    timeoutMs: 20_000,
+  });
+}
+
 /**
  * Кадр с камеры принтера.
  *

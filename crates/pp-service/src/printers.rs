@@ -5,7 +5,7 @@
 //! `printer_bambu` и `printer_klipper`; здесь только общий сценарий.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     net::IpAddr,
     sync::Arc,
     time::{Duration, Instant},
@@ -23,7 +23,7 @@ use pp_store::{
     printers::{self as store, Registration},
     printers_workspace,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tokio::{
     sync::{Mutex, watch},
@@ -44,7 +44,7 @@ pub enum PrinterError {
     NotFound,
     #[error("Требуется проверить учётные данные или войти в Bambu Cloud")]
     Authentication,
-    #[error("Не удалось проверить сертификат MQTT")]
+    #[error("Не удалось проверить сертификат принтера")]
     Tls,
     #[error("Не удалось связаться с принтером или облаком")]
     Network,
@@ -56,12 +56,18 @@ pub enum PrinterError {
     Unsupported,
     #[error("Принтер занят: дождитесь окончания печати")]
     Busy,
+    #[error("Камера доступна только в локальной сети принтера")]
+    CameraOffline,
+    #[error("Не удалось получить код доступа к камере: введите его в настройках принтера")]
+    CameraCode,
+    #[error("Сертификат камеры не подтверждён")]
+    CameraTrust,
     #[error(transparent)]
     Store(#[from] pp_store::StoreError),
 }
 
 /// Входные параметры. Access Code используется только для Bambu LAN,
-/// API key — только для Klipper.
+/// API key — только для Klipper, camera_access_code — для камеры облачного принтера.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrinterInput {
@@ -73,6 +79,18 @@ pub struct PrinterInput {
     pub tls_pin: Option<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Код доступа для камеры облачного принтера (необязательный).
+    #[serde(default)]
+    pub camera_access_code: Option<String>,
+}
+
+/// Код доступа к камере и подтверждённый отпечаток TLS.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct CameraSecret {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    pin: String,
 }
 
 #[derive(Debug)]
@@ -99,6 +117,9 @@ pub struct PrinterService {
     /// Команды выполняются по одной: два одновременных перемещения не должны
     /// обгонять друг друга.
     commands: Arc<Mutex<()>>,
+    /// Принтеры, на которых сработала аварийная остановка. Обычные команды
+    /// ждут переподключения, чтобы не уйти в очередь после M112.
+    emergency: Arc<std::sync::Mutex<HashSet<String>>>,
 }
 
 impl std::fmt::Debug for PrinterService {
@@ -132,6 +153,7 @@ impl PrinterService {
             http: klipper::client()?,
             camera: Default::default(),
             commands: Default::default(),
+            emergency: Default::default(),
         };
         let mut jobs = service.jobs.lock().await;
         for row in store::list(&service.pool).await? {
@@ -191,7 +213,13 @@ impl PrinterService {
                 let mut telemetry = Telemetry::default();
                 tokio::time::timeout(
                     Duration::from_secs(10),
-                    bambu::reports(&row, secret, |report| bambu::merge(&mut telemetry, report)),
+                    bambu::reports(&row, secret, |report| {
+                        bambu::merge_with_model(
+                            &mut telemetry,
+                            report,
+                            row.printer.model.as_deref(),
+                        )
+                    }),
                 )
                 .await
                 .map_err(|_| PrinterError::Timeout)?
@@ -217,6 +245,14 @@ impl PrinterService {
         };
         let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let mut input = input;
+        let camera_code = input
+            .camera_access_code
+            .clone()
+            .map(|code| code.trim().to_owned())
+            .filter(|code| !code.is_empty());
+        if camera_code.as_ref().is_some_and(|code| code.len() > 128) {
+            return Err(PrinterError::Invalid);
+        }
         if let Some(old) = previous {
             if let (
                 PrinterConnection::Local {
@@ -303,6 +339,13 @@ impl PrinterService {
             self.erase_secret(&key).await;
         }
         let printer = row.printer.clone();
+        if let Some(code) = camera_code {
+            let mut secret = self.camera_secret(&id).await?.unwrap_or_default();
+            secret.code = code;
+            if let Err(error) = self.put_camera_secret(&id, &secret).await {
+                tracing::warn!(printer = %id, %error, "camera access code was not stored");
+            }
+        }
         self.launch(&mut jobs, row);
         Ok(printer)
     }
@@ -323,6 +366,7 @@ impl PrinterService {
         if let Some(key) = row.secret_ref {
             self.erase_secret(&key).await;
         }
+        self.erase_camera_secret(id).await;
         // Токен Bambu Cloud принадлежит аккаунту, а не принтеру. Когда снята
         // последняя регистрация этого аккаунта, секрет больше не нужен:
         // иначе bearer-токен оставался бы в системном хранилище бессрочно.
@@ -349,9 +393,62 @@ impl PrinterService {
     pub async fn command(&self, id: &str, command: PrinterCommand) -> Result<(), PrinterError> {
         command.validate().map_err(|_| PrinterError::Invalid)?;
         let row = self.row(id).await?;
+        let snapshot = self.snapshot(id)?;
+        command
+            .validate_limits(snapshot.capabilities.limits)
+            .map_err(|_| PrinterError::Invalid)?;
+
+        if command.is_emergency() {
+            // Аварийный путь не ждёт очередь обычных команд и не трогает
+            // вентиляторы: при аварии это решает прошивка.
+            self.set_emergency(id);
+            let secret = self.secret(&row, None).await?;
+            let result = match &row.printer.connection {
+                PrinterConnection::Local {
+                    protocol: PrinterProtocol::Klipper,
+                    ..
+                } => klipper::emergency_stop(&self.http, &row, secret.as_deref()).await,
+                _ => {
+                    let secret = secret.ok_or(PrinterError::Authentication)?;
+                    bambu::emergency_stop(&row, secret).await
+                }
+            };
+            if result.is_err() {
+                // Команда не ушла: не блокируем принтер навсегда.
+                self.clear_emergency(id);
+            }
+            return result;
+        }
+
+        if self.is_emergency(id) {
+            return Err(PrinterError::Busy);
+        }
         if command.needs_idle() && self.is_busy(id) {
             return Err(PrinterError::Busy);
         }
+        match &command {
+            PrinterCommand::SetFanSpeed { fan, .. } => {
+                let known = snapshot
+                    .telemetry
+                    .fans
+                    .iter()
+                    .any(|state| &state.id == fan && state.controllable);
+                if !known {
+                    return Err(PrinterError::Invalid);
+                }
+            }
+            PrinterCommand::SetLight { node, .. }
+                if !snapshot
+                    .telemetry
+                    .lights
+                    .iter()
+                    .any(|light| &light.node == node) =>
+            {
+                return Err(PrinterError::Invalid);
+            }
+            _ => {}
+        }
+
         let secret = self.secret(&row, None).await?;
         let _gate = self.commands.lock().await;
         match &row.printer.connection {
@@ -380,12 +477,16 @@ impl PrinterService {
             }
         }
         let row = self.row(id).await?;
-        let secret = self.secret(&row, None).await?;
+        let snapshot = self.snapshot(id)?;
         let frame = match &row.printer.connection {
             PrinterConnection::Local {
                 protocol: PrinterProtocol::Klipper,
                 ..
             } => {
+                if !snapshot.capabilities.camera {
+                    return Err(PrinterError::Unsupported);
+                }
+                let secret = self.secret(&row, None).await?;
                 let profile = klipper::discover(&self.http, &row, secret.as_deref()).await?;
                 let url = profile.camera_snapshot.ok_or(PrinterError::Unsupported)?;
                 tokio::time::timeout(
@@ -395,12 +496,35 @@ impl PrinterService {
                 .await
                 .map_err(|_| PrinterError::Timeout)??
             }
-            _ => {
-                let code = secret.ok_or(PrinterError::Authentication)?;
-                tokio::time::timeout(Duration::from_secs(8), bambu::frame(&row, &code))
+            _ => match snapshot.capabilities.camera_mode {
+                pp_domain::printers::CameraMode::Local => {
+                    let secret = self.secret(&row, None).await?;
+                    let code = secret.ok_or(PrinterError::Authentication)?;
+                    tokio::time::timeout(Duration::from_secs(8), bambu::frame(&row, &code))
+                        .await
+                        .map_err(|_| PrinterError::Timeout)??
+                }
+                pp_domain::printers::CameraMode::CloudViaLan => {
+                    let address = snapshot
+                        .telemetry
+                        .local_ip
+                        .ok_or(PrinterError::CameraOffline)?;
+                    let camera = self.camera_secret(id).await?.unwrap_or_default();
+                    if camera.code.is_empty() {
+                        return Err(PrinterError::CameraCode);
+                    }
+                    if camera.pin.is_empty() {
+                        return Err(PrinterError::CameraTrust);
+                    }
+                    tokio::time::timeout(
+                        Duration::from_secs(8),
+                        bambu::frame_with(address, &camera.code, &camera.pin, bambu::CAMERA_PORT),
+                    )
                     .await
                     .map_err(|_| PrinterError::Timeout)??
-            }
+                }
+                _ => return Err(PrinterError::Unsupported),
+            },
         };
         self.camera
             .lock()
@@ -409,11 +533,64 @@ impl PrinterService {
         Ok(frame)
     }
 
+    /// Отпечаток TLS-сертификата камеры (для подтверждения пользователем).
+    pub async fn camera_certificate(&self, id: &str) -> Result<String, PrinterError> {
+        let row = self.row(id).await?;
+        let snapshot = self.snapshot(id)?;
+        let address = match &row.printer.connection {
+            PrinterConnection::Local {
+                address,
+                protocol: PrinterProtocol::Bambu,
+                ..
+            } => *address,
+            PrinterConnection::Cloud { .. } => snapshot
+                .telemetry
+                .local_ip
+                .ok_or(PrinterError::CameraOffline)?,
+            _ => return Err(PrinterError::Unsupported),
+        };
+        tokio::time::timeout(Duration::from_secs(8), bambu::camera_fingerprint(address))
+            .await
+            .map_err(|_| PrinterError::Timeout)?
+    }
+
+    /// Подтверждает отпечаток камеры и сохраняет его вместе с кодом доступа.
+    ///
+    /// Без этого шага камера не отдаёт кадры: тихого доверия сертификату нет.
+    pub async fn trust_camera(&self, id: &str, fingerprint: &str) -> Result<(), PrinterError> {
+        let fingerprint = fingerprint.trim().replace(':', "").to_ascii_lowercase();
+        if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(PrinterError::Invalid);
+        }
+        let actual = self.camera_certificate(id).await?;
+        if actual != fingerprint {
+            return Err(PrinterError::Tls);
+        }
+        let row = self.row(id).await?;
+        let mut secret = self.camera_secret(id).await?.unwrap_or_default();
+        if secret.code.is_empty() {
+            let mqtt = self.secret(&row, None).await?;
+            let mqtt = mqtt.ok_or(PrinterError::Authentication)?;
+            secret.code =
+                tokio::time::timeout(Duration::from_secs(8), bambu::access_code(&row, mqtt))
+                    .await
+                    .map_err(|_| PrinterError::Timeout)?
+                    .map_err(|_| PrinterError::CameraCode)?;
+        }
+        secret.pin = actual;
+        self.put_camera_secret(id, &secret).await
+    }
+
     /// Текущая компоновка рабочего места принтера.
     pub async fn workspace(&self) -> Result<PrinterWorkspace, PrinterError> {
-        Ok(printers_workspace::load(&self.pool)
-            .await?
-            .unwrap_or_default())
+        let stored = printers_workspace::load(&self.pool).await?;
+        let Some(mut workspace) = stored else {
+            return Ok(PrinterWorkspace::default());
+        };
+        if workspace.upgrade() {
+            printers_workspace::save(&self.pool, &workspace).await?;
+        }
+        Ok(workspace)
     }
 
     /// Сохраняет компоновку рабочего места принтера.
@@ -527,11 +704,12 @@ impl PrinterService {
         let mut next = snapshot.clone();
         let (last_report, mut reports_received) = watch::channel(tokio::time::Instant::now());
         let connection = bambu::reports(row, secret, |report| {
-            if bambu::merge(&mut next.telemetry, report) {
+            if bambu::merge_with_model(&mut next.telemetry, report, row.printer.model.as_deref()) {
                 next.connection = ConnectionState::Connected;
                 next.received_at = Some(Utc::now());
                 next.stale = false;
                 next.capabilities = bambu::capabilities(row, &next.telemetry);
+                self.clear_emergency(&next.printer.id);
                 *delay = 1;
                 *snapshot = next.clone();
                 self.publish(snapshot);
@@ -575,6 +753,7 @@ impl PrinterService {
                     next.connection = ConnectionState::Connected;
                     next.received_at = Some(Utc::now());
                     next.stale = false;
+                    self.clear_emergency(&next.printer.id);
                     *delay = 1;
                     *snapshot = next.clone();
                     self.publish(snapshot);
@@ -594,6 +773,47 @@ impl PrinterService {
         self.snapshots.send_modify(|snapshots| {
             snapshots.insert(snapshot.printer.id.clone(), snapshot.clone());
         });
+    }
+
+    fn is_emergency(&self, id: &str) -> bool {
+        self.emergency
+            .lock()
+            .map(|set| set.contains(id))
+            .unwrap_or(false)
+    }
+
+    fn set_emergency(&self, id: &str) {
+        if let Ok(mut set) = self.emergency.lock() {
+            set.insert(id.to_owned());
+        }
+    }
+
+    fn clear_emergency(&self, id: &str) {
+        if let Ok(mut set) = self.emergency.lock() {
+            set.remove(id);
+        }
+    }
+
+    fn camera_key(id: &str) -> String {
+        format!("camera-{id}")
+    }
+
+    async fn camera_secret(&self, id: &str) -> Result<Option<CameraSecret>, PrinterError> {
+        let key = Self::camera_key(id);
+        match self.vault(&key, |entry| entry.get_password()).await {
+            Ok(json) => Ok(serde_json::from_str(&json).ok()),
+            Err(PrinterError::Authentication) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn put_camera_secret(&self, id: &str, secret: &CameraSecret) -> Result<(), PrinterError> {
+        let json = serde_json::to_string(secret).map_err(|_| PrinterError::Vault)?;
+        self.put_secret(&Self::camera_key(id), json).await
+    }
+
+    async fn erase_camera_secret(&self, id: &str) {
+        self.erase_secret(&Self::camera_key(id)).await;
     }
 
     async fn secret(
@@ -659,9 +879,28 @@ async fn stop_job(job: Option<Job>) {
 }
 
 /// Возможности, известные до первого отчёта.
-fn initial_capabilities(_row: &Registration) -> PrinterCapabilities {
+fn initial_capabilities(row: &Registration) -> PrinterCapabilities {
+    let (camera, camera_mode) = match &row.printer.connection {
+        PrinterConnection::Local {
+            protocol: PrinterProtocol::Klipper,
+            ..
+        } => (false, pp_domain::printers::CameraMode::None),
+        _ => {
+            let mode = bambu::camera_mode(row);
+            (
+                matches!(
+                    mode,
+                    pp_domain::printers::CameraMode::Local
+                        | pp_domain::printers::CameraMode::CloudViaLan
+                ),
+                mode,
+            )
+        }
+    };
     PrinterCapabilities {
-        camera: false,
+        camera,
+        camera_mode,
+        limits: bambu::model_limits(row.printer.model.as_deref()),
         ams: false,
         controls: true,
         jog: true,
@@ -819,6 +1058,7 @@ mod tests {
             access_code: None,
             tls_pin: None,
             api_key: None,
+            camera_access_code: None,
         };
         let (row, secret) = registration("id".into(), input).expect("registration");
         assert_eq!(row.printer.serial, "KLIPPER192168130");
@@ -839,6 +1079,7 @@ mod tests {
             access_code: None,
             tls_pin: None,
             api_key: Some("secret".into()),
+            camera_access_code: None,
         };
         let (row, secret) = registration("id".into(), input).expect("registration");
         assert!(row.tls_pin.is_none());
@@ -859,6 +1100,7 @@ mod tests {
             access_code: Some("12345678".into()),
             tls_pin: None,
             api_key: None,
+            camera_access_code: None,
         };
         assert!(matches!(
             registration("id".into(), input),
@@ -877,6 +1119,7 @@ mod tests {
             access_code: None,
             tls_pin: Some("a".repeat(64)),
             api_key: None,
+            camera_access_code: None,
         };
         let (row, secret) = registration("id".into(), input).expect("registration");
         assert_eq!(row.tls_pin.as_deref(), Some("a".repeat(64).as_str()));
@@ -898,6 +1141,7 @@ mod tests {
                 access_code: None,
                 tls_pin: None,
                 api_key: None,
+                camera_access_code: None,
             };
             assert!(matches!(
                 registration("id".into(), input),

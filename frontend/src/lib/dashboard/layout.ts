@@ -71,9 +71,23 @@ export function createWidget(
     width: info.default_width,
     height: info.default_height,
     hidden: false,
-    settings: kind === 'low_stock' ? { threshold: { ...DEFAULT_LOW_STOCK_THRESHOLD } } : {},
+    settings:
+      kind === 'low_stock'
+        ? { threshold: { ...DEFAULT_LOW_STOCK_THRESHOLD } }
+        : kind === 'printer_controls'
+          ? { jog_step: 10 }
+          : {},
   };
 }
+
+/** Стандартный набор профиля: только складские виджеты. */
+const DEFAULT_KIND_ORDER: readonly WidgetKind[] = [
+  'stock_summary',
+  'material_breakdown',
+  'low_stock',
+  'quick_actions',
+  'spool_detail',
+];
 
 /**
  * Стандартный набор виджетов профиля.
@@ -83,14 +97,16 @@ export function createWidget(
  * во втором.
  */
 export function defaultWidgets(limits: KindLimitsMap, newId: IdFactory): WidgetInstance[] {
-  const placement: Record<WidgetKind, { column: number; row: number }> = {
+  const placement: Partial<Record<WidgetKind, { column: number; row: number }>> = {
     stock_summary: { column: 0, row: 0 },
     material_breakdown: { column: 4, row: 0 },
     low_stock: { column: 8, row: 0 },
     quick_actions: { column: 0, row: 3 },
     spool_detail: { column: 4, row: 3 },
   };
-  return WIDGET_KINDS.map((kind) => createWidget(kind, limits, newId, placement[kind]));
+  return DEFAULT_KIND_ORDER.map((kind) =>
+    createWidget(kind, limits, newId, placement[kind]),
+  );
 }
 
 /** Новый профиль со стандартной компоновкой. */

@@ -44,11 +44,13 @@ export interface PrinterWidgetDefinition {
 
 const LIMITS: Record<PrinterWidgetKind, WidgetLimits> = {
   job: { minWidth: 4, minHeight: 2, maxWidth: 12, maxHeight: 6, defaultWidth: 7, defaultHeight: 3 },
-  temperatures: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 5, defaultWidth: 4, defaultHeight: 3 },
+  temperatures: { minWidth: 3, minHeight: 3, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 4 },
   ams: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 7, defaultWidth: 5, defaultHeight: 3 },
   camera: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 7, defaultWidth: 6, defaultHeight: 4 },
-  chart: { minWidth: 4, minHeight: 2, maxWidth: 12, maxHeight: 6, defaultWidth: 6, defaultHeight: 3 },
-  controls: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 5, defaultHeight: 3 },
+  chart: { minWidth: 4, minHeight: 3, maxWidth: 12, maxHeight: 7, defaultWidth: 6, defaultHeight: 4 },
+  controls: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 5, defaultHeight: 6 },
+  fans: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
+  lights: { minWidth: 3, minHeight: 2, maxWidth: 6, maxHeight: 4, defaultWidth: 4, defaultHeight: 2 },
   macros: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
   info: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 3, defaultHeight: 3 },
 };
@@ -60,6 +62,8 @@ const CODES: Record<PrinterWidgetKind, string> = {
   camera: 'CAM',
   chart: 'CHART',
   controls: 'CTRL',
+  fans: 'FANS',
+  lights: 'LIGHT',
   macros: 'MACRO',
   info: 'INFO',
 };
@@ -71,6 +75,8 @@ const ORDER: readonly PrinterWidgetKind[] = [
   'camera',
   'chart',
   'controls',
+  'fans',
+  'lights',
   'macros',
   'info',
 ];
@@ -166,7 +172,29 @@ export function addWidget(
   const rect = nextFreeRect(workspace, definition.limits);
   if (!rect) return workspace;
   return {
-    widgets: [...workspace.widgets, { id: newWidgetId(), kind, hidden: false, ...rect }],
+    widgets: [
+      ...workspace.widgets,
+      {
+        id: newWidgetId(),
+        kind,
+        hidden: false,
+        ...rect,
+        settings: kind === 'controls' ? { jog_step: 10 } : {},
+      },
+    ],
+  };
+}
+
+/** Сохраняет настройки экземпляра (шаг джойстика, серии графика). */
+export function updateWidgetSettings(
+  workspace: PrinterWorkspace,
+  id: string,
+  settings: PrinterWidget['settings'],
+): PrinterWorkspace {
+  return {
+    widgets: workspace.widgets.map((widget) =>
+      widget.id === id ? { ...widget, settings: { ...settings } } : widget,
+    ),
   };
 }
 

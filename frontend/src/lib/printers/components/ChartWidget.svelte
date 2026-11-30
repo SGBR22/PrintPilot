@@ -1,87 +1,234 @@
 <script lang="ts">
-  import type { PrinterSnapshot } from '$lib/api/printers';
+  import type { PrinterSnapshot, PrinterWidgetSettings } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { downsample, seriesPath, seriesValues, type HistoryPoint } from '../history';
+  import {
+    axisBounds,
+    axisTicks,
+    downsample,
+    seriesPath,
+    seriesValues,
+    timeLabels,
+    type HistorySample,
+  } from '../history';
+  import {
+    groupLabel,
+    seriesCatalog,
+    unitLabel,
+    type SeriesDescriptor,
+    type SeriesGroup,
+    type SeriesUnit,
+  } from '../series';
 
-  let { points }: { points: readonly HistoryPoint[] } = $props();
+  let {
+    points,
+    snapshot,
+    settings = {},
+    onSettings,
+  }: {
+    points: readonly HistorySample[];
+    snapshot: PrinterSnapshot;
+    settings?: PrinterWidgetSettings;
+    onSettings?: (settings: PrinterWidgetSettings) => void;
+  } = $props();
 
-  let mode = $state<'temperatures' | 'progress'>('temperatures');
-  const thinned = $derived(downsample(points, 120));
+  let pickerOpen = $state(false);
+  let hidden = $state<Set<string>>(new Set());
 
-  const bounds = (values: number[]) =>
-    values.length === 0 ? { min: 0, max: 1 } : { min: Math.min(...values), max: Math.max(...values) };
+  const thinned = $derived(downsample(points, 240));
+  const catalog = $derived(seriesCatalog(snapshot.telemetry));
+  const explicit = $derived(settings.series ?? []);
+  const selectedKeys = $derived(
+    explicit.length > 0
+      ? explicit.filter((key) => catalog.some((series) => series.key === key))
+      : defaultKeys(catalog),
+  );
+  const selected = $derived(catalog.filter((series) => selectedKeys.includes(series.key)));
 
-  const nozzle = $derived(seriesValues(thinned, 'nozzle'));
-  const bed = $derived(seriesValues(thinned, 'bed'));
-  const temperatureBounds = $derived(bounds([...nozzle, ...bed, ...seriesValues(thinned, 'nozzleTarget')]));
-
-  const paths = $derived({
-    nozzle: seriesPath(thinned, 'nozzle', 100, 40, temperatureBounds),
-    nozzleTarget: seriesPath(thinned, 'nozzleTarget', 100, 40, temperatureBounds),
-    bed: seriesPath(thinned, 'bed', 100, 40, temperatureBounds),
-    progress: seriesPath(thinned, 'progress', 100, 40, { min: 0, max: 100 }),
+  const units = $derived.by(() => {
+    const order: SeriesUnit[] = ['celsius', 'percent', 'mm_s', 'dbm', 'count'];
+    const map = new Map<SeriesUnit, SeriesDescriptor[]>();
+    for (const series of selected) {
+      const list = map.get(series.unit) ?? [];
+      list.push(series);
+      map.set(series.unit, list);
+    }
+    return order
+      .filter((unit) => map.has(unit))
+      .map((unit) => ({ unit, series: map.get(unit) ?? [] }));
   });
 
-  const hasData = $derived(
-    mode === 'temperatures' ? paths.nozzle.length > 0 || paths.bed.length > 0 : paths.progress.length > 0,
-  );
+  const groups = $derived.by(() => {
+    const order: SeriesGroup[] = ['temperature', 'fan', 'print', 'network', 'ams'];
+    return order
+      .map((group) => ({ group, series: catalog.filter((series) => series.group === group) }))
+      .filter((entry) => entry.series.length > 0);
+  });
 
-  const rangeLabel = $derived(
-    mode === 'temperatures'
-      ? `${Math.round(temperatureBounds.min)}…${Math.round(temperatureBounds.max)} °C`
-      : '0…100 %',
-  );
+  const xTicks = $derived(timeLabels(thinned, 4));
+  const palette = [
+    'var(--pp-accent)',
+    'var(--pp-ink)',
+    'var(--pp-ink-soft)',
+    'var(--pp-ink-muted)',
+    'var(--pp-line-strong)',
+  ];
+  const colorFor = (key: string) => palette[Math.max(0, selectedKeys.indexOf(key)) % palette.length];
+
+  function defaultKeys(list: readonly SeriesDescriptor[]): string[] {
+    const fallback = list
+      .filter((series) => series.group === 'temperature')
+      .map((series) => series.key);
+    const progress = list.find((series) => series.key === 'print:progress');
+    if (progress) fallback.push(progress.key);
+    return fallback.length ? fallback : list.slice(0, 4).map((series) => series.key);
+  }
+
+  function persist(keys: string[]): void {
+    onSettings?.({ ...settings, series: keys });
+  }
+
+  function toggleSeries(key: string): void {
+    const next = selectedKeys.includes(key)
+      ? selectedKeys.filter((entry) => entry !== key)
+      : [...selectedKeys, key];
+    persist(next);
+  }
+
+  function selectAll(): void {
+    persist(catalog.map((series) => series.key));
+  }
+
+  function onlyTemperatures(): void {
+    persist(catalog.filter((series) => series.group === 'temperature').map((series) => series.key));
+  }
+
+  function panelBounds(series: readonly SeriesDescriptor[]): { min: number; max: number; step: number } {
+    return axisBounds(
+      series.flatMap((entry) => seriesValues(thinned, entry.key)),
+      series[0]?.unit ?? 'celsius',
+    );
+  }
+
+  function panelTicks(series: readonly SeriesDescriptor[]): number[] {
+    return axisTicks(panelBounds(series));
+  }
+
+  function panelPath(series: SeriesDescriptor, bounds: { min: number; max: number }): string {
+    return seriesPath(thinned, series.key, 300, 100, bounds);
+  }
+
+  function formatTick(value: number, unit: SeriesUnit): string {
+    if (unit === 'count') return String(Math.round(value));
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  }
 </script>
 
 <div class="chart">
-  <div class="chart__tabs" role="tablist" aria-label={t('printers.widget.chart.title')}>
+  <div class="chart__head">
     <button
       type="button"
-      role="tab"
-      aria-selected={mode === 'temperatures'}
-      class:is-active={mode === 'temperatures'}
-      onclick={() => (mode = 'temperatures')}>{t('printers.chart_temperatures')}</button
+      class="chart__picker"
+      aria-expanded={pickerOpen}
+      onclick={() => (pickerOpen = !pickerOpen)}
     >
-    <button
-      type="button"
-      role="tab"
-      aria-selected={mode === 'progress'}
-      class:is-active={mode === 'progress'}
-      onclick={() => (mode = 'progress')}>{t('printers.chart_progress')}</button
-    >
+      {t('printers.chart_series')}
+      <span>{selected.length}</span>
+    </button>
+    <span class="chart__window">{t('printers.chart_window')}</span>
   </div>
 
-  {#if hasData}
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="chart__plot" aria-hidden="true">
-      {#each [10, 20, 30] as height (height)}
-        <line class="chart__grid" x1="0" y1={height} x2="100" y2={height} />
+  {#if pickerOpen}
+    <div class="picker">
+      <div class="picker__actions">
+        <button type="button" onclick={selectAll}>{t('printers.chart_all')}</button>
+        <button type="button" onclick={onlyTemperatures}>{t('printers.chart_only_temps')}</button>
+      </div>
+      {#each groups as group (group.group)}
+        <fieldset class="picker__group">
+          <legend>{groupLabel(group.group)}</legend>
+          {#each group.series as series (series.key)}
+            <label>
+              <input
+                type="checkbox"
+                checked={selectedKeys.includes(series.key)}
+                onchange={() => toggleSeries(series.key)}
+              />
+              <span>{series.label}</span>
+            </label>
+          {/each}
+        </fieldset>
       {/each}
-      <line class="chart__axis" x1="0" y1="39.5" x2="100" y2="39.5" />
-      {#if mode === 'temperatures'}
-        <path class="chart__line chart__line--target" d={paths.nozzleTarget} />
-        <path class="chart__line chart__line--bed" d={paths.bed} />
-        <path class="chart__line chart__line--nozzle" d={paths.nozzle} />
-      {:else}
-        <path class="chart__line chart__line--nozzle" d={paths.progress} />
-      {/if}
-    </svg>
-    <p class="chart__range">{rangeLabel}</p>
-    {#if mode === 'temperatures'}
-      <p class="chart__legend">
-        <span><i class="is-nozzle"></i>{t('printers.nozzle')}</span>
-        <span><i class="is-bed"></i>{t('printers.bed')}</span>
-        <span><i class="is-target"></i>{t('printers.chart_temperatures')}</span>
-      </p>
-    {/if}
-  {:else}
+    </div>
+  {/if}
+
+  {#if selected.length === 0}
     <p class="chart__empty">{t('printers.chart_empty')}</p>
+  {:else}
+    <div class="panels">
+      {#each units as panel (panel.unit)}
+        {@const bounds = panelBounds(panel.series)}
+        {@const ticks = panelTicks(panel.series)}
+        <section class="panel">
+          <header class="panel__head">
+            <span class="panel__unit">{unitLabel(panel.unit)}</span>
+            <span class="panel__legend">
+              {#each panel.series as series (series.key)}
+                <button
+                  type="button"
+                  class:is-off={hidden.has(series.key)}
+                  title={series.label}
+                  onclick={() => {
+                    const next = new Set(hidden);
+                    if (next.has(series.key)) next.delete(series.key);
+                    else next.add(series.key);
+                    hidden = next;
+                  }}
+                >
+                  <i style="background: {colorFor(series.key)}"></i>{series.label}
+                </button>
+              {/each}
+            </span>
+          </header>
+          <div class="panel__body">
+            <div class="panel__y">
+              {#each ticks as tick (tick)}
+                <span>{formatTick(tick, panel.unit)}</span>
+              {/each}
+            </div>
+            <div class="panel__plot">
+              <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+                {#each ticks as tick (tick)}
+                  {@const y = 100 - ((tick - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100}
+                  <line class="chart__grid" x1="0" y1={y} x2="300" y2={y} />
+                {/each}
+                {#each panel.series as series (series.key)}
+                  {#if !hidden.has(series.key)}
+                    <path
+                      class="chart__line"
+                      d={panelPath(series, bounds)}
+                      style="stroke: {colorFor(series.key)}"
+                    />
+                  {/if}
+                {/each}
+              </svg>
+            </div>
+          </div>
+        </section>
+      {/each}
+      <div class="chart__times">
+        {#each xTicks as tick, index (tick.at)}
+          <span class:is-first={index === 0} class:is-last={index === xTicks.length - 1}>
+            {tick.label}
+          </span>
+        {/each}
+      </div>
+    </div>
   {/if}
 </div>
 
 <style>
   .chart {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-2);
@@ -89,104 +236,210 @@
     min-height: 0;
   }
 
-  .chart__tabs {
+  .chart__head {
     display: flex;
-    gap: var(--pp-space-1);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pp-space-2);
   }
 
-  .chart__tabs button {
-    padding: 2px 8px;
+  .chart__picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
     border: 1px solid var(--pp-line);
     font-family: var(--pp-font-mono);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .chart__picker span {
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 14px;
+    background: var(--pp-ink);
+    color: var(--pp-bg);
+    font-size: 9px;
+  }
+
+  .chart__window {
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    color: var(--pp-ink-muted);
+  }
+
+  .picker {
+    border: 1px solid var(--pp-line);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 210px;
+    overflow: auto;
+  }
+
+  .picker__actions {
+    display: flex;
+    gap: 4px;
+  }
+
+  .picker__actions button {
+    border: 1px solid var(--pp-line);
+    padding: 2px 6px;
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .picker__group {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 2px 10px;
+  }
+
+  .picker__group legend {
+    grid-column: 1 / -1;
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--pp-ink-muted);
   }
 
-  .chart__tabs button.is-active {
-    border-color: var(--pp-ink);
-    color: var(--pp-ink);
+  .picker__group label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    min-width: 0;
   }
 
-  .chart__plot {
-    flex: 1;
-    min-height: 40px;
+  .picker__group input {
+    accent-color: var(--pp-accent);
+  }
+
+  .panels {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .panel__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .panel__unit {
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--pp-ink-muted);
+  }
+
+  .panel__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .panel__legend button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--pp-font-mono);
+    font-size: 9px;
+    color: var(--pp-ink-muted);
+  }
+
+  .panel__legend button.is-off {
+    opacity: 0.4;
+    text-decoration: line-through;
+  }
+
+  .panel__legend i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .panel__body {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 4px;
+    align-items: stretch;
+  }
+
+  .panel__y {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: space-between;
+    align-items: flex-end;
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    line-height: 1;
+    color: var(--pp-ink-muted);
+    padding-block: 0;
+  }
+
+  .panel__plot {
+    height: 92px;
+    border-left: 1px solid var(--pp-line);
+    border-bottom: 1px solid var(--pp-line);
+  }
+
+  .panel__plot svg {
     width: 100%;
-  }
-
-  .chart__axis {
-    stroke: var(--pp-line);
-    stroke-width: 0.4;
+    height: 100%;
+    display: block;
+    overflow: visible;
   }
 
   .chart__grid {
     stroke: var(--pp-line);
-    stroke-width: 0.25;
-    opacity: 0.6;
-  }
-
-  .chart__range {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    color: var(--pp-ink-muted);
-    letter-spacing: 0.06em;
+    stroke-width: 0.4;
+    vector-effect: non-scaling-stroke;
   }
 
   .chart__line {
     fill: none;
-    stroke-width: 0.9;
+    stroke-width: 1.4;
     vector-effect: non-scaling-stroke;
     stroke-linejoin: round;
   }
 
-  .chart__line--nozzle {
-    stroke: var(--pp-accent);
-  }
-
-  .chart__line--bed {
-    stroke: var(--pp-ink-soft);
-  }
-
-  .chart__line--target {
-    stroke: var(--pp-ink-muted);
-    stroke-dasharray: 1.5 1.5;
-  }
-
-  .chart__legend {
+  .chart__times {
     display: flex;
-    gap: var(--pp-space-3);
+    justify-content: space-between;
+    padding-inline-start: 34px;
     font-family: var(--pp-font-mono);
     font-size: 10px;
     color: var(--pp-ink-muted);
   }
 
-  .chart__legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .chart__legend i {
-    width: 10px;
-    height: 2px;
-    background: var(--pp-ink-soft);
-  }
-
-  .chart__legend i.is-nozzle {
-    background: var(--pp-accent);
-  }
-
-  .chart__legend i.is-target {
-    background: repeating-linear-gradient(90deg, var(--pp-ink-muted) 0 2px, transparent 2px 4px);
+  .chart__times span.is-last {
+    text-align: end;
   }
 
   .chart__empty {
-    margin: auto;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chart__line {
+      transition: none;
+    }
   }
 </style>

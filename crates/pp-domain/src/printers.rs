@@ -17,17 +17,100 @@ pub const MOONRAKER_PORT: u16 = 7125;
 /// Максимальная скорость печати в процентах от штатной.
 pub const SPEED_MAX_PERCENT: u32 = 200;
 
-/// Максимальная температура сопла, °C.
+/// Консервативный предел сопла, если модель неизвестна, °C.
 pub const NOZZLE_MAX_CELSIUS: u32 = 300;
 
-/// Максимальная температура стола, °C.
-pub const BED_MAX_CELSIUS: u32 = 120;
+/// Консервативный предел стола, если модель неизвестна, °C.
+pub const BED_MAX_CELSIUS: u32 = 100;
+
+/// Абсолютный предел сопла, выше которого команда не принимается, °C.
+pub const NOZZLE_HARD_MAX_CELSIUS: u32 = 350;
+
+/// Абсолютный предел стола, выше которого команда не принимается, °C.
+pub const BED_HARD_MAX_CELSIUS: u32 = 120;
 
 /// Максимальное перемещение по оси за один шаг, мм.
 pub const JOG_MAX_MM: i32 = 50;
 
 /// Максимальная мощность вентилятора, %.
 pub const FAN_MAX_PERCENT: u32 = 100;
+
+/// Допустимые шаги ручного перемещения, мм.
+pub const JOG_STEPS_MM: [u16; 5] = [1, 5, 10, 25, 50];
+
+/// Откуда приложение берёт кадр камеры.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraMode {
+    /// Камера недоступна.
+    #[default]
+    None,
+    /// Локальная регистрация: JPEG-поток принтера.
+    Local,
+    /// Облачная регистрация, но принтер доступен в локальной сети.
+    CloudViaLan,
+    /// Модель отдаёт видео только по RTSP.
+    Rtsp,
+}
+
+/// Пределы нагрева для конкретной модели и прошивки.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemperatureLimits {
+    /// Максимальная температура сопла, °C.
+    pub nozzle_max: u32,
+    /// Максимальная температура стола, °C.
+    pub bed_max: u32,
+}
+
+impl Default for TemperatureLimits {
+    fn default() -> Self {
+        Self {
+            nozzle_max: NOZZLE_MAX_CELSIUS,
+            bed_max: BED_MAX_CELSIUS,
+        }
+    }
+}
+
+/// Вентилятор, о котором сообщает принтер.
+///
+/// `id` — стабильный идентификатор для команд, `name` — имя объекта прошивки
+/// (Klipper). Список строится только из полученных отчётов: отсутствующий
+/// вентилятор не придумывается.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FanState {
+    /// Идентификатор для команды.
+    pub id: String,
+    /// Имя объекта в прошивке, если оно есть.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Текущая мощность, %.
+    pub percent: Option<u8>,
+    /// Можно ли управлять вентилятором вручную.
+    pub controllable: bool,
+}
+
+/// Узел подсветки, о котором сообщает принтер.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LightState {
+    /// Имя узла, например `chamber_light`.
+    pub node: String,
+    /// Режим: `on`, `off`, `flashing` и т. п.
+    pub mode: String,
+}
+
+/// Один температурный датчик: факт и цель.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SensorReading {
+    /// Стабильный идентификатор серии на графике.
+    pub id: String,
+    /// Имя датчика из прошивки, если оно есть.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Текущая температура, °C.
+    pub actual: Option<f64>,
+    /// Целевая температура, °C.
+    pub target: Option<f64>,
+}
 
 /// Протокол связи с принтером.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +250,36 @@ pub struct Telemetry {
     pub chamber_fan_level: Option<u8>,
     pub print_error: Option<u32>,
     pub hms_codes: Option<Vec<u32>>,
+    /// Стадия прошивки (`stg_cur`), по ней интерфейс объясняет, что происходит.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<u32>,
+    /// Прогресс подготовки задания, %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare_percent: Option<u8>,
+    /// Уровень скорости прошивки (1–4 у Bambu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_level: Option<u32>,
+    /// Локальный IP принтера, если прошивка его сообщает.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_ip: Option<std::net::IpAddr>,
+    /// Происхождение задания: LAN, облако и т. п.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_type: Option<String>,
+    /// Скорость инструмента, мм/с (Klipper `motion_report`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocity_mm_s: Option<f64>,
+    /// Уровень сигнала Wi-Fi, dBm (Bambu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi_signal_dbm: Option<i32>,
+    /// Вентиляторы, о которых сообщил принтер.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fans: Vec<FanState>,
+    /// Узлы подсветки, о которых сообщил принтер.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lights: Vec<LightState>,
+    /// Все температурные датчики: факт и цель.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensors: Vec<SensorReading>,
     /// AMS присутствует только у части моделей и прошивок.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ams: Option<AmsState>,
@@ -177,6 +290,12 @@ pub struct Telemetry {
 pub struct PrinterCapabilities {
     /// Доступен кадр с камеры.
     pub camera: bool,
+    /// Откуда берётся кадр; `none` — камера недоступна.
+    #[serde(default)]
+    pub camera_mode: CameraMode,
+    /// Пределы нагрева для этой модели.
+    #[serde(default)]
+    pub limits: TemperatureLimits,
     /// Есть система автоматической подачи материала.
     pub ams: bool,
     /// Поддерживаются команды управления печатью.
@@ -228,12 +347,38 @@ pub enum PrinterCommand {
     Pause,
     Resume,
     Stop,
-    SetSpeed { percent: u32 },
-    SetTemperature { heater: Heater, celsius: u32 },
+    SetSpeed {
+        percent: u32,
+    },
+    SetTemperature {
+        heater: Heater,
+        celsius: u32,
+    },
     Home,
-    Jog { axis: Axis, distance_mm: i32 },
-    SetFan { percent: u32 },
-    RunMacro { name: String },
+    Jog {
+        axis: Axis,
+        distance_mm: i32,
+    },
+    /// Несовместимая со старым полем команда вентилятора: управление конкретным
+    /// вентилятором по его идентификатору из телеметрии.
+    SetFanSpeed {
+        fan: String,
+        percent: u32,
+    },
+    /// Старая команда «вентилятор детали»; сохранена для совместимости.
+    SetFan {
+        percent: u32,
+    },
+    /// Управление узлом подсветки из отчёта принтера.
+    SetLight {
+        node: String,
+        on: bool,
+    },
+    /// Аварийная остановка: без ожидания очереди обычных команд.
+    EmergencyStop,
+    RunMacro {
+        name: String,
+    },
 }
 
 impl PrinterCommand {
@@ -253,8 +398,8 @@ impl PrinterCommand {
             }
             Self::SetTemperature { heater, celsius } => {
                 let max = match heater {
-                    Heater::Nozzle => NOZZLE_MAX_CELSIUS,
-                    Heater::Bed => BED_MAX_CELSIUS,
+                    Heater::Nozzle => NOZZLE_HARD_MAX_CELSIUS,
+                    Heater::Bed => BED_HARD_MAX_CELSIUS,
                 };
                 if *celsius > max {
                     return Err(invalid(
@@ -280,9 +425,43 @@ impl PrinterCommand {
                 "command.percent",
                 format!("вентилятор: допустимо 0–{FAN_MAX_PERCENT} %"),
             )),
+            Self::SetFanSpeed { fan, percent } => {
+                validate_identifier("command.fan", fan)?;
+                if *percent > FAN_MAX_PERCENT {
+                    return Err(invalid(
+                        "command.percent",
+                        format!("вентилятор: допустимо 0–{FAN_MAX_PERCENT} %"),
+                    ));
+                }
+                Ok(())
+            }
+            Self::SetLight { node, .. } => validate_identifier("command.node", node),
             Self::RunMacro { name } => validate_macro(name),
             _ => Ok(()),
         }
+    }
+
+    /// Проверяет температуру по пределам конкретной модели.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает [`DomainError::InvalidPrinter`], если запрошено выше
+    /// документированного предела модели или прошивки.
+    pub fn validate_limits(&self, limits: TemperatureLimits) -> Result<(), DomainError> {
+        let Self::SetTemperature { heater, celsius } = self else {
+            return Ok(());
+        };
+        let max = match heater {
+            Heater::Nozzle => limits.nozzle_max,
+            Heater::Bed => limits.bed_max,
+        };
+        if *celsius > max {
+            return Err(invalid(
+                "command.celsius",
+                format!("температура: для этой модели допустимо не выше {max} °C"),
+            ));
+        }
+        Ok(())
     }
 
     /// Требует ли команда простоя оборудования.
@@ -292,6 +471,12 @@ impl PrinterCommand {
     #[must_use]
     pub fn needs_idle(&self) -> bool {
         matches!(self, Self::Home | Self::Jog { .. } | Self::RunMacro { .. })
+    }
+
+    /// Аварийная команда: не должна ждать очереди обычных команд.
+    #[must_use]
+    pub fn is_emergency(&self) -> bool {
+        matches!(self, Self::EmergencyStop)
     }
 
     /// Стабильный машинный код для журнала и ответов API.
@@ -306,8 +491,32 @@ impl PrinterCommand {
             Self::Home => "home",
             Self::Jog { .. } => "jog",
             Self::SetFan { .. } => "set_fan",
+            Self::SetFanSpeed { .. } => "set_fan_speed",
+            Self::SetLight { .. } => "set_light",
+            Self::EmergencyStop => "emergency_stop",
             Self::RunMacro { .. } => "run_macro",
         }
+    }
+}
+
+/// Проверяет идентификатор вентилятора или узла подсветки.
+///
+/// Значение приходит из прошивки, но всё равно ограничивается безопасным
+/// набором символов: в MQTT и G-code не должно попасть ничего лишнего.
+fn validate_identifier(field: &'static str, value: &str) -> Result<(), DomainError> {
+    let trimmed = value.trim();
+    let valid = !trimmed.is_empty()
+        && trimmed.len() <= 64
+        && trimmed.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':' | b' ')
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(invalid(
+            field,
+            "допустимы латинские буквы, цифры, пробел и символы _ - . :".to_owned(),
+        ))
     }
 }
 
@@ -362,7 +571,29 @@ mod tests {
         assert!(
             PrinterCommand::SetTemperature {
                 heater: Heater::Nozzle,
-                celsius: 301
+                celsius: 351
+            }
+            .validate()
+            .is_err()
+        );
+        let above_default = PrinterCommand::SetTemperature {
+            heater: Heater::Nozzle,
+            celsius: 301,
+        };
+        assert!(
+            above_default.validate().is_ok(),
+            "hard protocol bound is 350"
+        );
+        assert!(
+            above_default
+                .validate_limits(TemperatureLimits::default())
+                .is_err(),
+            "default model limit is 300"
+        );
+        assert!(
+            PrinterCommand::SetTemperature {
+                heater: Heater::Bed,
+                celsius: 121
             }
             .validate()
             .is_err()
@@ -392,6 +623,70 @@ mod tests {
             .is_err()
         );
         assert!(PrinterCommand::SetFan { percent: 101 }.validate().is_err());
+    }
+
+    #[test]
+    fn fan_and_light_targets_are_validated() {
+        assert!(
+            PrinterCommand::SetFanSpeed {
+                fan: "part".into(),
+                percent: 50
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            PrinterCommand::SetFanSpeed {
+                fan: "fan_generic aux fan".into(),
+                percent: 100
+            }
+            .validate()
+            .is_ok()
+        );
+        for fan in ["", "  ", "fan;drop", "fan\nM112", "x".repeat(65).as_str()] {
+            assert!(
+                PrinterCommand::SetFanSpeed {
+                    fan: fan.into(),
+                    percent: 10
+                }
+                .validate()
+                .is_err(),
+                "fan {fan:?} must be rejected"
+            );
+        }
+        assert!(
+            PrinterCommand::SetFanSpeed {
+                fan: "part".into(),
+                percent: 101
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PrinterCommand::SetLight {
+                node: "chamber_light".into(),
+                on: true
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            PrinterCommand::SetLight {
+                node: "bad/node".into(),
+                on: true
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn emergency_stop_is_always_allowed_and_not_idle_gated() {
+        let command = PrinterCommand::EmergencyStop;
+        assert!(command.validate().is_ok());
+        assert!(command.is_emergency());
+        assert!(!command.needs_idle());
+        assert_eq!(command.code(), "emergency_stop");
     }
 
     #[test]

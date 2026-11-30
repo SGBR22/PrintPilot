@@ -6,6 +6,18 @@
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
   const ams = $derived(snapshot.telemetry.ams);
+
+  const RADIUS = 30;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+  function ringColor(color: string | null): string {
+    return color && /^#[0-9a-f]{6}$/i.test(color) ? color : 'var(--pp-line-strong)';
+  }
+
+  function dash(value: number | null): string {
+    if (value === null) return '0';
+    return ((Math.max(0, Math.min(100, value)) / 100) * CIRCUMFERENCE).toFixed(1);
+  }
 </script>
 
 {#if ams && ams.units.length > 0}
@@ -22,10 +34,24 @@
         <ul class="ams__trays">
           {#each unit.trays as tray (`${unit.index}-${tray.slot}`)}
             <li class="ams__tray" class:is-active={tray.active}>
-              <span
-                class="ams__swatch"
-                style="background: {tray.color ?? 'var(--pp-line)'}; color: {inkFor(tray.color)}"
-              >{tray.slot}</span>
+              <span class="ams__ring" style="--tray-color: {ringColor(tray.color)}">
+                <svg viewBox="0 0 76 76" aria-hidden="true">
+                  <circle class="ams__track" cx="38" cy="38" r={RADIUS} />
+                  {#if tray.remaining_percent !== null}
+                    <circle
+                      class="ams__fill"
+                      cx="38"
+                      cy="38"
+                      r={RADIUS}
+                      stroke-dasharray="{dash(tray.remaining_percent)} {CIRCUMFERENCE}"
+                    />
+                  {/if}
+                </svg>
+                <span
+                  class="ams__slot"
+                  style="background: {tray.color ?? 'transparent'}; color: {inkFor(tray.color)}"
+                >{tray.slot}</span>
+              </span>
               <span class="ams__material">{tray.material ?? '—'}</span>
               <span class="ams__remain">
                 {tray.remaining_percent === null ? '—' : percent(tray.remaining_percent)}
@@ -56,7 +82,7 @@
     justify-content: space-between;
     gap: var(--pp-space-2);
     flex-wrap: wrap;
-    margin-block-end: 4px;
+    margin-block-end: 6px;
   }
 
   .ams__meta {
@@ -68,59 +94,107 @@
 
   .ams__trays {
     display: grid;
-    gap: 2px;
+    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+    gap: var(--pp-space-2);
   }
 
   .ams__tray {
-    display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto auto;
+    position: relative;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: var(--pp-space-2);
-    padding: 3px 0;
-    border-bottom: 1px solid var(--pp-line);
-    font-size: var(--pp-text-small);
+    gap: 3px;
+    padding: 6px 4px 5px;
+    border: 1px solid var(--pp-line);
+    min-width: 0;
   }
 
   .ams__tray.is-active {
-    color: var(--pp-ink);
+    border-color: var(--pp-accent);
   }
 
-  .ams__swatch {
+  .ams__ring {
+    position: relative;
+    width: 76px;
+    height: 76px;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+  }
+
+  .ams__ring svg {
+    position: absolute;
+    inset: 0;
+    transform: rotate(-90deg);
+  }
+
+  .ams__track {
+    fill: none;
+    stroke: var(--pp-line);
+    stroke-width: 5;
+  }
+
+  .ams__fill {
+    fill: none;
+    stroke: var(--tray-color, var(--pp-line-strong));
+    stroke-width: 5;
+    stroke-linecap: butt;
+    transition: stroke-dasharray 400ms ease;
+  }
+
+  .ams__tray.is-active .ams__fill {
+    stroke: var(--pp-accent);
+  }
+
+  .ams__slot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     border: 1px solid var(--pp-line-strong);
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 10px;
+    z-index: 1;
   }
 
   .ams__material {
+    max-width: 100%;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     font-family: var(--pp-font-mono);
+    font-size: 10px;
   }
 
   .ams__remain {
     font-family: var(--pp-font-mono);
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--pp-ink-muted);
   }
 
   .ams__active {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-start: 3px;
     font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.1em;
+    font-size: 8px;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--pp-accent-ink);
     background: var(--pp-accent);
-    padding: 1px 4px;
+    padding: 1px 3px;
   }
 
   .ams__empty {
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ams__fill {
+      transition: none;
+    }
   }
 </style>

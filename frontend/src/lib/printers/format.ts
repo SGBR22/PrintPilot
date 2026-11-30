@@ -47,6 +47,64 @@ export function connectionLabel(snapshot: PrinterSnapshot): string {
     : t('printers.connection_bambu_lan');
 }
 
+/** Подпись стадии прошивки; неизвестная стадия показывается кодом. */
+export function stageLabel(stage: number | null | undefined): string {
+  if (typeof stage !== 'number') return '';
+  const key = `printers.stage.${stage}` as TranslationKey;
+  const label = t(key);
+  return label === key ? '' : label;
+}
+
+/** Подпись вентилятора: известные id — через i18n, иначе имя из прошивки. */
+export function fanLabel(fan: { id: string; name?: string | null }): string {
+  const known: Record<string, TranslationKey> = {
+    part: 'printers.fan.part',
+    auxiliary: 'printers.fan.auxiliary',
+    chamber: 'printers.fan.chamber',
+    heatbreak: 'printers.fan.heatbreak',
+    fan: 'printers.fan.part',
+  };
+  const key = known[fan.id];
+  return key ? t(key) : (fan.name ?? fan.id);
+}
+
+/** Подпись температурного датчика. */
+export function sensorLabel(sensor: { id: string; name?: string | null }): string {
+  if (sensor.name) return sensor.name;
+  if (sensor.id === 'chamber') return t('printers.chamber');
+  if (sensor.id.startsWith('ams.')) {
+    return `${t('printers.ams_short')} ${Number.parseInt(sensor.id.slice(4), 10) + 1}`;
+  }
+  return sensor.id;
+}
+
+/** Подпись узла подсветки. */
+export function lightLabel(node: string): string {
+  const known: Record<string, TranslationKey> = {
+    chamber_light: 'printers.light.chamber',
+    chamber_light2: 'printers.light.chamber2',
+    work_light: 'printers.light.work',
+  };
+  const key = known[node];
+  return key ? t(key) : node;
+}
+
+/** ETA по остатку: «≈ 14:35». */
+export function etaTime(minutes: number | null): string {
+  if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return '—';
+  const at = new Date(Date.now() + minutes * 60_000);
+  return `≈ ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** Сообщение о причине недоступности камеры. */
+export function cameraMessage(snapshot: PrinterSnapshot): string {
+  const mode = snapshot.capabilities.camera_mode;
+  if (mode === 'rtsp') return t('printers.camera_rtsp');
+  if (mode === 'cloud_via_lan') return t('printers.camera_cloud_loading');
+  if (mode === 'local') return t('printers.camera_offline');
+  return t('printers.camera_unavailable');
+}
+
 /** Печатает ли принтер прямо сейчас (для блокировки движений). */
 export function isPrinting(snapshot: PrinterSnapshot | undefined): boolean {
   const state = snapshot?.telemetry.state;
@@ -88,6 +146,10 @@ export function widgetAvailable(kind: PrinterWidgetKind, snapshot: PrinterSnapsh
       return Boolean(snapshot.telemetry.ams);
     case 'camera':
       return snapshot.capabilities.camera && snapshot.connection === 'connected';
+    case 'fans':
+      return (snapshot.telemetry.fans?.length ?? 0) > 0;
+    case 'lights':
+      return (snapshot.telemetry.lights?.length ?? 0) > 0;
     case 'macros':
       return snapshot.capabilities.macros.length > 0;
     default:

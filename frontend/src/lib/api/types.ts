@@ -199,7 +199,17 @@ export type WidgetKind =
   | 'spool_detail'
   | 'low_stock'
   | 'material_breakdown'
-  | 'quick_actions';
+  | 'quick_actions'
+  | 'printer_job'
+  | 'printer_temperatures'
+  | 'printer_ams'
+  | 'printer_camera'
+  | 'printer_chart'
+  | 'printer_controls'
+  | 'printer_fans'
+  | 'printer_lights'
+  | 'printer_macros'
+  | 'printer_info';
 
 /** Все типы виджетов в порядке библиотеки. */
 export const WIDGET_KINDS: readonly WidgetKind[] = [
@@ -208,7 +218,25 @@ export const WIDGET_KINDS: readonly WidgetKind[] = [
   'low_stock',
   'material_breakdown',
   'quick_actions',
+  'printer_job',
+  'printer_temperatures',
+  'printer_ams',
+  'printer_camera',
+  'printer_chart',
+  'printer_controls',
+  'printer_fans',
+  'printer_lights',
+  'printer_macros',
+  'printer_info',
 ];
+
+/** Виджет показывает данные конкретного принтера. */
+export function isPrinterKind(kind: WidgetKind): boolean {
+  return kind.startsWith('printer_');
+}
+
+/** Допустимые шаги джойстика, мм: совпадают с `pp_domain::JOG_STEPS_MM`. */
+export const JOG_STEPS_MM: readonly number[] = [1, 5, 10, 25, 50];
 
 /** Единица измерения порога «заканчивающихся материалов». */
 export type ThresholdUnit = 'percent' | 'grams';
@@ -223,6 +251,9 @@ export interface LowStockThreshold {
 export interface WidgetSettings {
   spool_id?: string;
   threshold?: LowStockThreshold;
+  printer_id?: string;
+  series?: string[];
+  jog_step?: number;
 }
 
 /** Экземпляр виджета на сетке. */
@@ -313,6 +344,96 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
     max_height: 3,
     default_width: 4,
     default_height: 2,
+  },
+  printer_job: {
+    kind: 'printer_job',
+    min_width: 4,
+    min_height: 2,
+    max_width: 12,
+    max_height: 6,
+    default_width: 7,
+    default_height: 3,
+  },
+  printer_temperatures: {
+    kind: 'printer_temperatures',
+    min_width: 3,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 4,
+  },
+  printer_ams: {
+    kind: 'printer_ams',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 7,
+    default_width: 5,
+    default_height: 3,
+  },
+  printer_camera: {
+    kind: 'printer_camera',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 7,
+    default_width: 6,
+    default_height: 4,
+  },
+  printer_chart: {
+    kind: 'printer_chart',
+    min_width: 4,
+    min_height: 3,
+    max_width: 12,
+    max_height: 7,
+    default_width: 6,
+    default_height: 4,
+  },
+  printer_controls: {
+    kind: 'printer_controls',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 6,
+    default_width: 5,
+    default_height: 6,
+  },
+  printer_fans: {
+    kind: 'printer_fans',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  printer_lights: {
+    kind: 'printer_lights',
+    min_width: 3,
+    min_height: 2,
+    max_width: 6,
+    max_height: 4,
+    default_width: 4,
+    default_height: 2,
+  },
+  printer_macros: {
+    kind: 'printer_macros',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  printer_info: {
+    kind: 'printer_info',
+    min_width: 3,
+    min_height: 2,
+    max_width: 8,
+    max_height: 6,
+    default_width: 3,
+    default_height: 3,
   },
 };
 

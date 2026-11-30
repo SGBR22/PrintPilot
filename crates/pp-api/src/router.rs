@@ -75,6 +75,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/printers/{id}/command", post(routes::printers::command))
         .route("/printers/{id}/camera/frame", get(routes::printers::camera))
         .route(
+            "/printers/{id}/camera/certificate",
+            get(routes::printers::camera_certificate),
+        )
+        .route(
+            "/printers/{id}/camera/trust",
+            post(routes::printers::camera_trust),
+        )
+        .route(
             "/printers/workspace",
             get(routes::printers::workspace).put(routes::printers::save_workspace),
         )

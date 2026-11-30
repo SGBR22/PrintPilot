@@ -1,11 +1,14 @@
 /**
  * История телеметрии для графиков.
  *
- * Хранится только в памяти текущей сессии: цель — показать динамику температур
- * и прогресса, а не вести архив. Один замер в интервал, окно — час.
+ * Хранится только в памяти текущей сессии: цель — показать динамику, а не
+ * вести архив. Один замер в интервал, окно — час. Ключи значений совпадают
+ * с каталогом серий (`series.ts`).
  */
 
 import type { Telemetry } from '$lib/api/printers';
+
+import { sampleValues, type SeriesUnit } from './series';
 
 /** Как часто добавляется замер, мс. */
 export const SAMPLE_INTERVAL_MS = 5_000;
@@ -13,57 +16,43 @@ export const SAMPLE_INTERVAL_MS = 5_000;
 /** Длина окна истории, мс. */
 export const HISTORY_WINDOW_MS = 60 * 60 * 1_000;
 
-export interface HistoryPoint {
+export interface HistorySample {
   at: number;
-  nozzle: number | null;
-  nozzleTarget: number | null;
-  bed: number | null;
-  bedTarget: number | null;
-  chamber: number | null;
-  progress: number | null;
-  speed: number | null;
+  /** Значения серий; `null` — серия в этом отчёте отсутствовала. */
+  values: Record<string, number | null>;
 }
 
 /** Замер из телеметрии принтера. */
-export function sample(telemetry: Telemetry, at = Date.now()): HistoryPoint {
-  return {
-    at,
-    nozzle: telemetry.nozzle_celsius,
-    nozzleTarget: telemetry.nozzle_target_celsius,
-    bed: telemetry.bed_celsius,
-    bedTarget: telemetry.bed_target_celsius,
-    chamber: telemetry.chamber_celsius,
-    progress: telemetry.progress_percent,
-    speed: telemetry.speed_percent,
-  };
+export function sample(telemetry: Telemetry, at = Date.now()): HistorySample {
+  return { at, values: sampleValues(telemetry) };
 }
 
 /**
  * Добавляет замер, если прошёл интервал, и обрезает окно.
  *
  * Частые события телеметрии не должны превращаться в тысячи точек: график
- * остаётся читаемым, а память — предсказуемой.
+ * остаётся читаемым, а память — предсказуемой. Время последнего замера
+ * сохраняется, иначе частые отчёты сдвигали бы окно и новые точки не
+ * добавлялись бы никогда.
  */
 export function appendSample(
-  points: readonly HistoryPoint[],
-  point: HistoryPoint,
+  points: readonly HistorySample[],
+  point: HistorySample,
   interval = SAMPLE_INTERVAL_MS,
-): HistoryPoint[] {
+): HistorySample[] {
   const last = points.at(-1);
   if (last && point.at - last.at < interval) {
-    // Последний замер обновляется на месте: так значения не отстают от
-    // реальности, когда отчёты приходят чаще интервала.
-    return [...points.slice(0, -1), point];
+    return [...points.slice(0, -1), { ...point, at: last.at }];
   }
   const horizon = point.at - HISTORY_WINDOW_MS;
   return [...points.filter((entry) => entry.at >= horizon), point];
 }
 
 /** Прореживает историю до `maxPoints`, сохраняя края окна. */
-export function downsample(points: readonly HistoryPoint[], maxPoints = 120): HistoryPoint[] {
+export function downsample(points: readonly HistorySample[], maxPoints = 240): HistorySample[] {
   if (points.length <= maxPoints || maxPoints < 2) return [...points];
   const step = (points.length - 1) / (maxPoints - 1);
-  const result: HistoryPoint[] = [];
+  const result: HistorySample[] = [];
   for (let index = 0; index < maxPoints; index += 1) {
     const point = points[Math.round(index * step)];
     if (point) result.push(point);
@@ -71,38 +60,119 @@ export function downsample(points: readonly HistoryPoint[], maxPoints = 120): Hi
   return result;
 }
 
-/** Значения серии без пустых замеров. */
-export function seriesValues(
-  points: readonly HistoryPoint[],
-  key: 'nozzle' | 'nozzleTarget' | 'bed' | 'bedTarget' | 'chamber' | 'progress' | 'speed',
-): number[] {
+/** Числовые значения серии без пустых замеров. */
+export function seriesValues(points: readonly HistorySample[], key: string): number[] {
   return points
-    .map((point) => point[key])
+    .map((point) => point.values[key])
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
 }
 
-/** SVG-путь для серии в прямоугольнике `width × height`. */
+/**
+ * SVG-путь для серии в прямоугольнике `width × height`.
+ *
+ * X-координата считается по времени, а не по индексу: разрывы между отчётами
+ * не растягивают график. Пропуск значения разрывает линию (`M`).
+ */
 export function seriesPath(
-  points: readonly HistoryPoint[],
-  key: 'nozzle' | 'nozzleTarget' | 'bed' | 'bedTarget' | 'chamber' | 'progress' | 'speed',
+  points: readonly HistorySample[],
+  key: string,
   width: number,
   height: number,
   bounds?: { min: number; max: number },
 ): string {
+  if (width <= 0 || height <= 0) return '';
   const values = seriesValues(points, key);
-  if (values.length < 2 || width <= 0 || height <= 0) return '';
+  if (values.length < 2) return '';
   const min = bounds?.min ?? Math.min(...values);
   const max = bounds?.max ?? Math.max(...values);
   const span = max - min || 1;
+  const first = points[0]?.at ?? 0;
+  const last = points.at(-1)?.at ?? first;
+  const duration = Math.max(1, last - first);
   const stride = Math.max(1, Math.floor(points.length / 240));
   const path: string[] = [];
+  let open = false;
   points.forEach((point, index) => {
-    const value = point[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) return;
-    if (index % stride !== 0 && index !== points.length - 1) return;
-    const x = (index / Math.max(1, points.length - 1)) * width;
+    const value = point.values[key];
+    const draw = index % stride === 0 || index === points.length - 1;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      open = false;
+      return;
+    }
+    if (!draw) return;
+    const x = ((point.at - first) / duration) * width;
     const y = height - ((value - min) / span) * height;
-    path.push(`${path.length === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`);
+    path.push(`${open ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`);
+    open = true;
   });
   return path.join(' ');
+}
+
+/** Равномерные метки времени для оси X. */
+export function timeLabels(
+  points: readonly HistorySample[],
+  count = 4,
+): { at: number; label: string }[] {
+  if (points.length === 0) return [];
+  const first = points[0]?.at ?? 0;
+  const last = points.at(-1)?.at ?? first;
+  if (last <= first) return [];
+  // Короткая сессия показывает секунды: иначе все метки сливаются в одну минуту.
+  const withSeconds = last - first < 10 * 60_000;
+  const labels: { at: number; label: string }[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const at = first + ((last - first) * index) / (count - 1);
+    labels.push({
+      at,
+      label: new Date(at).toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(withSeconds ? { second: '2-digit' as const } : {}),
+      }),
+    });
+  }
+  return labels;
+}
+
+/** Красивый шаг оси: 1/2/5 × 10^n. */
+function niceStep(span: number, targetTicks = 5): number {
+  if (span <= 0) return 1;
+  const rough = span / Math.max(2, targetTicks);
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const normalized = rough / power;
+  const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return factor * power;
+}
+
+/** Границы и деления оси Y для серии с известной единицей. */
+export function axisBounds(
+  values: readonly number[],
+  unit: SeriesUnit,
+  targetTicks = 5,
+): { min: number; max: number; step: number } {
+  if (unit === 'percent') return { min: 0, max: 100, step: 20 };
+  if (unit === 'count') {
+    const maxValue = values.length ? Math.max(...values) : 1;
+    const step = Math.max(1, niceStep(maxValue, targetTicks));
+    return { min: 0, max: Math.ceil((maxValue || step) / step) * step, step };
+  }
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (finite.length === 0) return { min: 0, max: 100, step: 20 };
+  const rawMin = Math.min(...finite);
+  const rawMax = Math.max(...finite);
+  const step = Math.max(1, niceStep(rawMax - rawMin || Math.abs(rawMax) || 1));
+  const min = Math.floor(rawMin / step) * step;
+  const max = Math.ceil(rawMax / step) * step;
+  return { min, max: Math.max(min + step, max), step };
+}
+
+/** Деления оси Y от min до max. */
+export function axisTicks(bounds: { min: number; max: number; step: number }): number[] {
+  const ticks: number[] = [];
+  const step = bounds.step > 0 ? bounds.step : 1;
+  for (let value = bounds.min; value <= bounds.max + step / 2; value += step) {
+    ticks.push(Number(value.toFixed(6)));
+    if (ticks.length > 40) break;
+  }
+  return ticks;
 }

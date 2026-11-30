@@ -52,6 +52,41 @@ async fn first_read_creates_default_layout_and_records_event() {
 }
 
 #[tokio::test]
+async fn printer_widgets_must_reference_an_existing_printer() {
+    let fixture = fixture().await;
+    let view = fixture.service.read().await.expect("read");
+    let mut layout = DashboardLayout {
+        active_profile_id: view_active(&view),
+        profiles: view.profiles.clone(),
+    };
+    let mut widget = WidgetInstance::new(WidgetKind::PrinterJob, 0, 6);
+    widget.settings.printer_id = Some(uuid::Uuid::new_v4().to_string());
+    layout.profiles[0].widgets.push(widget.clone());
+
+    assert!(
+        fixture.service.save(layout.clone()).await.is_err(),
+        "unknown printer is rejected"
+    );
+
+    // Регистрация принтера в хранилище делает привязку допустимой.
+    let printer_id = widget.settings.printer_id.clone().expect("id");
+    sqlx::query(
+        "INSERT INTO printers (id, serial, registration, secret_ref, tls_pin) VALUES (?, ?, ?, NULL, NULL)",
+    )
+    .bind(&printer_id)
+    .bind("TESTPRINTER")
+    .bind(format!(
+        r#"{{"id":"{printer_id}","name":"Test","serial":"TESTPRINTER","model":null,"connection":{{"type":"local","address":"127.0.0.1"}}}}"#
+    ))
+    .execute(&fixture.pool)
+    .await
+    .expect("insert printer");
+
+    let saved = fixture.service.save(layout).await.expect("known printer");
+    assert_eq!(saved.profiles[0].widgets.len(), 6);
+}
+
+#[tokio::test]
 async fn save_persists_layout_and_reports_it_back() {
     let fixture = fixture().await;
     let mut layout = fixture.service.read().await.expect("read");

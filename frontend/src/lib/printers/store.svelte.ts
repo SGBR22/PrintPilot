@@ -14,7 +14,7 @@ import {
 } from '$lib/api/client';
 import type { PrinterSnapshot, PrinterWorkspace } from '$lib/api/printers';
 
-import { appendSample, sample, type HistoryPoint } from './history';
+import { appendSample, sample, type HistorySample } from './history';
 
 export const printersState = $state({
   /** Снимки всех зарегистрированных принтеров. */
@@ -26,7 +26,7 @@ export const printersState = $state({
   /** Последняя ошибка сохранения компоновки. */
   layoutError: false,
   /** История телеметрии по идентификатору принтера. */
-  history: {} as Record<string, HistoryPoint[]>,
+  history: {} as Record<string, HistorySample[]>,
 });
 
 let controller: AbortController | null = null;
@@ -127,6 +127,6 @@ export async function resetWorkspace(): Promise<void> {
 }
 
 /** История принтера для графиков. */
-export function historyFor(id: string): readonly HistoryPoint[] {
+export function historyFor(id: string): readonly HistorySample[] {
   return printersState.history[id] ?? [];
 }
