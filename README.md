@@ -3,7 +3,7 @@
   <h1>PrintPilot Studio</h1>
   <p><strong>Локальное управление мастерской 3D-печати</strong><br />
   Состояние ядра, хранилище и настройки — на вашем компьютере. Без облака и подписок.</p>
-  <p><code>v0.2.5</code> · Windows 10/11 x64 · Linux</p>
+  <p><code>v0.3.0</code> · Windows 10/11 x64 · Linux</p>
 </div>
 
 <img src="docs/screenshots/dashboard-dark.png" alt="Обзор PrintPilot Studio в тёмной теме" width="100%" />

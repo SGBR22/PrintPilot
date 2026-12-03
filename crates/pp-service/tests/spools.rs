@@ -201,3 +201,27 @@ async fn failed_update_does_not_change_stored_row() {
         .expect("still there");
     assert_eq!(stored.spool.remaining_weight_g, 900);
 }
+
+#[tokio::test]
+async fn event_log_failure_does_not_fail_or_duplicate_the_spool() {
+    let fixture = fixture().await;
+    sqlx::query("DROP TABLE app_events")
+        .execute(&fixture.pool)
+        .await
+        .expect("drop events");
+
+    let created = fixture
+        .service
+        .create(input("Bambu Lab", "PLA Basic", 800))
+        .await
+        .expect("create succeeds without event log");
+    fixture
+        .service
+        .replace(&created.spool.id, input("Bambu Lab", "PLA Basic", 700))
+        .await
+        .expect("replace succeeds without event log");
+
+    let spools = fixture.service.list().await.expect("list");
+    assert_eq!(spools.items.len(), 1);
+    assert_eq!(spools.items[0].spool.remaining_weight_g, 700);
+}

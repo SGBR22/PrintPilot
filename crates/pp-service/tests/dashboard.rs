@@ -186,8 +186,9 @@ async fn corrupted_layout_is_replaced_with_default_and_logged() {
     let fixture = fixture().await;
     fixture.service.read().await.expect("read");
 
-    // Схема пропускает такую ширину, доменные ограничения — нет.
-    sqlx::query("UPDATE dashboard_widgets SET width = 1 WHERE kind = 'stock_summary'")
+    // Схема пропускает выход за сетку, доменные ограничения — нет. Размер вне
+    // пределов ядро подгоняет само (fit_limits), поэтому портится позиция.
+    sqlx::query("UPDATE dashboard_widgets SET column_index = 11 WHERE kind = 'stock_summary'")
         .execute(&fixture.pool)
         .await
         .expect("corrupt");

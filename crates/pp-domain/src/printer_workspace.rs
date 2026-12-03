@@ -99,7 +99,8 @@ impl PrinterWidgetKind {
         match self {
             Self::Job => limits(4, 2, 12, 6, 7, 3),
             Self::Temperatures => limits(3, 2, 8, 5, 4, 3),
-            Self::Ams => limits(3, 2, 8, 7, 5, 3),
+            // Размер AMS закреплён: виджет повторяет корпус юнита и не растягивается.
+            Self::Ams => limits(5, 3, 5, 3, 5, 3),
             Self::Camera => limits(3, 2, 8, 7, 6, 4),
             Self::Chart => limits(4, 3, 12, 7, 6, 4),
             Self::Controls => limits(3, 2, 8, 6, 5, 6),
@@ -371,8 +372,9 @@ impl PrinterWorkspace {
     /// Позиции и скрытость существующих виджетов не меняются: новые блоки
     /// ставятся на свободные места. Возвращает `true`, если документ изменён.
     pub fn upgrade(&mut self) -> bool {
+        let fitted = self.fit_limits();
         if self.version >= PRINTER_WORKSPACE_VERSION {
-            return false;
+            return fitted;
         }
         for kind in [PrinterWidgetKind::Fans, PrinterWidgetKind::Lights] {
             if self.widgets.iter().any(|widget| widget.kind == kind) {
@@ -387,6 +389,54 @@ impl PrinterWorkspace {
         }
         self.version = PRINTER_WORKSPACE_VERSION;
         true
+    }
+
+    /// Приводит размеры виджетов к текущим пределам их типов.
+    ///
+    /// Пределы меняются между версиями (например, AMS стал фиксированным).
+    /// Виджет, которому новый размер не помещается на прежнем месте,
+    /// переносится на свободное место, а если его нет — скрывается: старая
+    /// раскладка не должна становиться недопустимой.
+    fn fit_limits(&mut self) -> bool {
+        let mut changed = false;
+        for index in 0..self.widgets.len() {
+            let widget = &self.widgets[index];
+            let limits = widget.kind.limits();
+            let width = widget.width.clamp(limits.min_width, limits.max_width);
+            let height = widget.height.clamp(limits.min_height, limits.max_height);
+            if width == widget.width && height == widget.height {
+                continue;
+            }
+            changed = true;
+            let mut probe = widget.clone();
+            probe.width = width;
+            probe.height = height;
+            let fits = |probe: &PrinterWidget, widgets: &[PrinterWidget]| {
+                probe.column + probe.width <= PRINTER_GRID_COLUMNS
+                    && probe.row + probe.height <= PRINTER_GRID_MAX_ROWS
+                    && !widgets.iter().enumerate().any(|(other, widget)| {
+                        other != index && !widget.hidden && probe.overlaps(widget)
+                    })
+            };
+            if !probe.hidden && !fits(&probe, &self.widgets) {
+                let mut placed = false;
+                'search: for row in 0..=PRINTER_GRID_MAX_ROWS.saturating_sub(height) {
+                    for column in 0..=PRINTER_GRID_COLUMNS.saturating_sub(width) {
+                        probe.column = column;
+                        probe.row = row;
+                        if fits(&probe, &self.widgets) {
+                            placed = true;
+                            break 'search;
+                        }
+                    }
+                }
+                if !placed {
+                    probe.hidden = true;
+                }
+            }
+            self.widgets[index] = probe;
+        }
+        changed
     }
 
     /// Ищет свободный прямоугольник под виджет с заданными размерами.
@@ -502,6 +552,25 @@ mod tests {
         let workspace: PrinterWorkspace = serde_json::from_str(json).expect("legacy layout");
         assert_eq!(workspace.version, 1);
         workspace.validate().expect("legacy layout is valid");
+    }
+
+    #[test]
+    fn upgrade_fits_old_ams_size_without_overlap() {
+        let mut ams = PrinterWidget::new(PrinterWidgetKind::Ams, 0, 0);
+        ams.width = 3;
+        ams.height = 2;
+        let neighbour = PrinterWidget::new(PrinterWidgetKind::Info, 3, 0);
+        let mut workspace = PrinterWorkspace {
+            version: PRINTER_WORKSPACE_VERSION,
+            widgets: vec![ams, neighbour],
+        };
+        assert!(workspace.upgrade());
+        let ams = &workspace.widgets[0];
+        assert_eq!((ams.width, ams.height), (5, 3));
+        // На прежнем месте AMS задел бы соседа, поэтому он перенесён.
+        assert!(!ams.overlaps(&workspace.widgets[1]));
+        assert!(workspace.validate().is_ok());
+        assert!(!workspace.upgrade());
     }
 
     #[test]

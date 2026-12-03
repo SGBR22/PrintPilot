@@ -68,7 +68,7 @@ describe('printer history', () => {
     expect(entry.values['sensor:nozzle:actual']).toBe(215);
     expect(entry.values['sensor:chamber:target']).toBeNull();
     expect(entry.values['fan:part']).toBe(50);
-    expect(entry.values['print:progress']).toBe(42);
+    expect(entry.values['print:progress']).toBeUndefined();
     expect(entry.values['print:velocity']).toBe(120);
     expect(entry.values['print:wifi']).toBe(-55);
     expect(entry.values['ams:0:humidity']).toBe(12);

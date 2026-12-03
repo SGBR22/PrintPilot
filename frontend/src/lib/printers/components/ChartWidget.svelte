@@ -5,6 +5,7 @@
   import {
     axisBounds,
     axisTicks,
+    CHART_MAX_POINTS,
     downsample,
     seriesPath,
     seriesValues,
@@ -35,7 +36,7 @@
   let pickerOpen = $state(false);
   let hidden = $state<Set<string>>(new Set());
 
-  const thinned = $derived(downsample(points, 240));
+  const thinned = $derived(downsample(points, CHART_MAX_POINTS));
   const catalog = $derived(seriesCatalog(snapshot.telemetry));
   const explicit = $derived(settings.series ?? []);
   const selectedKeys = $derived(
@@ -79,8 +80,6 @@
     const fallback = list
       .filter((series) => series.group === 'temperature')
       .map((series) => series.key);
-    const progress = list.find((series) => series.key === 'print:progress');
-    if (progress) fallback.push(progress.key);
     return fallback.length ? fallback : list.slice(0, 4).map((series) => series.key);
   }
 

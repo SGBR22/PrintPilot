@@ -337,6 +337,12 @@ pub enum Axis {
     Z,
 }
 
+/// Сколько юнитов AMS может быть подключено к одному принтеру.
+pub const AMS_UNITS_MAX: u8 = 4;
+
+/// Сколько слотов в одном юните AMS.
+pub const AMS_SLOTS_PER_UNIT: u8 = 4;
+
 /// Типизированная команда принтеру.
 ///
 /// Свободный G-code снаружи не принимается: список команд закрытый, поэтому
@@ -379,6 +385,15 @@ pub enum PrinterCommand {
     RunMacro {
         name: String,
     },
+    /// Подать материал из слота AMS в экструдер.
+    AmsLoad {
+        /// Номер юнита AMS, с нуля.
+        unit: u8,
+        /// Номер слота внутри юнита, с нуля.
+        slot: u8,
+    },
+    /// Выгрузить текущий материал из экструдера обратно в AMS.
+    AmsUnload,
 }
 
 impl PrinterCommand {
@@ -437,6 +452,18 @@ impl PrinterCommand {
             }
             Self::SetLight { node, .. } => validate_identifier("command.node", node),
             Self::RunMacro { name } => validate_macro(name),
+            Self::AmsLoad { unit, slot }
+                if *unit >= AMS_UNITS_MAX || *slot >= AMS_SLOTS_PER_UNIT =>
+            {
+                Err(invalid(
+                    "command.slot",
+                    format!(
+                        "AMS: допустимо юниты 0–{} и слоты 0–{}",
+                        AMS_UNITS_MAX - 1,
+                        AMS_SLOTS_PER_UNIT - 1
+                    ),
+                ))
+            }
             _ => Ok(()),
         }
     }
@@ -470,7 +497,14 @@ impl PrinterCommand {
     /// задание и могло бы повредить модель.
     #[must_use]
     pub fn needs_idle(&self) -> bool {
-        matches!(self, Self::Home | Self::Jog { .. } | Self::RunMacro { .. })
+        matches!(
+            self,
+            Self::Home
+                | Self::Jog { .. }
+                | Self::RunMacro { .. }
+                | Self::AmsLoad { .. }
+                | Self::AmsUnload
+        )
     }
 
     /// Аварийная команда: не должна ждать очереди обычных команд.
@@ -495,6 +529,8 @@ impl PrinterCommand {
             Self::SetLight { .. } => "set_light",
             Self::EmergencyStop => "emergency_stop",
             Self::RunMacro { .. } => "run_macro",
+            Self::AmsLoad { .. } => "ams_load",
+            Self::AmsUnload => "ams_unload",
         }
     }
 }
@@ -687,6 +723,26 @@ mod tests {
         assert!(command.is_emergency());
         assert!(!command.needs_idle());
         assert_eq!(command.code(), "emergency_stop");
+    }
+
+    #[test]
+    fn ams_commands_check_slot_bounds_and_need_idle() {
+        let load = PrinterCommand::AmsLoad { unit: 0, slot: 3 };
+        assert!(load.validate().is_ok());
+        assert!(load.needs_idle());
+        assert!(PrinterCommand::AmsUnload.needs_idle());
+        assert!(
+            PrinterCommand::AmsLoad { unit: 0, slot: 4 }
+                .validate()
+                .is_err()
+        );
+        assert!(
+            PrinterCommand::AmsLoad { unit: 4, slot: 0 }
+                .validate()
+                .is_err()
+        );
+        let json = serde_json::to_value(&load).expect("json");
+        assert_eq!(json["command"], "ams_load");
     }
 
     #[test]

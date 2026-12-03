@@ -45,7 +45,8 @@ export interface PrinterWidgetDefinition {
 const LIMITS: Record<PrinterWidgetKind, WidgetLimits> = {
   job: { minWidth: 4, minHeight: 2, maxWidth: 12, maxHeight: 6, defaultWidth: 7, defaultHeight: 3 },
   temperatures: { minWidth: 3, minHeight: 3, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 4 },
-  ams: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 7, defaultWidth: 5, defaultHeight: 3 },
+  // Размер AMS закреплён: виджет повторяет корпус юнита (как и в ядре).
+  ams: { minWidth: 5, minHeight: 3, maxWidth: 5, maxHeight: 3, defaultWidth: 5, defaultHeight: 3 },
   camera: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 7, defaultWidth: 6, defaultHeight: 4 },
   chart: { minWidth: 4, minHeight: 3, maxWidth: 12, maxHeight: 7, defaultWidth: 6, defaultHeight: 4 },
   controls: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 5, defaultHeight: 6 },
@@ -54,6 +55,11 @@ const LIMITS: Record<PrinterWidgetKind, WidgetLimits> = {
   macros: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
   info: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 3, defaultHeight: 3 },
 };
+
+/** Виджет с единственным допустимым размером: ручка изменения размера скрыта. */
+export function isFixedSize(limits: WidgetLimits): boolean {
+  return limits.minWidth === limits.maxWidth && limits.minHeight === limits.maxHeight;
+}
 
 const CODES: Record<PrinterWidgetKind, string> = {
   job: 'JOB',
