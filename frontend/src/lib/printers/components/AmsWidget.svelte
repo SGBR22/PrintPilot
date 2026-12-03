@@ -8,7 +8,6 @@
     bays,
     catalogFor,
     changeCommand,
-    HOVER_DELAY_MS,
     isLoaded,
     trayColor,
     type AmsBay,
@@ -24,43 +23,20 @@
   /** Подача и выгрузка — только в простое, как и движение осей. */
   const canChange = $derived(canControl(snapshot) && !isPrinting(snapshot));
 
-  /** Увеличенный отсек (по наведению или фокусу). */
-  let focusedKey = $state<string | null>(null);
-  /** Отсек, для которого открыты действия (по щелчку). */
-  let menuKey = $state<string | null>(null);
+  /** Отсек, открытый щелчком: увеличенная катушка, сведения и действия. */
+  let openKey = $state<string | null>(null);
   let busy = $state(false);
   let error = $state('');
-  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const focused = $derived(list.find((bay) => bay.key === focusedKey) ?? null);
-
-  function cancelHover(): void {
-    clearTimeout(hoverTimer);
-    hoverTimer = undefined;
-  }
-
-  function hover(bay: AmsBay): void {
-    cancelHover();
-    if (menuKey) return;
-    // Задержка отсекает случайный проход курсора через виджет.
-    hoverTimer = setTimeout(() => (focusedKey = bay.key), HOVER_DELAY_MS);
-  }
-
-  function leave(): void {
-    cancelHover();
-    if (!menuKey) focusedKey = null;
-  }
+  const focused = $derived(list.find((bay) => bay.key === openKey) ?? null);
 
   function open(bay: AmsBay): void {
-    cancelHover();
-    focusedKey = bay.key;
-    menuKey = bay.key;
+    openKey = bay.key;
     error = '';
   }
 
   function close(): void {
-    menuKey = null;
-    focusedKey = null;
+    openKey = null;
     error = '';
   }
 
@@ -79,10 +55,8 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && focusedKey) close();
+    if (event.key === 'Escape' && openKey) close();
   }
-
-  $effect(() => () => cancelHover());
 
   const RADIUS = 21;
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -144,7 +118,7 @@
       </span>
     </header>
 
-    <div class="ams__body" role="group" onpointerleave={leave}>
+    <div class="ams__body" role="group">
       <!-- Корпус юнита: четыре отсека, под каждым — порт подачи в общий канал. -->
       <ul class="ams__bays">
         {#each list as bay (bay.key)}
@@ -157,8 +131,6 @@
                 ? `, ${bay.tray.material}`
                 : ''}{active ? `, ${t('printers.ams_active')}` : ''}"
               aria-haspopup="dialog"
-              onpointerenter={() => hover(bay)}
-              onfocus={() => (focusedKey = bay.key)}
               onclick={() => open(bay)}
             >
               {@render reel(bay, false)}
@@ -203,8 +175,7 @@
               <p class="detail__catalog">{card.manufacturer} · {card.name}</p>
             {/if}
 
-            {#if menuKey === focused.key}
-              <div class="detail__actions">
+            <div class="detail__actions">
                 {#if active}
                   <button
                     type="button"
@@ -228,7 +199,6 @@
                 <p class="detail__hint">{t('printers.ams_locked')}</p>
               {/if}
               {#if error}<p class="detail__error" role="alert">{error}</p>{/if}
-            {/if}
           </div>
         </div>
       {/if}
@@ -337,11 +307,6 @@
     border-radius: 50%;
     cursor: pointer;
     transition: transform 160ms ease;
-  }
-
-  .bay__spool:hover,
-  .bay__spool:focus-visible {
-    transform: scale(1.06);
   }
 
   .bay__spool:focus-visible {

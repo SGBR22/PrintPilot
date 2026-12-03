@@ -13,9 +13,6 @@ import type { AmsTray, AmsUnit, PrinterCommand } from '$lib/api/printers';
 /** Сколько слотов в юните AMS: виджет всегда рисует четыре отсека. */
 export const AMS_SLOTS = 4;
 
-/** Задержка перед увеличением катушки при наведении, мс. */
-export const HOVER_DELAY_MS = 450;
-
 /** Отсек юнита: катушка или пустое место. */
 export interface AmsBay {
   key: string;
