@@ -165,7 +165,9 @@ export type PrinterCommand =
   | { command: 'set_fan_speed'; fan: string; percent: number }
   | { command: 'set_light'; node: string; on: boolean }
   | { command: 'emergency_stop' }
-  | { command: 'run_macro'; name: string };
+  | { command: 'run_macro'; name: string }
+  | { command: 'ams_load'; unit: number; slot: number }
+  | { command: 'ams_unload' };
 
 /** Тип виджета рабочего места принтера. */
 export type PrinterWidgetKind =

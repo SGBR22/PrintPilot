@@ -520,7 +520,11 @@ fn script_for(command: &PrinterCommand, profile: &Profile) -> Result<String, Pri
             )
         }
         // Подсветки в Klipper нет; аварийная остановка идёт отдельным endpoint.
-        PrinterCommand::SetLight { .. } | PrinterCommand::EmergencyStop => {
+        // AMS — устройство Bambu; у Klipper своих команд подачи из AMS нет.
+        PrinterCommand::SetLight { .. }
+        | PrinterCommand::EmergencyStop
+        | PrinterCommand::AmsLoad { .. }
+        | PrinterCommand::AmsUnload => {
             return Err(PrinterError::Unsupported);
         }
         PrinterCommand::RunMacro { name } => {

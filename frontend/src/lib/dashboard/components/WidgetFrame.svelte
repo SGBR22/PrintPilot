@@ -33,7 +33,8 @@
     onhide: () => void;
     onremove: () => void;
     ondragstart: (event: PointerEvent) => void;
-    onresizestart: (event: PointerEvent) => void;
+    /** Не передаётся для виджетов фиксированного размера. */
+    onresizestart?: (event: PointerEvent) => void;
     children?: Snippet;
   } = $props();
 </script>
@@ -102,7 +103,7 @@
     {@render children?.()}
   </div>
 
-  {#if editing}
+  {#if editing && onresizestart}
     <span
       class="pp-widget__resize"
       role="separator"

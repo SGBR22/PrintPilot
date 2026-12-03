@@ -107,14 +107,6 @@ export function seriesCatalog(telemetry: Telemetry): SeriesDescriptor[] {
       group: 'fan',
     });
   }
-  if (finite(telemetry.progress_percent) !== null) {
-    series.push({
-      key: 'print:progress',
-      label: t('printers.series.progress'),
-      unit: 'percent',
-      group: 'print',
-    });
-  }
   if (finite(telemetry.current_layer) !== null) {
     series.push({
       key: 'print:layer',
@@ -169,7 +161,6 @@ export function sampleValues(telemetry: Telemetry): Record<string, number | null
   for (const fan of telemetry.fans ?? []) {
     values[`fan:${seriesToken(fan.id)}`] = fan.percent;
   }
-  values['print:progress'] = finite(telemetry.progress_percent);
   values['print:layer'] = finite(telemetry.current_layer);
   values['print:speed'] = finite(telemetry.speed_percent);
   values['print:velocity'] = finite(telemetry.velocity_mm_s);

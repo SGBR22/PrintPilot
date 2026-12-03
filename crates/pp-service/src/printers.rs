@@ -104,6 +104,33 @@ type Snapshots = BTreeMap<String, PrinterSnapshot>;
 /// Кадр камеры и момент его получения.
 type CachedFrame = (Instant, Vec<u8>);
 
+/// Слот кэша кадра одного принтера.
+type FrameSlot = Arc<Mutex<Option<CachedFrame>>>;
+
+/// Сколько живёт кадр в кэше.
+const FRAME_MAX_AGE: Duration = Duration::from_millis(500);
+
+/// Отдаёт свежий кадр из слота или получает новый, удерживая замок слота.
+async fn cached<F, Fut>(
+    slot: &FrameSlot,
+    max_age: Duration,
+    fetch: F,
+) -> Result<Vec<u8>, PrinterError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, PrinterError>>,
+{
+    let mut slot = slot.lock().await;
+    if let Some((at, frame)) = slot.as_ref() {
+        if at.elapsed() < max_age {
+            return Ok(frame.clone());
+        }
+    }
+    let frame = fetch().await?;
+    *slot = Some((Instant::now(), frame.clone()));
+    Ok(frame)
+}
+
 /// Владелец регистраций и источника актуальных снимков.
 #[derive(Clone)]
 pub struct PrinterService {
@@ -113,7 +140,14 @@ pub struct PrinterService {
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     snapshots: watch::Sender<Snapshots>,
     http: reqwest::Client,
-    camera: Arc<Mutex<HashMap<String, CachedFrame>>>,
+    /// Кадр камеры на каждый принтер; замок слота держится на время запроса,
+    /// поэтому одновременные виджеты получают один кадр по одному соединению.
+    camera: Arc<std::sync::Mutex<HashMap<String, FrameSlot>>>,
+    /// Профили Klipper, найденные циклом опроса: команды и камера не
+    /// повторяют discover на каждый запрос.
+    profiles: Arc<std::sync::Mutex<HashMap<String, klipper::Profile>>>,
+    /// Живые MQTT-каналы Bambu: команды идут через соединение телеметрии.
+    links: Arc<std::sync::Mutex<HashMap<String, bambu::Link>>>,
     /// Команды выполняются по одной: два одновременных перемещения не должны
     /// обгонять друг друга.
     commands: Arc<Mutex<()>>,
@@ -152,6 +186,8 @@ impl PrinterService {
             snapshots: watch::channel(BTreeMap::new()).0,
             http: klipper::client()?,
             camera: Default::default(),
+            profiles: Default::default(),
+            links: Default::default(),
             commands: Default::default(),
             emergency: Default::default(),
         };
@@ -245,6 +281,9 @@ impl PrinterService {
         };
         let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let mut input = input;
+        // Пустой API key в запросе — явная просьба удалить сохранённый ключ;
+        // отсутствие поля оставляет ключ как есть.
+        let clear_key = input.api_key.as_deref() == Some("");
         let camera_code = input
             .camera_access_code
             .clone()
@@ -319,7 +358,7 @@ impl PrinterService {
                 } else {
                     // API key не обязателен: локальная сеть Moonraker может
                     // доверять клиенту без учётных данных.
-                    row.secret_ref = old_ref.clone();
+                    row.secret_ref = kept_klipper_key(clear_key, old_ref.clone());
                 }
             }
             PrinterConnection::Cloud { .. } => {
@@ -335,6 +374,7 @@ impl PrinterService {
             return Err(error.into());
         }
         stop_job(jobs.remove(&id)).await;
+        self.forget(&id);
         if let Some(key) = old_ref.filter(|key| Some(key) != row.secret_ref.as_ref()) {
             self.erase_secret(&key).await;
         }
@@ -360,6 +400,7 @@ impl PrinterService {
             .ok_or(PrinterError::NotFound)?;
         store::remove(&self.pool, id).await?;
         stop_job(jobs.remove(id)).await;
+        self.forget(id);
         self.snapshots.send_modify(|snapshots| {
             snapshots.remove(id);
         });
@@ -410,7 +451,7 @@ impl PrinterService {
                 } => klipper::emergency_stop(&self.http, &row, secret.as_deref()).await,
                 _ => {
                     let secret = secret.ok_or(PrinterError::Authentication)?;
-                    bambu::emergency_stop(&row, secret).await
+                    bambu::emergency_stop(&row, secret, self.link(id).as_ref()).await
                 }
             };
             if result.is_err() {
@@ -456,14 +497,25 @@ impl PrinterService {
                 protocol: PrinterProtocol::Klipper,
                 ..
             } => {
-                let profile = klipper::discover(&self.http, &row, secret.as_deref()).await?;
+                let profile = self.klipper_profile(&row, secret.as_deref()).await?;
                 klipper::command(&self.http, &row, secret.as_deref(), &profile, &command).await
             }
             _ => {
+                if let Some(link) = self.link(id) {
+                    return bambu::command_via(&link, &command).await;
+                }
                 let secret = secret.ok_or(PrinterError::Authentication)?;
                 bambu::command(&row, secret, &command).await
             }
         }
+    }
+
+    fn link(&self, id: &str) -> Option<bambu::Link> {
+        self.links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .cloned()
     }
 
     /// Возвращает один кадр с камеры принтера.
@@ -471,13 +523,25 @@ impl PrinterService {
     /// Кадр кэшируется на полсекунды: несколько вкладок и виджетов не должны
     /// открывать отдельные потоки к принтеру.
     pub async fn camera_frame(&self, id: &str) -> Result<Vec<u8>, PrinterError> {
-        if let Some((at, frame)) = self.camera.lock().await.get(id) {
-            if at.elapsed() < Duration::from_millis(500) {
-                return Ok(frame.clone());
-            }
-        }
-        let row = self.row(id).await?;
+        // Слот создаётся только для зарегистрированного принтера, чтобы
+        // запросы с чужими id не накапливали записи.
         let snapshot = self.snapshot(id)?;
+        let slot = self
+            .camera
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(id.to_owned())
+            .or_default()
+            .clone();
+        cached(&slot, FRAME_MAX_AGE, || self.fetch_frame(id, snapshot)).await
+    }
+
+    async fn fetch_frame(
+        &self,
+        id: &str,
+        snapshot: PrinterSnapshot,
+    ) -> Result<Vec<u8>, PrinterError> {
+        let row = self.row(id).await?;
         let frame = match &row.printer.connection {
             PrinterConnection::Local {
                 protocol: PrinterProtocol::Klipper,
@@ -487,7 +551,7 @@ impl PrinterService {
                     return Err(PrinterError::Unsupported);
                 }
                 let secret = self.secret(&row, None).await?;
-                let profile = klipper::discover(&self.http, &row, secret.as_deref()).await?;
+                let profile = self.klipper_profile(&row, secret.as_deref()).await?;
                 let url = profile.camera_snapshot.ok_or(PrinterError::Unsupported)?;
                 tokio::time::timeout(
                     Duration::from_secs(8),
@@ -509,12 +573,16 @@ impl PrinterService {
                         .telemetry
                         .local_ip
                         .ok_or(PrinterError::CameraOffline)?;
-                    let camera = self.camera_secret(id).await?.unwrap_or_default();
-                    if camera.code.is_empty() {
-                        return Err(PrinterError::CameraCode);
-                    }
+                    let mut camera = self.camera_secret(id).await?.unwrap_or_default();
+                    // Сначала доверие сертификату: именно этот шаг сам получает
+                    // код камеры по MQTT. Раньше проверка кода шла первой, и
+                    // интерфейс застревал на «нужен код», не показывая шаг доверия.
                     if camera.pin.is_empty() {
                         return Err(PrinterError::CameraTrust);
+                    }
+                    if camera.code.is_empty() {
+                        camera.code = self.fetch_camera_code(&row).await?;
+                        self.put_camera_secret(id, &camera).await?;
                     }
                     tokio::time::timeout(
                         Duration::from_secs(8),
@@ -526,10 +594,6 @@ impl PrinterService {
                 _ => return Err(PrinterError::Unsupported),
             },
         };
-        self.camera
-            .lock()
-            .await
-            .insert(id.to_owned(), (Instant::now(), frame.clone()));
         Ok(frame)
     }
 
@@ -569,16 +633,20 @@ impl PrinterService {
         let row = self.row(id).await?;
         let mut secret = self.camera_secret(id).await?.unwrap_or_default();
         if secret.code.is_empty() {
-            let mqtt = self.secret(&row, None).await?;
-            let mqtt = mqtt.ok_or(PrinterError::Authentication)?;
-            secret.code =
-                tokio::time::timeout(Duration::from_secs(8), bambu::access_code(&row, mqtt))
-                    .await
-                    .map_err(|_| PrinterError::Timeout)?
-                    .map_err(|_| PrinterError::CameraCode)?;
+            secret.code = self.fetch_camera_code(&row).await?;
         }
         secret.pin = actual;
         self.put_camera_secret(id, &secret).await
+    }
+
+    /// Запрашивает у принтера LAN-код камеры по MQTT (работает и через облако).
+    async fn fetch_camera_code(&self, row: &Registration) -> Result<String, PrinterError> {
+        let mqtt = self.secret(row, None).await?;
+        let mqtt = mqtt.ok_or(PrinterError::Authentication)?;
+        tokio::time::timeout(Duration::from_secs(8), bambu::access_code(row, mqtt))
+            .await
+            .map_err(|_| PrinterError::Timeout)?
+            .map_err(|_| PrinterError::CameraCode)
     }
 
     /// Текущая компоновка рабочего места принтера.
@@ -613,6 +681,41 @@ impl PrinterService {
         }
     }
 
+    /// Профиль Klipper из цикла опроса; discover — только если его ещё нет.
+    async fn klipper_profile(
+        &self,
+        row: &Registration,
+        secret: Option<&str>,
+    ) -> Result<klipper::Profile, PrinterError> {
+        let cached = self
+            .profiles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&row.printer.id)
+            .cloned();
+        if let Some(profile) = cached {
+            return Ok(profile);
+        }
+        let profile = klipper::discover(&self.http, row, secret).await?;
+        self.profiles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(row.printer.id.clone(), profile.clone());
+        Ok(profile)
+    }
+
+    /// Забывает кэш кадра и профиль принтера.
+    fn forget(&self, id: &str) {
+        self.camera
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
+        self.profiles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
+    }
+
     async fn row(&self, id: &str) -> Result<Registration, PrinterError> {
         store::list(&self.pool)
             .await?
@@ -622,14 +725,7 @@ impl PrinterService {
     }
 
     fn is_busy(&self, id: &str) -> bool {
-        let snapshots = self.snapshots.borrow();
-        let Some(snapshot) = snapshots.get(id) else {
-            return false;
-        };
-        matches!(
-            snapshot.telemetry.state.as_deref(),
-            Some("RUNNING" | "PREPARE" | "PAUSE" | "printing" | "paused")
-        )
+        snapshot_busy(self.snapshots.borrow().get(id))
     }
 
     fn launch(&self, jobs: &mut HashMap<String, Job>, row: Registration) {
@@ -703,7 +799,15 @@ impl PrinterService {
         self.publish(snapshot);
         let mut next = snapshot.clone();
         let (last_report, mut reports_received) = watch::channel(tokio::time::Instant::now());
-        let connection = bambu::reports(row, secret, |report| {
+        let id = row.printer.id.clone();
+        let links = self.links.clone();
+        let on_ready = move |link| {
+            links
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(id.clone(), link);
+        };
+        let connection = bambu::reports_linked(row, secret, on_ready, |report| {
             if bambu::merge_with_model(&mut next.telemetry, report, row.printer.model.as_deref()) {
                 next.connection = ConnectionState::Connected;
                 next.received_at = Some(Utc::now());
@@ -728,7 +832,13 @@ impl PrinterService {
                 }
             }
         };
-        tokio::select! { result = connection => result, result = silence => result }
+        let result = tokio::select! { result = connection => result, result = silence => result };
+        // Соединение закрыто: канал больше не доставит команду.
+        self.links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&row.printer.id);
+        result
     }
 
     async fn run_klipper(
@@ -741,6 +851,10 @@ impl PrinterService {
         snapshot.connection = ConnectionState::Connecting;
         self.publish(snapshot);
         let profile = klipper::discover(&self.http, row, secret.as_deref()).await?;
+        self.profiles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(row.printer.id.clone(), profile.clone());
         let mut next = snapshot.clone();
         next.capabilities = klipper::capabilities(&profile);
         *snapshot = next.clone();
@@ -869,6 +983,26 @@ impl PrinterService {
                 _ => PrinterError::Vault,
             })
     }
+}
+
+/// Ссылка на API key Klipper, когда новый ключ не передан: пустое поле
+/// удаляет ключ (старый секрет стирается после сохранения), отсутствие поля
+/// сохраняет прежний.
+fn kept_klipper_key(clear: bool, old: Option<String>) -> Option<String> {
+    if clear { None } else { old }
+}
+
+/// Можно ли двигать принтер. Неизвестное или устаревшее состояние считается
+/// занятым: после запуска и переподключения принтер может уже печатать.
+fn snapshot_busy(snapshot: Option<&PrinterSnapshot>) -> bool {
+    let Some(snapshot) = snapshot else {
+        return true;
+    };
+    snapshot.stale
+        || matches!(
+            snapshot.telemetry.state.as_deref(),
+            None | Some("RUNNING" | "PREPARE" | "PAUSE" | "printing" | "paused")
+        )
 }
 
 async fn stop_job(job: Option<Job>) {
@@ -1042,6 +1176,91 @@ mod tests {
 
     fn address(text: &str) -> IpAddr {
         text.parse().expect("ip address")
+    }
+
+    fn snapshot(stale: bool, state: Option<&str>) -> PrinterSnapshot {
+        let row = Registration {
+            printer: Printer {
+                id: "id".into(),
+                name: "P".into(),
+                serial: "S".into(),
+                model: None,
+                connection: PrinterConnection::Local {
+                    address: address("192.168.1.20"),
+                    protocol: PrinterProtocol::Bambu,
+                    port: None,
+                },
+            },
+            secret_ref: None,
+            tls_pin: None,
+        };
+        PrinterSnapshot {
+            printer: row.printer.clone(),
+            connection: ConnectionState::Connected,
+            stale,
+            received_at: None,
+            telemetry: Telemetry {
+                state: state.map(str::to_owned),
+                ..Telemetry::default()
+            },
+            capabilities: initial_capabilities(&row),
+        }
+    }
+
+    #[test]
+    fn klipper_api_key_can_be_cleared_kept_or_replaced() {
+        let old = Some("klipper-old".to_owned());
+        assert_eq!(kept_klipper_key(true, old.clone()), None);
+        assert_eq!(kept_klipper_key(false, old.clone()), old);
+
+        let klipper = |api_key: Option<&str>| PrinterInput {
+            name: "Klipper".into(),
+            serial: String::new(),
+            model: None,
+            connection: PrinterConnection::Local {
+                address: address("10.0.0.5"),
+                protocol: PrinterProtocol::Klipper,
+                port: None,
+            },
+            access_code: None,
+            tls_pin: None,
+            api_key: api_key.map(str::to_owned),
+            camera_access_code: None,
+        };
+        // Пустая строка не становится новым секретом: её обрабатывает kept_klipper_key.
+        let (_, secret) = registration("id".into(), klipper(Some(""))).expect("registration");
+        assert!(secret.is_none());
+        let (_, secret) =
+            registration("id".into(), klipper(Some("new-key"))).expect("registration");
+        assert_eq!(secret.as_deref(), Some("new-key"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_camera_requests_share_one_fetch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let slot = FrameSlot::default();
+        let calls = AtomicUsize::new(0);
+        let fetch = || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Ok(vec![0xFF, 0xD8])
+        };
+        let (first, second) = tokio::join!(
+            cached(&slot, FRAME_MAX_AGE, fetch),
+            cached(&slot, FRAME_MAX_AGE, fetch)
+        );
+        assert_eq!(first.expect("frame"), second.expect("frame"));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn movement_waits_until_printer_state_is_known() {
+        assert!(snapshot_busy(None));
+        assert!(snapshot_busy(Some(&snapshot(false, None))));
+        assert!(snapshot_busy(Some(&snapshot(true, None))));
+        assert!(snapshot_busy(Some(&snapshot(true, Some("IDLE")))));
+        assert!(snapshot_busy(Some(&snapshot(false, Some("RUNNING")))));
+        assert!(!snapshot_busy(Some(&snapshot(false, Some("IDLE")))));
     }
 
     #[test]

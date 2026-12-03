@@ -10,8 +10,16 @@ import type { Telemetry } from '$lib/api/printers';
 
 import { sampleValues, type SeriesUnit } from './series';
 
-/** Как часто добавляется замер, мс. */
-export const SAMPLE_INTERVAL_MS = 5_000;
+/**
+ * Как часто добавляется замер, мс.
+ *
+ * Секунда — не чаще, чем принтер присылает отчёты (Bambu ~1 с, Klipper — 2 с),
+ * поэтому каждая точка — реальное значение, а не интерполяция.
+ */
+export const SAMPLE_INTERVAL_MS = 1_000;
+
+/** Сколько точек рисует график: хватает на ширину панели без потери формы. */
+export const CHART_MAX_POINTS = 900;
 
 /** Длина окна истории, мс. */
 export const HISTORY_WINDOW_MS = 60 * 60 * 1_000;
@@ -49,7 +57,7 @@ export function appendSample(
 }
 
 /** Прореживает историю до `maxPoints`, сохраняя края окна. */
-export function downsample(points: readonly HistorySample[], maxPoints = 240): HistorySample[] {
+export function downsample(points: readonly HistorySample[], maxPoints = CHART_MAX_POINTS): HistorySample[] {
   if (points.length <= maxPoints || maxPoints < 2) return [...points];
   const step = (points.length - 1) / (maxPoints - 1);
   const result: HistorySample[] = [];

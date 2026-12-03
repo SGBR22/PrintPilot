@@ -817,12 +817,12 @@ async fn dashboard_recovers_from_corrupted_layout() {
     let harness = harness().await;
     let _ = read_layout(&harness.app).await;
 
-    // Сужаем сохранённый виджет в обход API: схема это пропускает,
-    // доменные ограничения — нет.
-    sqlx::query("UPDATE dashboard_widgets SET width = 1 WHERE kind = 'stock_summary'")
+    // Выводим сохранённый виджет за сетку в обход API: схема это пропускает,
+    // доменные ограничения — нет (размер вне пределов ядро подгоняет само).
+    sqlx::query("UPDATE dashboard_widgets SET column_index = 11 WHERE kind = 'stock_summary'")
         .execute(&harness.pool)
         .await
-        .expect("corrupt width");
+        .expect("corrupt position");
 
     let layout = read_layout(&harness.app).await;
     assert_eq!(

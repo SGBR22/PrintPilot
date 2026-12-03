@@ -257,7 +257,11 @@
         onhide={() => onhide(widget.id)}
         onremove={() => onremove(widget.id)}
         ondragstart={(event) => begin(event, widget, 'move')}
-        onresizestart={(event) => begin(event, widget, 'resize')}
+        onresizestart={limits[widget.kind] &&
+        limits[widget.kind].min_width === limits[widget.kind].max_width &&
+        limits[widget.kind].min_height === limits[widget.kind].max_height
+          ? undefined
+          : (event) => begin(event, widget, 'resize')}
       >
         {@render content(widget, density)}
       </WidgetFrame>

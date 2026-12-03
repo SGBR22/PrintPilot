@@ -38,10 +38,12 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
 /// Проверка TLS по закреплённому SHA-256 отпечатку.
 ///
 /// Сертификаты принтера бывают X.509 v1, которые webpki не принимает, поэтому
-/// подпись рукопожатия здесь не проверяется: подлинность задаёт точный
-/// отпечаток сертификата, который пользователь подтверждает (для MQTT — pin,
-/// для камеры — отдельное подтверждение). Отпечаток сверяется на каждом
-/// соединении, а не только при первом.
+/// цепочка не проверяется: подлинность задаёт точный отпечаток сертификата,
+/// который пользователь подтверждает (для MQTT — pin, для камеры — отдельное
+/// подтверждение). Отпечаток сверяется на каждом соединении. Подпись
+/// рукопожатия проверяется открытым ключом этого сертификата
+/// ([`verify_signature`]), иначе копию публичного сертификата мог бы
+/// предъявить любой узел без закрытого ключа.
 #[derive(Debug)]
 struct PinnedCertificate(Option<String>, WebPkiSupportedAlgorithms);
 
@@ -65,25 +67,82 @@ impl ServerCertVerifier for PinnedCertificate {
 
     fn verify_tls12_signature(
         &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        Ok(HandshakeSignatureValid::assertion())
+        verify_signature(message, certificate, signature)
     }
 
     fn verify_tls13_signature(
         &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        Ok(HandshakeSignatureValid::assertion())
+        // TLS 1.3 запрещает PKCS#1 v1.5 в CertificateVerify (RFC 8446, 4.4.3).
+        if matches!(
+            signature.scheme,
+            SignatureScheme::RSA_PKCS1_SHA256
+                | SignatureScheme::RSA_PKCS1_SHA384
+                | SignatureScheme::RSA_PKCS1_SHA512
+        ) {
+            return Err(Error::PeerMisbehaved(
+                rustls::PeerMisbehaved::SignedHandshakeWithUnadvertisedSigScheme,
+            ));
+        }
+        verify_signature(message, certificate, signature)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.1.supported_schemes()
+        self.1
+            .supported_schemes()
+            .into_iter()
+            .filter(|scheme| signature_algorithm(*scheme).is_some())
+            .collect()
     }
+}
+
+/// Алгоритм ring для схемы подписи TLS; неизвестная схема не принимается.
+fn signature_algorithm(
+    scheme: SignatureScheme,
+) -> Option<&'static dyn ring::signature::VerificationAlgorithm> {
+    use ring::signature as sig;
+    Some(match scheme {
+        // shortcut: ECDSA_NISTP256_SHA256 считается кривой P-256, как в TLS 1.3;
+        // сертификат TLS 1.2 на другой кривой не пройдёт проверку.
+        SignatureScheme::ECDSA_NISTP256_SHA256 => &sig::ECDSA_P256_SHA256_ASN1,
+        SignatureScheme::ECDSA_NISTP384_SHA384 => &sig::ECDSA_P384_SHA384_ASN1,
+        SignatureScheme::RSA_PSS_SHA256 => &sig::RSA_PSS_2048_8192_SHA256,
+        SignatureScheme::RSA_PSS_SHA384 => &sig::RSA_PSS_2048_8192_SHA384,
+        SignatureScheme::RSA_PSS_SHA512 => &sig::RSA_PSS_2048_8192_SHA512,
+        SignatureScheme::RSA_PKCS1_SHA256 => &sig::RSA_PKCS1_2048_8192_SHA256,
+        SignatureScheme::RSA_PKCS1_SHA384 => &sig::RSA_PKCS1_2048_8192_SHA384,
+        SignatureScheme::RSA_PKCS1_SHA512 => &sig::RSA_PKCS1_2048_8192_SHA512,
+        SignatureScheme::ED25519 => &sig::ED25519,
+        _ => return None,
+    })
+}
+
+/// Проверяет подпись рукопожатия открытым ключом сертификата.
+///
+/// Ключ извлекается через `x509-parser`, который, в отличие от webpki,
+/// принимает сертификаты X.509 v1.
+fn verify_signature(
+    message: &[u8],
+    certificate: &CertificateDer<'_>,
+    signature: &DigitallySignedStruct,
+) -> Result<HandshakeSignatureValid, Error> {
+    let algorithm = signature_algorithm(signature.scheme).ok_or(Error::PeerIncompatible(
+        rustls::PeerIncompatible::NoSignatureSchemesInCommon,
+    ))?;
+    let (_, parsed) = x509_parser::parse_x509_certificate(certificate.as_ref())
+        .map_err(|_| Error::InvalidCertificate(rustls::CertificateError::BadEncoding))?;
+    let key = &parsed.tbs_certificate.subject_pki.subject_public_key.data;
+    ring::signature::UnparsedPublicKey::new(algorithm, key)
+        .verify(message, signature.signature())
+        .map(|()| HandshakeSignatureValid::assertion())
+        .map_err(|_| Error::InvalidCertificate(rustls::CertificateError::BadSignature))
 }
 
 pub(crate) async fn reports(
@@ -94,10 +153,59 @@ pub(crate) async fn reports(
     reports_at(row, secret, 8883, on_report).await
 }
 
+/// Канал отправки команд через уже открытое соединение телеметрии.
+///
+/// Каждая команда раньше открывала собственное TLS/MQTT-соединение: для
+/// облака это секунды на DNS, рукопожатие и CONNECT. Через живой канал
+/// команда уходит сразу.
+#[derive(Debug, Clone)]
+pub(crate) struct Link {
+    client: AsyncClient,
+    request_topic: String,
+}
+
+impl Link {
+    /// Отправляет полезную нагрузку в топик запросов принтера.
+    pub(crate) async fn send(&self, payload: &Value) -> Result<(), PrinterError> {
+        tokio::time::timeout(
+            COMMAND_TIMEOUT,
+            self.client.publish(
+                &self.request_topic,
+                QoS::AtMostOnce,
+                false,
+                payload.to_string(),
+            ),
+        )
+        .await
+        .map_err(|_| PrinterError::Timeout)?
+        .map_err(|_| PrinterError::Network)
+    }
+}
+
+/// Телеметрия с каналом для команд: `on_ready` получает [`Link`] после подписки.
+pub(crate) async fn reports_linked(
+    row: &Registration,
+    secret: String,
+    on_ready: impl FnMut(Link),
+    on_report: impl FnMut(&Value) -> bool,
+) -> Result<(), PrinterError> {
+    reports_with(row, secret, 8883, on_ready, on_report).await
+}
+
 async fn reports_at(
     row: &Registration,
     secret: String,
     port: u16,
+    on_report: impl FnMut(&Value) -> bool,
+) -> Result<(), PrinterError> {
+    reports_with(row, secret, port, |_| {}, on_report).await
+}
+
+async fn reports_with(
+    row: &Registration,
+    secret: String,
+    port: u16,
+    mut on_ready: impl FnMut(Link),
     mut on_report: impl FnMut(&Value) -> bool,
 ) -> Result<(), PrinterError> {
     let (options, report_topic, request_topic) = options(row, secret, port)?;
@@ -122,6 +230,7 @@ async fn reports_at(
                         }
                         subscribed = true;
                         request_report(&client, &request_topic)?;
+                        on_ready(Link { client: client.clone(), request_topic: request_topic.clone() });
                     }
                     Event::Incoming(Incoming::Publish(packet)) if packet.topic == report_topic => {
                         if let Ok(value) = serde_json::from_slice::<Value>(&packet.payload) {
@@ -664,6 +773,11 @@ pub(crate) async fn command(
     publish(row, secret, payload, true).await
 }
 
+/// Отправляет команду через живой канал телеметрии.
+pub(crate) async fn command_via(link: &Link, command: &PrinterCommand) -> Result<(), PrinterError> {
+    link.send(&payload(command)?).await
+}
+
 /// Публикует одно сообщение в топик запросов принтера.
 ///
 /// `wait_ack` выключен для аварийных кадров: прошивка может оборвать связь
@@ -705,25 +819,26 @@ async fn publish(
 /// Не проходит через общий мьютекс команд и не выключает вентиляторы:
 /// при аварии важнее не ждать очереди и не менять охлаждение вслепую.
 /// M112 на Bambu — best-effort, физический выключатель надёжнее.
-pub(crate) async fn emergency_stop(row: &Registration, secret: String) -> Result<(), PrinterError> {
-    publish(
-        row,
-        secret.clone(),
-        json!({"print": {"sequence_id": "0", "command": "stop"}}),
-        true,
-    )
-    .await?;
-    publish(
-        row,
-        secret,
-        json!({"print": {
-            "sequence_id": "0",
-            "command": "gcode_line",
-            "param": "M104 S0\nM140 S0\nM112"
-        }}),
-        false,
-    )
-    .await
+pub(crate) async fn emergency_stop(
+    row: &Registration,
+    secret: String,
+    link: Option<&Link>,
+) -> Result<(), PrinterError> {
+    let stop = json!({"print": {"sequence_id": "0", "command": "stop"}});
+    let halt = json!({"print": {
+        "sequence_id": "0",
+        "command": "gcode_line",
+        "param": "M104 S0\nM140 S0\nM112\n"
+    }});
+    // Живой канал — самый быстрый путь; если его нет или кадр не принят,
+    // остановка уходит отдельным соединением, как раньше.
+    if let Some(link) = link {
+        if link.send(&stop).await.is_ok() && link.send(&halt).await.is_ok() {
+            return Ok(());
+        }
+    }
+    publish(row, secret.clone(), stop, true).await?;
+    publish(row, secret, halt, false).await
 }
 
 /// Запрашивает LAN-код доступа по MQTT (работает и через облако).
@@ -783,7 +898,13 @@ pub(crate) async fn access_code(
 /// Готовит MQTT-полезную нагрузку для команды.
 fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
     command.validate().map_err(|_| PrinterError::Invalid)?;
-    let gcode = |param: String| json!({"print": {"sequence_id": "0", "command": "gcode_line", "param": param}});
+    // Прошивка исполняет gcode_line построчно и ждёт перевода строки в конце:
+    // без него последняя строка (например, G90 после перемещения) может не
+    // выполниться и оставить принтер в относительных координатах.
+    let gcode = |param: String| {
+        json!({"print": {"sequence_id": "0", "command": "gcode_line", "param": format!("{param}
+")}})
+    };
     Ok(match command {
         PrinterCommand::Pause => json!({"print": {"sequence_id": "0", "command": "pause"}}),
         PrinterCommand::Resume => json!({"print": {"sequence_id": "0", "command": "resume"}}),
@@ -831,7 +952,31 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
         PrinterCommand::EmergencyStop => return Err(PrinterError::Unsupported),
         // Пользовательские макросы есть только у Klipper.
         PrinterCommand::RunMacro { .. } => return Err(PrinterError::Unsupported),
+        // Глобальный номер лотка: юнит × 4 + слот; 255 — выгрузить в AMS.
+        PrinterCommand::AmsLoad { unit, slot } => {
+            ams_change(u16::from(*unit) * 4 + u16::from(*slot))
+        }
+        PrinterCommand::AmsUnload => ams_change(AMS_UNLOAD_TARGET),
     })
+}
+
+/// Цель `ams_change_filament`, означающая выгрузку материала обратно в AMS.
+const AMS_UNLOAD_TARGET: u16 = 255;
+
+/// Температура сопла для смены материала.
+///
+/// shortcut: одна температура для всех материалов (подходит PLA/PETG); для
+/// ABS/PA/PC брать температуру из профиля катушки, когда склад свяжется с AMS.
+const AMS_CHANGE_CELSIUS: u32 = 240;
+
+fn ams_change(target: u16) -> Value {
+    json!({"print": {
+        "sequence_id": "0",
+        "command": "ams_change_filament",
+        "target": target,
+        "curr_temp": AMS_CHANGE_CELSIUS,
+        "tar_temp": AMS_CHANGE_CELSIUS
+    }})
 }
 
 /// Номер вентилятора Bambu для M106 по семантическому id.
@@ -1026,6 +1171,45 @@ mod tests {
     use pp_domain::printers::Printer;
     use serde_json::json;
     use tokio::time::timeout;
+
+    /// Самоподписанный P-256 сертификат и подпись `message` его ключом.
+    fn signed(message: &[u8]) -> (CertificateDer<'static>, Vec<u8>) {
+        use ring::{rand::SystemRandom, signature};
+        let pair = rcgen::generate_simple_self_signed(vec!["printer".into()]).expect("certificate");
+        let rng = SystemRandom::new();
+        let key = signature::EcdsaKeyPair::from_pkcs8(
+            &signature::ECDSA_P256_SHA256_ASN1_SIGNING,
+            &pair.key_pair.serialize_der(),
+            &rng,
+        )
+        .expect("key");
+        let sig = key.sign(&rng, message).expect("sign").as_ref().to_vec();
+        (pair.cert.der().clone(), sig)
+    }
+
+    fn dss(signature: Vec<u8>) -> DigitallySignedStruct {
+        use rustls::internal::msgs::codec::{Codec, Reader};
+        let mut bytes = SignatureScheme::ECDSA_NISTP256_SHA256.to_array().to_vec();
+        bytes.extend_from_slice(&u16::try_from(signature.len()).expect("len").to_be_bytes());
+        bytes.extend_from_slice(&signature);
+        DigitallySignedStruct::read(&mut Reader::init(&bytes)).expect("dss")
+    }
+
+    #[test]
+    fn handshake_signature_must_come_from_the_certificate_key() {
+        let message = b"tls handshake transcript";
+        let (cert, signature) = signed(message);
+        assert!(verify_signature(message, &cert, &dss(signature.clone())).is_ok());
+
+        let (other_cert, _) = signed(message);
+        assert!(verify_signature(message, &other_cert, &dss(signature.clone())).is_err());
+
+        let mut corrupted = signature;
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0x01;
+        assert!(verify_signature(message, &cert, &dss(corrupted)).is_err());
+        assert!(verify_signature(b"other transcript", &cert, &dss(signed(message).1)).is_err());
+    }
 
     #[test]
     fn merges_partial_reports_and_discards_previous_job() {
@@ -1230,7 +1414,7 @@ mod tests {
             celsius: 210,
         })
         .expect("temperature");
-        assert_eq!(nozzle["print"]["param"], json!("M104 S210"));
+        assert_eq!(nozzle["print"]["param"], json!("M104 S210\n"));
 
         assert!(matches!(
             payload(&PrinterCommand::RunMacro {
@@ -1436,7 +1620,7 @@ mod tests {
             percent: 50,
         })
         .expect("fan");
-        assert_eq!(fan["print"]["param"], json!("M106 P1 S127"));
+        assert_eq!(fan["print"]["param"], json!("M106 P1 S127\n"));
         assert!(matches!(
             payload(&PrinterCommand::SetFanSpeed {
                 fan: "unknown".into(),

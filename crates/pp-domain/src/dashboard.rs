@@ -212,7 +212,8 @@ impl WidgetKind {
             Self::QuickActions => WidgetLimits::new(3, 2, 6, 3, 4, 2),
             Self::PrinterJob => WidgetLimits::new(4, 2, 12, 6, 7, 3),
             Self::PrinterTemperatures => WidgetLimits::new(3, 3, 8, 6, 4, 4),
-            Self::PrinterAms => WidgetLimits::new(3, 2, 8, 7, 5, 3),
+            // Как и на экране принтера, размер AMS закреплён.
+            Self::PrinterAms => WidgetLimits::new(5, 3, 5, 3, 5, 3),
             Self::PrinterCamera => WidgetLimits::new(3, 2, 8, 7, 6, 4),
             Self::PrinterChart => WidgetLimits::new(4, 3, 12, 7, 6, 4),
             Self::PrinterControls => WidgetLimits::new(3, 2, 8, 6, 5, 6),
@@ -633,6 +634,55 @@ pub struct DashboardLayout {
 }
 
 impl DashboardLayout {
+    /// Приводит размеры виджетов к текущим пределам их типов.
+    ///
+    /// Виджет, которому новый размер не помещается на прежнем месте, переносится
+    /// на свободное место профиля, а если его нет — скрывается. Возвращает
+    /// `true`, если раскладка изменилась и её нужно сохранить.
+    pub fn fit_limits(&mut self) -> bool {
+        let mut changed = false;
+        for profile in &mut self.profiles {
+            for index in 0..profile.widgets.len() {
+                let widget = &profile.widgets[index];
+                let limits = widget.kind.limits();
+                let width = widget.width.clamp(limits.min_width, limits.max_width);
+                let height = widget.height.clamp(limits.min_height, limits.max_height);
+                if width == widget.width && height == widget.height {
+                    continue;
+                }
+                changed = true;
+                let mut probe = widget.clone();
+                probe.width = width;
+                probe.height = height;
+                let fits = |probe: &WidgetInstance, widgets: &[WidgetInstance]| {
+                    probe.column + probe.width <= GRID_COLUMNS
+                        && probe.row + probe.height <= GRID_MAX_ROWS
+                        && !widgets.iter().enumerate().any(|(other, widget)| {
+                            other != index && !widget.hidden && probe.overlaps(widget)
+                        })
+                };
+                if !probe.hidden && !fits(&probe, &profile.widgets) {
+                    let mut placed = false;
+                    'search: for row in 0..=GRID_MAX_ROWS.saturating_sub(height) {
+                        for column in 0..=GRID_COLUMNS.saturating_sub(width) {
+                            probe.column = column;
+                            probe.row = row;
+                            if fits(&probe, &profile.widgets) {
+                                placed = true;
+                                break 'search;
+                            }
+                        }
+                    }
+                    if !placed {
+                        probe.hidden = true;
+                    }
+                }
+                profile.widgets[index] = probe;
+            }
+        }
+        changed
+    }
+
     /// Проверяет всю раскладку целиком.
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.profiles.is_empty() {
@@ -762,6 +812,21 @@ mod tests {
 
     fn widget(kind: WidgetKind, column: u16, row: u16) -> WidgetInstance {
         WidgetInstance::new(kind, column, row)
+    }
+
+    #[test]
+    fn fit_limits_resizes_old_ams_and_keeps_layout_valid() {
+        let mut layout = DashboardLayout::default_layout();
+        let mut ams = WidgetInstance::new(WidgetKind::PrinterAms, 0, 40);
+        ams.width = 8;
+        ams.height = 7;
+        ams.row = 41;
+        layout.profiles[0].widgets.push(ams);
+        assert!(layout.fit_limits());
+        let ams = layout.profiles[0].widgets.last().expect("ams");
+        assert_eq!((ams.width, ams.height), (5, 3));
+        assert!(layout.validate().is_ok());
+        assert!(!layout.fit_limits());
     }
 
     #[test]

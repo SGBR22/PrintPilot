@@ -189,9 +189,14 @@ impl DashboardService {
     }
 
     async fn load(&self) -> Result<Option<DashboardLayout>, ServiceError> {
-        let Some(layout) = dashboard::load(&self.pool).await? else {
+        let Some(mut layout) = dashboard::load(&self.pool).await? else {
             return Ok(None);
         };
+        // Пределы размеров могли измениться между версиями (AMS закреплён):
+        // старая раскладка подгоняется и сохраняется, а не сбрасывается целиком.
+        if layout.fit_limits() && layout.validate().is_ok() {
+            self.store(&layout).await?;
+        }
         // Сохранённая раскладка тоже проверяется: база могла быть изменена
         // в обход ядра. Ошибка помечается как повреждение хранилища, чтобы
         // `read` восстановил стандартную компоновку, а не вернул 422.

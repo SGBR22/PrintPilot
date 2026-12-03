@@ -4,7 +4,14 @@
   import type { PrinterWidget, PrinterWorkspace } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { clampRect, definitionFor, fits, visibleWidgets, type WidgetRect } from '../layout';
+  import {
+    clampRect,
+    definitionFor,
+    fits,
+    isFixedSize,
+    visibleWidgets,
+    type WidgetRect,
+  } from '../layout';
   import WidgetShell from './WidgetShell.svelte';
 
   let {
@@ -200,7 +207,9 @@
         {editing}
         onremove={() => onremove(widget.id)}
         ondragstart={(event) => begin(event, widget, 'move')}
-        onresizestart={(event) => begin(event, widget, 'resize')}
+        onresizestart={isFixedSize(definition.limits)
+          ? undefined
+          : (event) => begin(event, widget, 'resize')}
       >
         {@render render(widget)}
       </WidgetShell>

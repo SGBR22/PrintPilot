@@ -74,7 +74,7 @@ describe('printer chart series', () => {
     expect(values['sensor:bed:target']).toBeNull();
     expect(values['fan:part']).toBe(50);
     expect(values['fan:heatbreak']).toBeNull();
-    expect(values['print:progress']).toBe(42);
+    expect(values['print:progress']).toBeUndefined();
   });
 
   it('делает ключи безопасными для имён объектов Klipper', () => {

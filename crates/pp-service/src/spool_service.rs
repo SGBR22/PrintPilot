@@ -105,7 +105,9 @@ impl SpoolService {
             "material": spool.material.as_str(),
             "remaining_weight_g": spool.remaining_weight_g,
         });
-        events::record(
+        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
+        // иначе повтор запроса создаст дубликат.
+        if let Err(error) = events::record(
             &self.pool,
             pp_domain::EventLevel::Info,
             "spool_added",
@@ -115,7 +117,10 @@ impl SpoolService {
             ),
             Some(&payload),
         )
-        .await?;
+        .await
+        {
+            tracing::warn!(%error, "spool event was not recorded");
+        }
 
         info!(id = %spool.id, "spool added");
         Ok(SpoolView::from(spool))
@@ -139,7 +144,9 @@ impl SpoolService {
             "remaining_weight_g": updated.remaining_weight_g,
             "nominal_weight_g": updated.nominal_weight_g,
         });
-        events::record(
+        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
+        // иначе повтор запроса создаст дубликат.
+        if let Err(error) = events::record(
             &self.pool,
             pp_domain::EventLevel::Info,
             "spool_updated",
@@ -149,7 +156,10 @@ impl SpoolService {
             ),
             Some(&payload),
         )
-        .await?;
+        .await
+        {
+            tracing::warn!(%error, "spool event was not recorded");
+        }
 
         info!(id = %updated.id, "spool updated");
         Ok(SpoolView::from(updated))
@@ -165,14 +175,19 @@ impl SpoolService {
         }
 
         let payload = json!({ "id": current.id, "name": current.name });
-        events::record(
+        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
+        // иначе повтор запроса создаст дубликат.
+        if let Err(error) = events::record(
             &self.pool,
             pp_domain::EventLevel::Info,
             "spool_deleted",
             &format!("катушка удалена: {} {}", current.manufacturer, current.name),
             Some(&payload),
         )
-        .await?;
+        .await
+        {
+            tracing::warn!(%error, "spool event was not recorded");
+        }
 
         info!(id = %current.id, "spool deleted");
         Ok(())
