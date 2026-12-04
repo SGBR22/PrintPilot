@@ -20,7 +20,8 @@ export type ApiErrorCode =
   | 'printer_busy'
   | 'printer_camera_offline'
   | 'printer_camera_code'
-  | 'printer_camera_trust';
+  | 'printer_camera_trust'
+  | 'ams_unavailable';
 
 /** Ошибка запроса к ядру с машинным кодом. */
 export class ApiError extends Error {
@@ -53,6 +54,7 @@ const KNOWN_CODES: readonly ApiErrorCode[] = [
   'printer_camera_offline',
   'printer_camera_code',
   'printer_camera_trust',
+  'ams_unavailable',
 ];
 
 /** Приводит код из ответа ядра к известному значению. */
@@ -99,6 +101,7 @@ const MESSAGE_KEYS: Record<ApiErrorCode, TranslationKey> = {
   printer_camera_offline: 'printers.camera_offline',
   printer_camera_code: 'printers.camera_code',
   printer_camera_trust: 'printers.camera_trust_required',
+  ams_unavailable: 'amsImport.unavailable',
 };
 
 /** Ключ локализации для ошибки. */

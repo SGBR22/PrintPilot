@@ -5,6 +5,8 @@
  * показывает только то, что ядро действительно вернуло.
  */
 
+import type { MaterialType, Spool, SpoolInput } from './types';
+
 /** Протокол локального подключения. */
 export type PrinterProtocol = 'bambu' | 'klipper';
 
@@ -201,4 +203,78 @@ export interface PrinterWidget {
 export interface PrinterWorkspace {
   version?: number;
   widgets: PrinterWidget[];
+}
+
+/** Статус трея AMS относительно склада катушек. */
+export type AmsTrayImportStatus = 'empty' | 'linked' | 'new' | 'matches_existing';
+
+/** Действие пользователя по трею при подтверждении импорта. */
+export type AmsImportAction = 'create_new' | 'link_existing' | 'skip';
+
+/** Катушка склада, совпадающая с треем по материалу и цвету. */
+export interface AmsLinkCandidate {
+  spool_id: string;
+  manufacturer: string;
+  name: string;
+  material: MaterialType;
+  color_hex: string;
+  remaining_weight_g: number;
+  nominal_weight_g: number;
+}
+
+/** Предложение импорта по одному трею AMS. */
+export interface AmsTrayImport {
+  ams_unit: number;
+  slot: number;
+  /** Материал как сообщил принтер; null — трей пуст. */
+  material_raw: string | null;
+  material: MaterialType;
+  /** Нормализованный цвет; null, если принтер его не сообщил. */
+  color_hex: string | null;
+  /** Остаток в процентах; null, если принтер его не сообщает. */
+  remaining_percent: number | null;
+  active: boolean;
+  status: AmsTrayImportStatus;
+  /** Привязанная катушка, если слот уже связан со складом. */
+  linked_spool_id: string | null;
+  /** Совпадающие катушки склада: предлагается привязка вместо дубликата. */
+  candidates: AmsLinkCandidate[];
+  /** Предзаполненный черновик новой катушки. */
+  draft: SpoolInput | null;
+}
+
+/** План импорта из AMS для экрана подтверждения. */
+export interface AmsImportView {
+  printer_id: string;
+  trays: AmsTrayImport[];
+  /** Сколько остатков привязанных катушек обновилось из телеметрии. */
+  refreshed_weights: number;
+}
+
+/** Привязка слота AMS к катушке склада. */
+export interface AmsSpoolLink {
+  printer_id: string;
+  ams_unit: number;
+  slot: number;
+  spool_id: string;
+  linked_at: string;
+  updated_at: string;
+}
+
+/** Итог подтверждённого импорта. */
+export interface AmsImportResultView {
+  created: Spool[];
+  linked: AmsSpoolLink[];
+  skipped: number;
+}
+
+/** Решение пользователя по одному трею. */
+export interface AmsImportDecision {
+  ams_unit: number;
+  slot: number;
+  action: AmsImportAction;
+  /** Данные новой катушки; обязательны для `create_new`. */
+  spool?: SpoolInput | null;
+  /** Катушка склада; обязательна для `link_existing`. */
+  spool_id?: string | null;
 }

@@ -175,6 +175,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
         SpoolService::new(pool.clone()),
         DashboardService::new(pool.clone()),
         system,
+        pp_service::AmsSyncService::new(pool.clone()),
         session_token.clone(),
         cancel.clone(),
     );

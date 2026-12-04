@@ -412,7 +412,7 @@ fn normalize_optional(
     Ok(Some(trimmed.to_owned()))
 }
 
-fn now_rfc3339() -> String {
+pub(crate) fn now_rfc3339() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 

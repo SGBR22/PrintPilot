@@ -1,5 +1,6 @@
 //! HTTP-обработчики, сгруппированные по назначению.
 
+pub(crate) mod ams;
 pub mod app;
 pub mod dashboard;
 pub mod meta;
