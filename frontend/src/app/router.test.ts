@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_ROUTE, parseHash, parsePrinterId, printerHref, ROUTES, routeHref } from './router';
+import { amsImportHref, parseAmsImportPrinterId, routeSection } from './router';
 
 describe('parseHash', () => {
   it('распознаёт все объявленные маршруты', () => {
@@ -49,5 +50,24 @@ describe('printer route', () => {
     expect(parsePrinterId('#/printers/a/b')).toBeNull();
     expect(parsePrinterId('#/dashboard')).toBeNull();
     expect(printerHref('a b')).toBe('#/printers/a%20b');
+  });
+});
+
+describe('ams-import route', () => {
+  it('экран импорта — отдельный маршрут с идентификатором принтера', () => {
+    expect(parseHash('#/ams-import/abc')).toBe('ams-import');
+    expect(parseHash('#/ams-import/abc?x=1')).toBe('ams-import');
+    expect(parseAmsImportPrinterId('#/ams-import/abc')).toBe('abc');
+    expect(parseAmsImportPrinterId('#/ams-import/a%20b')).toBe('a b');
+    expect(parseAmsImportPrinterId('#/ams-import')).toBeNull();
+    expect(parseAmsImportPrinterId('#/ams-import/')).toBeNull();
+    expect(parseAmsImportPrinterId('#/printers/abc')).toBeNull();
+    expect(amsImportHref('a b')).toBe('#/ams-import/a%20b');
+  });
+
+  it('импорт относится к разделу принтеров в навигации', () => {
+    expect(routeSection('ams-import')).toBe('printers');
+    expect(routeSection('settings-diagnostics')).toBe('settings');
+    expect(routeSection('materials')).toBe('materials');
   });
 });

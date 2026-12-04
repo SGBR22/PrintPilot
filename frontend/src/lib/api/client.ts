@@ -7,6 +7,9 @@
  */
 
 import type {
+  AmsImportDecision,
+  AmsImportResultView,
+  AmsImportView,
   CloudInput,
   CloudResult,
   Printer,
@@ -193,6 +196,23 @@ export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
 /** Один принтер по идентификатору. */
 export function getPrinter(id: string): Promise<PrinterSnapshot> {
   return request(`/printers/${encodeURIComponent(id)}`);
+}
+
+/** План импорта катушек из AMS принтера. */
+export function getAmsImportPlan(id: string): Promise<AmsImportView> {
+  return request(`/printers/${encodeURIComponent(id)}/ams/import`);
+}
+
+/** Подтверждение импорта катушек из AMS принтера. */
+export function confirmAmsImport(
+  id: string,
+  decisions: AmsImportDecision[],
+): Promise<AmsImportResultView> {
+  return request(`/printers/${encodeURIComponent(id)}/ams/import`, {
+    method: 'POST',
+    body: { decisions },
+    timeoutMs: 14_000,
+  });
 }
 
 /** Отправка типизированной команды принтеру. */

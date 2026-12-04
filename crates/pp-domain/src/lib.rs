@@ -11,6 +11,12 @@ pub mod settings;
 pub mod spool;
 pub mod version;
 
+pub use ams_spool::{
+    AMS_DEFAULT_MANUFACTURER, AMS_DEFAULT_NOMINAL_G, AmsImportAction, AmsImportDecision,
+    AmsLinkCandidate, AmsSpoolLink, AmsTrayImport, AmsTrayImportStatus, check_decision,
+    grams_from_percent, linked_weight_updates, normalize_ams_color, plan_ams_import,
+    recognize_material,
+};
 pub use dashboard::{
     DashboardLayout, DashboardProfile, GRID_COLUMNS, GRID_MAX_ROWS, LowStockThreshold,
     ThresholdUnit, WidgetInstance, WidgetKind, WidgetLimits, WidgetSettings, default_widgets,
@@ -24,6 +30,8 @@ pub use spool::{
 };
 pub use version::{API_VERSION, APP_NAME, APP_VERSION, SETTINGS_SCHEMA_VERSION, build_target};
 
+/// Связка слотов AMS с катушками склада и правила импорта.
+mod ams_spool;
 /// Модульная компоновка рабочего места принтера.
 pub mod printer_workspace;
 /// Регистрации и телеметрия оборудования.

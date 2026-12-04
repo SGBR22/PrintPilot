@@ -10,6 +10,10 @@ pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
 
+/// Синхронизация AMS со складом катушек.
+pub mod ams_sync;
+
+pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSyncService};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
 pub use pp_store::AppEvent;

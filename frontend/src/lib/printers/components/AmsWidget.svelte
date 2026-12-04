@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { amsImportHref } from '$app/router';
   import { sendPrinterCommand } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { PrinterSnapshot } from '$lib/api/printers';
@@ -116,6 +117,9 @@
         {t('printers.ams_humidity')} {unit.humidity === null ? '—' : `${unit.humidity} %`}
         · {unit.temperature === null ? '—' : `${unit.temperature.toFixed(1)} °C`}
       </span>
+      <a class="ams__import" href={amsImportHref(snapshot.printer.id)}>
+        {t('printers.ams_import')}
+      </a>
     </header>
 
     <div class="ams__body" role="group">
@@ -230,6 +234,22 @@
     letter-spacing: 0.04em;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
+  }
+
+  .ams__import {
+    font-family: var(--pp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--pp-ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--pp-line-strong);
+    padding-bottom: 1px;
+  }
+
+  .ams__import:hover {
+    color: var(--pp-accent, #d0342c);
+    border-bottom-color: var(--pp-accent, #d0342c);
   }
 
   .ams__units {

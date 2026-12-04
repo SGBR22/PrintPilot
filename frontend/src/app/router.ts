@@ -6,6 +6,7 @@ export const ROUTES = [
   'materials',
   'settings',
   'settings-diagnostics',
+  'ams-import',
 ] as const;
 
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
@@ -35,6 +36,8 @@ export function parseHash(hash: string): RouteId {
 
   if (raw === '') return DEFAULT_ROUTE;
   if (raw === 'settings/diagnostics') return 'settings-diagnostics';
+  // Экран импорта из AMS — отдельный маршрут с идентификатором принтера.
+  if (raw.startsWith('ams-import/')) return 'ams-import';
   // Рабочее место принтера — тот же раздел: парк и карточка принтера
   // отличаются только наличием идентификатора.
   if (raw.startsWith('printers/')) return 'printers';
@@ -54,9 +57,27 @@ export function parsePrinterId(hash: string): string | null {
   }
 }
 
+/** Идентификатор принтера из адреса `#/ams-import/{id}`; иначе `null`. */
+export function parseAmsImportPrinterId(hash: string): string | null {
+  const raw = hash.replace(/^#\/?/, '').split('?')[0]?.trim() ?? '';
+  const match = /^ams-import\/([^/]+)$/i.exec(raw);
+  if (!match?.[1]) return null;
+  try {
+    const id = decodeURIComponent(match[1]);
+    return id.length > 0 && id.length <= 64 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Ссылка на рабочее место конкретного принтера. */
 export function printerHref(id: string): string {
   return `#/printers/${encodeURIComponent(id)}`;
+}
+
+/** Ссылка на экран импорта из AMS конкретного принтера. */
+export function amsImportHref(id: string): string {
+  return `#/ams-import/${encodeURIComponent(id)}`;
 }
 
 /** Ссылка для навигации. */
@@ -73,5 +94,8 @@ export function routeHref(route: RouteId): string {
  * «Настройки» должен оставаться подсвеченным.
  */
 export function routeSection(route: RouteId): RouteId {
-  return route === 'settings-diagnostics' ? 'settings' : route;
+  if (route === 'settings-diagnostics') return 'settings';
+  // Импорт из AMS относится к разделу принтеров в боковой панели.
+  if (route === 'ams-import') return 'printers';
+  return route;
 }
