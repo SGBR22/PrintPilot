@@ -661,6 +661,8 @@
     "whatsNew.items": [
       "New default \"Atlas\" theme: warm paper, serif headings, soft cards and coloured statuses. Dark mode is \"espresso\".",
       "Themes are picked from tiles with a live preview on hover.",
+      "New macOS-style \"Glass\" theme: frosted glass, system blue and a custom window frame with traffic lights.",
+      "Richer motion with its own character per theme; \"Reduce motion\" turns it all off.",
       "The previous look is still here: the \"Nothing\" theme under Appearance.",
       "Settings are split into tabs: appearance, interface, updates, privacy and diagnostics."
     ],
