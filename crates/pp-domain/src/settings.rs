@@ -267,6 +267,8 @@ impl Settings {
                 }
                 KEY_PALETTE => {
                     let raw = expect_str(key, value)?;
+                    // "neutral" хранили dev-сборки 0.5.0 до переименования в «Атлас».
+                    let raw = if raw == "neutral" { "atlas" } else { raw };
                     settings.palette = Palette::parse(raw).ok_or_else(|| {
                         invalid(key, "expected one of: atlas, nothing".to_owned())
                     })?;
@@ -509,6 +511,9 @@ mod tests {
         let patch: SettingsPatch =
             serde_json::from_str(r#"{"palette":"nothing"}"#).expect("valid patch");
         assert_eq!(patch.palette, Some(Palette::Nothing));
+        entries.insert(KEY_PALETTE.to_owned(), Value::from("neutral"));
+        let stored = Settings::from_entries(&entries).expect("legacy value loads");
+        assert_eq!(stored.palette, Palette::Atlas);
     }
 
     #[test]
