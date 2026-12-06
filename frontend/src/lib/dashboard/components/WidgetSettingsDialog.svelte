@@ -123,7 +123,7 @@
 
 <dialog bind:this={dialogElement} class="pp-settings" onclose={onclose} aria-labelledby="widget-settings-title">
   <div class="pp-settings__body">
-    <span class="pp-label">WIDGET</span>
+    <span class="pp-label">{t('kicker.widget')}</span>
     <h2 id="widget-settings-title">{t('dashboard.settings.title')}</h2>
 
     {#if widget.kind === 'spool_detail'}

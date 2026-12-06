@@ -130,7 +130,7 @@
 
   <div class="pp-widget__strip" data-state={offline ? 'alert' : low && spool ? 'alert' : 'ok'}>
     <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{spool ? materialLabel(spool.material) : 'SPOOL'}</span>
+    <span>{spool ? materialLabel(spool.material) : t('kicker.spool')}</span>
     <span class="pp-widget__strip-value">
       {#if spool}
         {formatPercentValue(spool.remaining_percent, locale)}% · {formatNumber(

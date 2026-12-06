@@ -110,7 +110,7 @@
 
 <div class="pp-page">
   <header class="pp-page__header">
-    <span class="pp-label">STOCK</span>
+    <span class="pp-label">{t('kicker.stock')}</span>
     <h1 class="pp-page__title">{t('materials.title')}</h1>
     <p class="pp-page__subtitle">{t('materials.subtitle')}</p>
   </header>

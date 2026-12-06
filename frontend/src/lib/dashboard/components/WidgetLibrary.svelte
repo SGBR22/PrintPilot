@@ -34,7 +34,7 @@
 <aside class="pp-drawer" aria-label={t('dashboard.library.title')}>
   <header class="pp-drawer__head">
     <div>
-      <span class="pp-label">LIBRARY</span>
+      <span class="pp-label">{t('kicker.library')}</span>
       <h2>{t('dashboard.library.title')}</h2>
       <p>{t('dashboard.library.hint')}</p>
     </div>

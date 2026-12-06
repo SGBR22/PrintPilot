@@ -112,7 +112,7 @@
 
 <div class="pp-page">
   <header class="pp-page__header">
-    <span class="pp-label">PREFERENCES</span>
+    <span class="pp-label">{t('kicker.preferences')}</span>
     <h1 class="pp-page__title">{t('settings.title')}</h1>
     <p class="pp-page__subtitle">{t('settings.subtitle')}</p>
   </header>
