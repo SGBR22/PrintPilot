@@ -157,7 +157,7 @@
 
   .brand__sub {
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 0.3em;
     color: var(--pp-ink-muted);
   }
@@ -250,10 +250,10 @@
     padding: 10px var(--pp-space-3);
     border-top: 1px solid var(--pp-line);
     color: var(--pp-ink-muted);
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     white-space: nowrap;
   }
 

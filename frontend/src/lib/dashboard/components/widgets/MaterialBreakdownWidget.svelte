@@ -195,7 +195,7 @@
 
   .split__rank {
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
   }

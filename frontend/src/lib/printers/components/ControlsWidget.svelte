@@ -172,7 +172,7 @@
 
   .safety__top select {
     padding: 3px 6px;
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .ctl,
@@ -181,10 +181,10 @@
     border: 1px solid var(--pp-line-strong);
     background: transparent;
     color: var(--pp-ink);
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     padding: 5px 10px;
     border-radius: var(--pp-radius-sm);
     transition: border-color var(--pp-transition), color var(--pp-transition), background var(--pp-transition);
@@ -234,11 +234,11 @@
   }
 
   .safety__warning {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: 12px;
   }
 </style>

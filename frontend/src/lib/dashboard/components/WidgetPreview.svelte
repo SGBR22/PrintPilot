@@ -156,7 +156,7 @@
     display: block;
     height: 18px;
     border: 1px solid var(--pp-line-strong);
-    border-radius: 2px;
+    border-radius: var(--pp-radius-sm);
   }
 
   .tile--solid {

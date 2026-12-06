@@ -80,8 +80,8 @@
     background: var(--pp-bg);
     text-align: start;
     transition:
-      border-color 160ms ease,
-      background-color 160ms ease;
+      border-color var(--pp-motion-fast) var(--pp-ease),
+      background-color var(--pp-motion-fast) var(--pp-ease);
   }
 
   .torch:hover:not(:disabled),
@@ -115,7 +115,7 @@
 
   .torch__lens {
     fill: var(--pp-line-strong);
-    transition: fill 160ms ease;
+    transition: fill var(--pp-motion-fast) var(--pp-ease);
   }
 
   .torch__beam {
@@ -123,7 +123,7 @@
     stroke-width: 1.6;
     stroke-linecap: round;
     opacity: 0;
-    transition: opacity 160ms ease;
+    transition: opacity var(--pp-motion-fast) var(--pp-ease);
   }
 
   .torch.is-on .torch__lens {
@@ -150,10 +150,10 @@
   }
 
   .torch__mode {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -171,7 +171,7 @@
     height: 10px;
     border-radius: 50%;
     background: var(--pp-line-strong);
-    transition: transform 160ms ease, background-color 160ms ease;
+    transition: transform var(--pp-motion-fast) var(--pp-ease), background-color var(--pp-motion-fast) var(--pp-ease);
   }
 
   .torch.is-on .torch__switch span {
@@ -190,7 +190,7 @@
   }
 
   .error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: 12px;
   }
 

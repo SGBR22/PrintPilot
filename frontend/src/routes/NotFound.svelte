@@ -21,10 +21,10 @@
     padding: var(--pp-space-2) var(--pp-space-4);
     border: 1px solid var(--pp-line-strong);
     border-radius: var(--pp-radius-sm);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .back:hover {

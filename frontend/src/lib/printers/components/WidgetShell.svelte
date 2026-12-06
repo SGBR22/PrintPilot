@@ -146,7 +146,7 @@
 
   .widget__index {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
   }
@@ -156,9 +156,9 @@
     min-width: 0;
     font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-family: var(--pp-font-mono);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
+    font-family: var(--pp-label-font);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -166,7 +166,7 @@
 
   .widget__code {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--pp-ink-muted);
   }

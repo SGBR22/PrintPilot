@@ -368,10 +368,10 @@
   }
 
   .protocol__label {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 12px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .protocol__hint {
@@ -389,10 +389,10 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -455,10 +455,10 @@
     padding: 8px 16px;
     border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     transition: background var(--pp-transition), border-color var(--pp-transition), color var(--pp-transition);
   }
 
@@ -500,7 +500,7 @@
   }
 
   .error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: var(--pp-text-small);
   }
 </style>

@@ -171,10 +171,10 @@
   }
 
   .ring__nominal {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     white-space: nowrap;
     max-width: 100%;
@@ -183,6 +183,6 @@
   }
 
   .ring--low .ring__percent {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 </style>

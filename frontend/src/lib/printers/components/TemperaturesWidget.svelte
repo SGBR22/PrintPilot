@@ -245,14 +245,14 @@
 
   .dial__hint {
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
   }
 
   .dial__error {
-    color: var(--pp-accent);
-    font-size: 10px;
+    color: var(--pp-danger);
+    font-size: 11px;
     text-align: center;
   }
 

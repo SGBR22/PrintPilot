@@ -230,17 +230,17 @@
 
   .ams__meta {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.04em;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
   }
 
   .ams__import {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink);
     text-decoration: none;
     border-bottom: 1px solid var(--pp-line-strong);
@@ -248,8 +248,8 @@
   }
 
   .ams__import:hover {
-    color: var(--pp-accent, #d0342c);
-    border-bottom-color: var(--pp-accent, #d0342c);
+    color: var(--pp-accent);
+    border-bottom-color: var(--pp-accent);
   }
 
   .ams__units {
@@ -260,7 +260,7 @@
   .ams__units button {
     font: inherit;
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.08em;
     padding: 2px 6px;
     color: var(--pp-ink-muted);
@@ -283,7 +283,7 @@
     flex-direction: column;
     border: 1px solid var(--pp-line-strong);
     border-top-width: 3px;
-    border-radius: 6px 6px 2px 2px;
+    border-radius: var(--pp-radius) 6px 2px 2px;
     padding: 8px 10px 0;
   }
 
@@ -326,7 +326,7 @@
     border: 0;
     border-radius: 50%;
     cursor: pointer;
-    transition: transform 160ms ease;
+    transition: transform var(--pp-motion-fast) var(--pp-ease);
   }
 
   .bay__spool:focus-visible {
@@ -348,13 +348,13 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     color: var(--pp-ink);
   }
 
   .bay__remain {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -418,7 +418,7 @@
   .reel__fill {
     fill: none;
     stroke-width: 5;
-    transition: stroke-dasharray 400ms ease;
+    transition: stroke-dasharray var(--pp-motion-slow) var(--pp-ease);
   }
 
   .reel__core {
@@ -443,7 +443,7 @@
     padding: 8px 12px;
     background: var(--pp-surface, var(--pp-bg));
     border-radius: inherit;
-    animation: grow 160ms ease;
+    animation: grow var(--pp-motion-fast) var(--pp-ease);
   }
 
   .detail__reel {
@@ -473,10 +473,10 @@
   }
 
   .detail__active {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-accent-ink);
     background: var(--pp-accent);
     padding: 1px 4px;
@@ -506,7 +506,7 @@
     margin: 0;
     padding: 3px 6px;
     border: 1px dashed var(--pp-line-strong);
-    font-size: 10px;
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
@@ -522,10 +522,10 @@
 
   .action {
     font: inherit;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     padding: 4px 8px;
     color: var(--pp-ink);
     background: transparent;
@@ -546,12 +546,12 @@
   .detail__hint,
   .detail__error {
     margin: 0;
-    font-size: 10px;
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
   .detail__error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .ams__empty {

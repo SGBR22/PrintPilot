@@ -58,10 +58,10 @@
     border: 1px solid var(--pp-accent);
     border-radius: var(--pp-radius-sm);
     color: var(--pp-accent);
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: var(--pp-tracking-label);
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .stub__title {

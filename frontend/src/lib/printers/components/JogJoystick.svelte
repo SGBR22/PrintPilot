@@ -180,12 +180,12 @@
     color: var(--pp-ink);
     cursor: pointer;
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 0.06em;
     transition:
-      background-color 120ms ease,
-      color 120ms ease,
-      transform 120ms ease;
+      background-color var(--pp-motion-fast) var(--pp-ease),
+      color var(--pp-motion-fast) var(--pp-ease),
+      transform var(--pp-motion-fast) var(--pp-ease);
   }
 
   .joy__key svg {
@@ -210,25 +210,25 @@
     top: 4px;
     left: 50%;
     transform: translateX(-50%);
-    border-radius: 10px 10px 2px 2px;
+    border-radius: var(--pp-radius-lg) 10px 2px 2px;
   }
   .joy__key--down {
     bottom: 4px;
     left: 50%;
     transform: translateX(-50%);
-    border-radius: 2px 2px 10px 10px;
+    border-radius: var(--pp-radius-sm) 2px 10px 10px;
   }
   .joy__key--left {
     left: 4px;
     top: 50%;
     transform: translateY(-50%);
-    border-radius: 10px 2px 2px 10px;
+    border-radius: var(--pp-radius-lg) 2px 2px 10px;
   }
   .joy__key--right {
     right: 4px;
     top: 50%;
     transform: translateY(-50%);
-    border-radius: 2px 10px 10px 2px;
+    border-radius: var(--pp-radius-sm) 10px 10px 2px;
   }
 
   .joy__home {
@@ -257,7 +257,7 @@
     position: absolute;
     bottom: 46px;
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     color: var(--pp-muted);
     letter-spacing: 0.06em;
     pointer-events: none;

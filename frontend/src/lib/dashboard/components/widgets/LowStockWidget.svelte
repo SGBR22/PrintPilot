@@ -156,7 +156,7 @@
   }
 
   .low__count[data-state='alert'] {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .low__total {
@@ -168,7 +168,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--pp-accent);
+    background: var(--pp-danger);
     animation: dot-pulse 1.8s var(--pp-ease) infinite;
   }
 
@@ -199,7 +199,7 @@
   }
 
   .low__list li:hover .low__name {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .low__name {
@@ -224,7 +224,7 @@
     font-family: var(--pp-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 12px;
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     text-align: right;
   }
 
@@ -257,7 +257,7 @@
     top: -2px;
     bottom: -2px;
     width: 1px;
-    background: var(--pp-accent);
+    background: var(--pp-danger);
     opacity: 0.85;
   }
 

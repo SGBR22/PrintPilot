@@ -146,7 +146,7 @@
 
   .qa__hint {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.06em;
     opacity: 0.7;
     overflow: hidden;

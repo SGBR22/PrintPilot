@@ -110,10 +110,10 @@
     border: 1px solid var(--pp-accent);
     color: var(--pp-accent);
     padding: 3px 8px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    text-transform: var(--pp-label-transform);
+    letter-spacing: var(--pp-label-tracking);
   }
 
   .placeholder button:hover {

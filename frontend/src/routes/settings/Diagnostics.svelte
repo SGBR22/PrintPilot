@@ -179,9 +179,9 @@
     justify-content: space-between;
     gap: var(--pp-space-4);
     padding: var(--pp-space-4) var(--pp-space-5);
-    border: 1px solid var(--pp-accent);
+    border: 1px solid var(--pp-danger);
     border-radius: var(--pp-radius);
-    background: var(--pp-accent-soft);
+    background: var(--pp-danger-soft);
   }
 
   .offline__text {
@@ -192,7 +192,7 @@
 
   .offline__text h2 {
     font-size: 16px;
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .offline__text p {

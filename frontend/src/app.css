@@ -83,10 +83,10 @@ ol {
 
 .pp-label {
   display: inline-block;
-  font-family: var(--pp-font-mono);
-  font-size: var(--pp-text-label);
-  letter-spacing: var(--pp-tracking-label);
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-muted);
 }
 

@@ -87,6 +87,6 @@
   }
 
   .macros__error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 </style>

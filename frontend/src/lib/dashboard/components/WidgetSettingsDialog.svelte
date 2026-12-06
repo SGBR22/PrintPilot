@@ -291,7 +291,7 @@
   }
 
   .error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: 12px;
   }
 

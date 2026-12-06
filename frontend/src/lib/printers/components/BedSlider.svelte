@@ -117,10 +117,10 @@
 
   .bed__label {
     grid-area: label;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-muted);
   }
 
@@ -128,7 +128,7 @@
     grid-area: step;
     justify-self: end;
     font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-size: 11px;
     color: var(--pp-muted);
   }
 
@@ -173,7 +173,7 @@
     margin-left: -7px;
     border-radius: 50%;
     background: var(--pp-accent);
-    transition: transform 120ms ease;
+    transition: transform var(--pp-motion-fast) var(--pp-ease);
   }
 
   .bed--disabled {

@@ -298,14 +298,14 @@
   }
 
   .stock__col-label .pp-w-caption {
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 0.1em;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .stock__col-label .pp-w-value {
-    font-size: 10px;
+    font-size: 11px;
   }
 
   @container (max-width: 340px) {
