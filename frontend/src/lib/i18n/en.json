@@ -1,6 +1,9 @@
 {
   "translations": {
     "app.title": "PrintPilot Studio",
+    "window.close": "Close window",
+    "window.minimize": "Minimize window",
+    "window.maximize": "Zoom window",
     "app.tagline": "Local 3D printing workshop control",
     "nav.dashboard": "Overview",
     "nav.printers": "Printers",

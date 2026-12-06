@@ -364,6 +364,7 @@
   --pp-traffic-close: #ff5f57;
   --pp-traffic-min: #febc2e;
   --pp-traffic-max: #28c840;
+  --pp-traffic-glyph: rgba(0, 0, 0, 0.6);
 
   --pp-font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
   --pp-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;

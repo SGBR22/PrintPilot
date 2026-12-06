@@ -1,6 +1,9 @@
 {
   "translations": {
     "app.title": "PrintPilot Studio",
+    "window.close": "Закрыть окно",
+    "window.minimize": "Свернуть окно",
+    "window.maximize": "Развернуть окно",
     "app.tagline": "Локальное управление мастерской 3D-печати",
     "nav.dashboard": "Обзор",
     "nav.printers": "Принтеры",

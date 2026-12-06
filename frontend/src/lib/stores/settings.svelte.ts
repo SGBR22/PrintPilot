@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from '$lib/api/types';
 import type { SettingsPatch, SettingsValues } from '$lib/api/types';
 import { setLocale } from '$lib/i18n';
 import { applyPalette, applyReduceMotion, applyThemePreference } from '$lib/theme/theme';
+import { applyFrame } from '$lib/window/frame.svelte';
 
 export type SettingsStatus = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
 
@@ -27,6 +28,7 @@ export const settingsState = $state({
 export function applyPreferences(values: SettingsValues): void {
   applyThemePreference(values.theme);
   applyPalette(values.palette);
+  void applyFrame(values.palette);
   applyReduceMotion(values.reduce_motion);
   setLocale(values.locale);
 }

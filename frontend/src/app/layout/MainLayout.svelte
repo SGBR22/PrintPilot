@@ -2,9 +2,11 @@
   import type { Snippet } from 'svelte';
 
   import Sidebar from './Sidebar.svelte';
+  import TitleBar from './TitleBar.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { updateBannerVisible } from '$lib/stores/updater.svelte';
   import UpdateBanner from '$lib/ui/UpdateBanner.svelte';
+  import { frameState } from '$lib/window/frame.svelte';
 
   let { children }: { children?: Snippet } = $props();
 
@@ -12,7 +14,10 @@
   const showUpdate = $derived(updateBannerVisible());
 </script>
 
-<div class="shell" class:is-collapsed={collapsed}>
+{#if frameState.custom}
+  <TitleBar />
+{/if}
+<div class="shell" class:is-collapsed={collapsed} class:has-titlebar={frameState.custom}>
   <Sidebar />
   <div class="workspace">
     {#if showUpdate}
@@ -29,7 +34,12 @@
     display: flex;
     height: 100%;
     background: var(--pp-wallpaper), var(--pp-bg);
+    background-attachment: fixed;
     color: var(--pp-ink);
+  }
+
+  .shell.has-titlebar {
+    height: calc(100% - 38px);
   }
 
   .workspace {
