@@ -83,9 +83,9 @@ impl Theme {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Palette {
-    /// Нейтральная палитра (по умолчанию).
+    /// Палитра «Атлас» (по умолчанию).
     #[default]
-    Neutral,
+    Atlas,
     /// Фирменная палитра в стиле Nothing.
     Nothing,
 }
@@ -95,7 +95,7 @@ impl Palette {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Neutral => "neutral",
+            Self::Atlas => "atlas",
             Self::Nothing => "nothing",
         }
     }
@@ -104,7 +104,7 @@ impl Palette {
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value {
-            "neutral" => Some(Self::Neutral),
+            "atlas" => Some(Self::Atlas),
             "nothing" => Some(Self::Nothing),
             _ => None,
         }
@@ -209,7 +209,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: Theme::System,
-            palette: Palette::Neutral,
+            palette: Palette::Atlas,
             locale: Locale::Ru,
             sidebar_collapsed: false,
             reduce_motion: false,
@@ -268,7 +268,7 @@ impl Settings {
                 KEY_PALETTE => {
                     let raw = expect_str(key, value)?;
                     settings.palette = Palette::parse(raw).ok_or_else(|| {
-                        invalid(key, "expected one of: neutral, nothing".to_owned())
+                        invalid(key, "expected one of: atlas, nothing".to_owned())
                     })?;
                 }
                 KEY_WHATS_NEW_SEEN => {
@@ -498,13 +498,14 @@ mod tests {
     }
 
     #[test]
-    fn palette_defaults_to_neutral_and_rejects_unknown() {
-        assert_eq!(Settings::default().palette, Palette::Neutral);
+    fn palette_defaults_to_atlas_and_rejects_unknown() {
+        assert_eq!(Settings::default().palette, Palette::Atlas);
         let mut entries = BTreeMap::new();
         entries.insert(KEY_PALETTE.to_owned(), Value::from("neon"));
         let error = Settings::from_entries(&entries).expect_err("must reject");
         assert!(error.to_string().contains("palette"));
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"palette":"neon"}"#).is_err());
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"palette":"neutral"}"#).is_err());
         let patch: SettingsPatch =
             serde_json::from_str(r#"{"palette":"nothing"}"#).expect("valid patch");
         assert_eq!(patch.palette, Some(Palette::Nothing));

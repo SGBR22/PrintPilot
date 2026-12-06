@@ -39,8 +39,8 @@ describe('палитра', () => {
 
   it('неизвестное или пустое значение в кэше — нейтральная палитра', () => {
     stubStorage({ 'pp.palette': 'neon' });
-    expect(readCachedPalette()).toBe('neutral');
+    expect(readCachedPalette()).toBe('atlas');
     stubStorage();
-    expect(readCachedPalette()).toBe('neutral');
+    expect(readCachedPalette()).toBe('atlas');
   });
 });

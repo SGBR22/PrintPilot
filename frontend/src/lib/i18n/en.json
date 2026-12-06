@@ -28,15 +28,15 @@
     "kicker.spool": "Spool",
     "palette.label": "Theme",
     "settings.palette.hint": "Hover a tile to preview the theme in light and dark mode.",
-    "palette.neutral.name": "Neutral",
-    "palette.neutral.desc": "Calm warm neutrals with a blue accent.",
+    "palette.atlas.name": "Atlas",
+    "palette.atlas.desc": "Warm paper, serif headings, soft layers and a terracotta accent.",
     "palette.nothing.name": "Nothing",
     "palette.nothing.desc": "Monochrome, red accent and mono caps labels.",
     "palette.preview.nozzle": "Nozzle",
     "palette.preview.start": "Start",
     "whatsNew.kicker": "Update",
     "whatsNew.title": "PrintPilot {version}",
-    "whatsNew.lead": "The app has a new look. Here is what changed:",
+    "whatsNew.lead": "The app has a new look and tidier settings. Here is what changed:",
     "whatsNew.chooseTheme": "Choose theme",
     "whatsNew.ok": "Got it",
     "locale.label": "Language",
@@ -654,10 +654,10 @@
   },
   "lists": {
     "whatsNew.items": [
-      "A new neutral look by default: calm colours, larger labels, softer corners.",
-      "Appearance themes in Settings: tiles with a live preview on hover.",
-      "The previous look is still here: pick the \"Nothing\" theme under Appearance.",
-      "Errors and warnings now always use their own colour, separate from the accent."
+      "New default \"Atlas\" theme: warm paper, serif headings, soft cards and coloured statuses. Dark mode is \"espresso\".",
+      "Themes are picked from tiles with a live preview on hover.",
+      "The previous look is still here: the \"Nothing\" theme under Appearance.",
+      "Settings are split into tabs: appearance, interface, updates, privacy and diagnostics."
     ],
     "printers": [
       "Printer registry and equipment profiles",

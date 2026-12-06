@@ -6,7 +6,7 @@
  * (`data-theme`) — светлый или тёмный вариант палитры. Селекторы не привязаны
  * к `:root`: элемент с парой `data-palette` + `data-theme` рисует себя в этой
  * палитре и режиме — на этом держится предпросмотр тем в настройках. Порядок
- * блоков важен: тёмный нейтральный идёт до Nothing, чтобы Nothing его перекрывал.
+ * блоков важен: тёмный «Атлас» идёт до Nothing, чтобы Nothing его перекрывал.
  */
 
 :root {
@@ -19,7 +19,6 @@
   --pp-space-7: 40px;
   --pp-space-8: 56px;
 
-  --pp-font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --pp-font-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 
   --pp-text-base: 15px;
@@ -40,70 +39,125 @@
   --pp-sidebar-width-collapsed: 72px;
 }
 
-/* --- Палитра «Нейтральная» (по умолчанию) --- */
+/* --- Палитра «Атлас» (по умолчанию): тёплая бумага, засечки, мягкие слои --- */
 
 :root,
-[data-palette='neutral'] {
+[data-palette='atlas'] {
   color-scheme: light;
 
-  --pp-bg: #fafaf9;
-  --pp-bg-grid: rgba(28, 27, 25, 0.045);
-  --pp-surface: #ffffff;
-  --pp-surface-2: #f2f1ee;
-  --pp-surface-inverse: #1c1b19;
+  --pp-bg: #f4efe6;
+  --pp-bg-grid: transparent;
+  --pp-surface: #fffdf8;
+  --pp-surface-2: #ebe3d4;
+  --pp-surface-inverse: #22201b;
 
-  --pp-ink: #1c1b19;
-  --pp-ink-soft: #44423d;
-  --pp-ink-muted: #66645e;
-  --pp-ink-inverse: #fafaf9;
+  --pp-ink: #22201b;
+  --pp-ink-soft: #4a453c;
+  --pp-ink-muted: #6b6356;
+  --pp-ink-inverse: #f4efe6;
   --pp-muted: var(--pp-ink-muted);
 
-  --pp-line: rgba(28, 27, 25, 0.1);
-  --pp-line-strong: rgba(28, 27, 25, 0.26);
+  --pp-line: rgba(34, 32, 27, 0.1);
+  --pp-line-strong: rgba(34, 32, 27, 0.22);
 
-  --pp-accent: #2457c5;
-  --pp-accent-soft: rgba(36, 87, 197, 0.1);
+  --pp-accent: #b04e25;
+  --pp-accent-soft: rgba(176, 78, 37, 0.12);
   --pp-accent-ink: #ffffff;
 
-  --pp-danger: #c4291c;
-  --pp-danger-soft: rgba(196, 41, 28, 0.1);
+  --pp-danger: #a8233f;
+  --pp-danger-soft: rgba(168, 35, 63, 0.1);
   --pp-danger-ink: #ffffff;
+  --pp-success: #2f6b3a;
+  --pp-success-soft: rgba(47, 107, 58, 0.12);
+  --pp-warning: #855700;
+  --pp-warning-soft: rgba(176, 120, 10, 0.14);
+
+  --pp-data-1: #b04e25;
+  --pp-data-2: #5f7a2e;
+  --pp-data-3: #2f5c9e;
+  --pp-data-4: #b07a10;
+  --pp-data-5: #8a3a5c;
+
+  --pp-font-ui: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-display: 'Literata Variable', Georgia, 'Times New Roman', serif;
+  --pp-font-data: var(--pp-font-ui);
+  --pp-num-features: 'tnum' 1, 'lnum' 1;
 
   --pp-label-transform: none;
   --pp-label-tracking: 0;
   --pp-tracking-label: 0;
   --pp-label-font: var(--pp-font-ui);
-  --pp-label-size: 13px;
+  --pp-label-size: 12.5px;
 
-  --pp-radius-sm: 8px;
-  --pp-radius: 12px;
-  --pp-radius-lg: 20px;
+  --pp-kicker-font: var(--pp-font-display);
+  --pp-kicker-style: italic;
+  --pp-kicker-size: 15px;
+  --pp-kicker-ink: var(--pp-accent);
+
+  --pp-title-size: 40px;
+  --pp-title-weight: 420;
+  --pp-title-tracking: -0.02em;
+
+  --pp-radius-sm: 10px;
+  --pp-radius: 18px;
+  --pp-radius-lg: 24px;
+  --pp-radius-control: 999px;
+
+  --pp-card-border: 1px solid transparent;
+  --pp-card-hover-line: transparent;
+  --pp-shadow: 0 1px 0 rgba(34, 32, 27, 0.04), 0 12px 32px -20px rgba(70, 50, 20, 0.35);
+  --pp-shadow-hover: 0 1px 0 rgba(34, 32, 27, 0.05), 0 18px 40px -20px rgba(70, 50, 20, 0.45);
+  --pp-ticks: 0;
+  --pp-index-display: none;
+  --pp-widget-title-size: 14px;
+  --pp-widget-title-weight: 500;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 14px 16px 6px;
+  --pp-widget-head-line: transparent;
+
+  --pp-sidebar-bg: var(--pp-bg);
+  --pp-sidebar-line: transparent;
+  --pp-nav-active-bg: var(--pp-ink);
+  --pp-nav-active-ink: var(--pp-ink-inverse);
+  --pp-nav-active-bar: transparent;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --pp-bg: #141413;
-  --pp-bg-grid: rgba(236, 235, 232, 0.05);
-  --pp-surface: #1c1b1a;
-  --pp-surface-2: #252422;
-  --pp-surface-inverse: #ecebe8;
+  --pp-bg: #1a1613;
+  --pp-surface: #25201b;
+  --pp-surface-2: #312a23;
+  --pp-surface-inverse: #f1eadf;
 
-  --pp-ink: #ecebe8;
-  --pp-ink-soft: #c9c7c1;
-  --pp-ink-muted: #9a9891;
-  --pp-ink-inverse: #141413;
+  --pp-ink: #f1eadf;
+  --pp-ink-soft: #d3c9b9;
+  --pp-ink-muted: #a89e8e;
+  --pp-ink-inverse: #1a1613;
 
-  --pp-line: rgba(236, 235, 232, 0.12);
-  --pp-line-strong: rgba(236, 235, 232, 0.28);
+  --pp-line: rgba(241, 234, 223, 0.1);
+  --pp-line-strong: rgba(241, 234, 223, 0.24);
 
-  --pp-accent: #6b93ff;
-  --pp-accent-soft: rgba(107, 147, 255, 0.16);
-  --pp-accent-ink: #0e1530;
+  --pp-accent: #e8916a;
+  --pp-accent-soft: rgba(232, 145, 106, 0.16);
+  --pp-accent-ink: #1a1613;
 
-  --pp-danger: #ff6b5e;
-  --pp-danger-soft: rgba(255, 107, 94, 0.16);
-  --pp-danger-ink: #1a0a08;
+  --pp-danger: #ff8fa0;
+  --pp-danger-soft: rgba(255, 143, 160, 0.14);
+  --pp-danger-ink: #1a1613;
+  --pp-success: #93d29a;
+  --pp-success-soft: rgba(147, 210, 154, 0.14);
+  --pp-warning: #ecbd62;
+  --pp-warning-soft: rgba(236, 189, 98, 0.14);
+
+  --pp-data-1: #e8916a;
+  --pp-data-2: #a9c46b;
+  --pp-data-3: #8db3ef;
+  --pp-data-4: #ecbd62;
+  --pp-data-5: #e39bbb;
+
+  --pp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 14px 36px -18px rgba(0, 0, 0, 0.7);
+  --pp-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 44px -18px rgba(0, 0, 0, 0.8);
 }
 
 /* --- Палитра «Nothing»: монохром, красный акцент, моно-капс --- */
@@ -134,15 +188,59 @@
   --pp-danger-soft: rgba(215, 25, 33, 0.12);
   --pp-danger-ink: #ffffff;
 
+  --pp-success: #0a0a0a;
+  --pp-success-soft: rgba(10, 10, 10, 0.06);
+  --pp-warning: #d71921;
+  --pp-warning-soft: rgba(215, 25, 33, 0.12);
+
+  --pp-data-1: #0a0a0a;
+  --pp-data-2: #d71921;
+  --pp-data-3: #6b6b68;
+  --pp-data-4: #3a3a38;
+  --pp-data-5: #8d8d89;
+
+  --pp-font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pp-font-display: var(--pp-font-ui);
+  --pp-font-data: var(--pp-font-mono);
+  --pp-num-features: normal;
+
   --pp-label-transform: uppercase;
   --pp-label-tracking: 0.16em;
   --pp-tracking-label: 0.16em;
   --pp-label-font: var(--pp-font-mono);
   --pp-label-size: 11px;
 
+  --pp-kicker-font: var(--pp-label-font);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: var(--pp-label-size);
+  --pp-kicker-ink: var(--pp-ink-muted);
+
+  --pp-title-size: 32px;
+  --pp-title-weight: 500;
+  --pp-title-tracking: -0.025em;
+
   --pp-radius-sm: 4px;
   --pp-radius: 8px;
   --pp-radius-lg: 12px;
+  --pp-radius-control: var(--pp-radius-sm);
+
+  --pp-card-border: 1px solid var(--pp-line);
+  --pp-card-hover-line: var(--pp-line-strong);
+  --pp-shadow: none;
+  --pp-shadow-hover: none;
+  --pp-ticks: 1;
+  --pp-index-display: initial;
+  --pp-widget-title-size: 12px;
+  --pp-widget-title-weight: 400;
+  --pp-widget-title-ink: var(--pp-ink-soft);
+  --pp-widget-head-pad: 7px 10px 7px 0;
+  --pp-widget-head-line: var(--pp-line);
+
+  --pp-sidebar-bg: var(--pp-surface);
+  --pp-sidebar-line: var(--pp-line);
+  --pp-nav-active-bg: var(--pp-surface-2);
+  --pp-nav-active-ink: var(--pp-ink);
+  --pp-nav-active-bar: var(--pp-accent);
 }
 
 [data-palette='nothing'][data-theme='dark'] {
@@ -169,6 +267,16 @@
   --pp-danger: #ef2b2d;
   --pp-danger-soft: rgba(239, 43, 45, 0.18);
   --pp-danger-ink: #0a0a0a;
+  --pp-success: #f2f2f0;
+  --pp-success-soft: rgba(242, 242, 240, 0.08);
+  --pp-warning: #ef2b2d;
+  --pp-warning-soft: rgba(239, 43, 45, 0.18);
+
+  --pp-data-1: #f2f2f0;
+  --pp-data-2: #ef2b2d;
+  --pp-data-3: #8d8d89;
+  --pp-data-4: #cbcbc7;
+  --pp-data-5: #6b6b68;
 }
 
 [data-motion='reduced'] *,

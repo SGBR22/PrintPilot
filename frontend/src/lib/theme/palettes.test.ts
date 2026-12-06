@@ -20,11 +20,11 @@ function block(selector: string): Record<string, string> {
   );
 }
 
-const neutralLight = block(":root,\n[data-palette='neutral']");
+const atlasLight = block(":root,\n[data-palette='atlas']");
 const nothingLight = block("[data-palette='nothing']");
 const PALETTES = {
-  'neutral/light': neutralLight,
-  'neutral/dark': { ...neutralLight, ...block("[data-theme='dark']") },
+  'atlas/light': atlasLight,
+  'atlas/dark': { ...atlasLight, ...block("[data-theme='dark']") },
   'nothing/light': nothingLight,
   'nothing/dark': { ...nothingLight, ...block("[data-palette='nothing'][data-theme='dark']") },
 } as const;
@@ -75,6 +75,20 @@ describe.each(Object.entries(PALETTES))('палитра %s', (name, tokens) => {
     expect(contrast(a!, b!)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each([
+    '--pp-success',
+    '--pp-warning',
+    '--pp-data-1',
+    '--pp-data-2',
+    '--pp-data-3',
+    '--pp-data-4',
+    '--pp-data-5',
+  ] as const)('%s различим на поверхности (не ниже 3:1)', (token) => {
+    const value = (tokens as Record<string, string | undefined>)[token];
+    expect(value, `${name}: нет ${token}`).toBeDefined();
+    expect(contrast(value!, tokens['--pp-surface']!)).toBeGreaterThanOrEqual(3);
+  });
+
   it('без фиолетовых оттенков', () => {
     for (const [token, value] of Object.entries(tokens)) {
       const h = hue(value);
@@ -83,8 +97,8 @@ describe.each(Object.entries(PALETTES))('палитра %s', (name, tokens) => {
   });
 });
 
-describe('нейтральная палитра', () => {
-  it.each(['neutral/light', 'neutral/dark'] as const)('основной текст %s — не ниже 7:1', (name) => {
+describe('палитра «Атлас»', () => {
+  it.each(['atlas/light', 'atlas/dark'] as const)('основной текст %s — не ниже 7:1', (name) => {
     const tokens = PALETTES[name];
     expect(contrast(tokens['--pp-ink']!, tokens['--pp-bg']!)).toBeGreaterThanOrEqual(7);
   });

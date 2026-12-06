@@ -13,8 +13,8 @@
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
 
-  const NAME_KEYS = { neutral: 'palette.neutral.name', nothing: 'palette.nothing.name' } as const;
-  const DESC_KEYS = { neutral: 'palette.neutral.desc', nothing: 'palette.nothing.desc' } as const;
+  const NAME_KEYS = { atlas: 'palette.atlas.name', nothing: 'palette.nothing.name' } as const;
+  const DESC_KEYS = { atlas: 'palette.atlas.desc', nothing: 'palette.nothing.desc' } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);
 
@@ -98,7 +98,8 @@
     text-align: left;
     color: var(--pp-ink);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
     transition:
       transform var(--pp-motion-fast) var(--pp-ease),
@@ -187,7 +188,8 @@
     gap: 2px;
     padding: 6px;
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius-sm);
   }
 
@@ -201,7 +203,7 @@
   }
 
   .mock__value {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 20px;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;

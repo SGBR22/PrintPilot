@@ -8,10 +8,10 @@
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
-export type Palette = 'neutral' | 'nothing';
+export type Palette = 'atlas' | 'nothing';
 
 /** Палитры в порядке показа в настройках. */
-export const PALETTES: readonly Palette[] = ['neutral', 'nothing'];
+export const PALETTES: readonly Palette[] = ['atlas', 'nothing'];
 
 /** Полный набор пользовательских настроек. */
 export interface SettingsValues {
@@ -89,7 +89,7 @@ export interface EventsResponse {
 /** Значения по умолчанию, синхронные с `pp_domain::Settings::default`. */
 export const DEFAULT_SETTINGS: SettingsValues = {
   theme: 'system',
-  palette: 'neutral',
+  palette: 'atlas',
   locale: 'ru',
   sidebar_collapsed: false,
   reduce_motion: false,
