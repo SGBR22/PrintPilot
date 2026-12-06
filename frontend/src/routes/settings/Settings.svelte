@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { routeHref } from '$app/router';
+  import { SETTINGS_TABS, settingsHref } from '$app/router';
+  import type { SettingsTab } from '$app/router';
   import type { LocaleCode } from '$lib/api/types';
   import { formatDateTime, formatMegabytes, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
@@ -19,7 +20,15 @@
 
   import Diagnostics from './Diagnostics.svelte';
 
-  let { tab = 'general' }: { tab?: 'general' | 'diagnostics' } = $props();
+  let { tab = 'appearance' }: { tab?: SettingsTab } = $props();
+
+  const TAB_KEYS = {
+    appearance: 'settings.tab.appearance',
+    interface: 'settings.tab.interface',
+    updates: 'settings.tab.updates',
+    privacy: 'settings.tab.privacy',
+    diagnostics: 'settings.tab.diagnostics',
+  } as const satisfies Record<SettingsTab, TranslationKey>;
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
   const stateLabel = $derived(
@@ -118,23 +127,18 @@
   </header>
 
   <nav class="tabs" aria-label={t('settings.title')}>
-    <a
-      href={routeHref('settings')}
-      class:is-active={tab === 'general'}
-      aria-current={tab === 'general' ? 'page' : undefined}
-    >
-      {t('settings.tab.general')}
-    </a>
-    <a
-      href={routeHref('settings-diagnostics')}
-      class:is-active={tab === 'diagnostics'}
-      aria-current={tab === 'diagnostics' ? 'page' : undefined}
-    >
-      {t('settings.tab.diagnostics')}
-    </a>
+    {#each SETTINGS_TABS as item (item)}
+      <a
+        href={settingsHref(item)}
+        class:is-active={tab === item}
+        aria-current={tab === item ? 'page' : undefined}
+      >
+        {t(TAB_KEYS[item])}
+      </a>
+    {/each}
   </nav>
 
-  {#if tab === 'general'}
+  {#if tab !== 'diagnostics'}
 
   {#if !settingsState.loaded}
     <div class="notice" role="alert">
@@ -143,6 +147,7 @@
     </div>
   {/if}
 
+  {#if tab === 'appearance'}
   <section class="panel">
     <h2 class="panel__title">{t('settings.appearance')}</h2>
 
@@ -170,7 +175,9 @@
       <LocaleToggle />
     </div>
   </section>
+  {/if}
 
+  {#if tab === 'interface'}
   <section class="panel">
     <h2 class="panel__title">{t('settings.workspace')}</h2>
 
@@ -200,7 +207,9 @@
       />
     </label>
   </section>
+  {/if}
 
+  {#if tab === 'privacy'}
   <section class="panel">
     <h2 class="panel__title">{t('settings.privacy')}</h2>
 
@@ -217,7 +226,9 @@
       />
     </label>
   </section>
+  {/if}
 
+  {#if tab === 'updates'}
   <section class="panel">
     <h2 class="panel__title">{t('updates.title')}</h2>
 
@@ -337,7 +348,10 @@
 
     <p class="signedNote">{t('updates.signed')}</p>
   </section>
+  {/if}
 
+  {:else}
+    <Diagnostics />
   <section class="meta">
     <div class="meta__item">
       <span class="pp-label">{t('settings.meta.schema')}</span>
@@ -356,8 +370,6 @@
       {#if settingsState.error && settingsState.status === 'error'}— {settingsState.error}{/if}
     </p>
   </section>
-  {:else}
-    <Diagnostics />
   {/if}
 </div>
 

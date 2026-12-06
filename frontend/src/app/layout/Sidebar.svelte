@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { routeHref } from '$app/router';
+  import { routeHref, settingsHref } from '$app/router';
   import { routerState } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
   import { routeSection } from '$app/router';
@@ -85,7 +85,7 @@
   <div class="footer">
     <a
       class="status-link"
-      href={routeHref('settings-diagnostics')}
+      href={settingsHref('diagnostics')}
       title={t(statusKey)}
       aria-label={`${t('diagnostics.title')}: ${t(statusKey)}`}
     >

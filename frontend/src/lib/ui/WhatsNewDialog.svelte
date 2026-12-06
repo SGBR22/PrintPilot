@@ -4,7 +4,7 @@
    * не зависит от автопроверки обновлений и не ходит в сеть.
    */
 
-  import { navigate } from '$app/router.svelte';
+  import { settingsHref } from '$app/router';
   import { t, tList } from '$lib/i18n';
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
   import { systemState } from '$lib/stores/system.svelte';
@@ -33,7 +33,7 @@
 
   function chooseTheme(): void {
     dialogElement?.close();
-    navigate('settings');
+    window.location.hash = settingsHref('appearance').slice(1);
   }
 </script>
 

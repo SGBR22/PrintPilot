@@ -42,9 +42,7 @@
   {:else if routerState.route === 'materials'}
     <Materials />
   {:else if routerState.route === 'settings'}
-    <SettingsScreen tab="general" />
-  {:else if routerState.route === 'settings-diagnostics'}
-    <SettingsScreen tab="diagnostics" />
+    <SettingsScreen tab={routerState.settingsTab} />
   {:else}
     <NotFound />
   {/if}
