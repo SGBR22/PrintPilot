@@ -14,6 +14,7 @@
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
+  import PalettePicker from '$lib/ui/PalettePicker.svelte';
   import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
@@ -144,6 +145,14 @@
 
   <section class="panel">
     <h2 class="panel__title">{t('settings.appearance')}</h2>
+
+    <div class="field field--stack">
+      <div class="field__text">
+        <span class="field__label">{t('palette.label')}</span>
+        <span class="field__hint">{t('settings.palette.hint')}</span>
+      </div>
+      <PalettePicker />
+    </div>
 
     <div class="field">
       <div class="field__text">
@@ -364,10 +373,10 @@
     padding: var(--pp-space-2) 2px var(--pp-space-2);
     margin-bottom: -1px;
     border-bottom: 2px solid transparent;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     transition: color var(--pp-transition), border-color var(--pp-transition);
   }
@@ -402,6 +411,11 @@
     gap: var(--pp-space-5);
     padding: var(--pp-space-4) var(--pp-space-5);
     border-bottom: 1px solid var(--pp-line);
+  }
+
+  .field--stack {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .field:last-child {
@@ -479,16 +493,16 @@
 
   .meta__status {
     margin-left: auto;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     min-height: 16px;
   }
 
   .meta__status[data-state='error'] {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .notice {
@@ -587,7 +601,7 @@
   }
 
   .updateError {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: var(--pp-text-small);
   }
 

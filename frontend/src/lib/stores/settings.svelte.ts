@@ -10,7 +10,7 @@ import { errorMessage } from '$lib/api/errors';
 import { DEFAULT_SETTINGS } from '$lib/api/types';
 import type { SettingsPatch, SettingsValues } from '$lib/api/types';
 import { setLocale } from '$lib/i18n';
-import { applyReduceMotion, applyThemePreference } from '$lib/theme/theme';
+import { applyPalette, applyReduceMotion, applyThemePreference } from '$lib/theme/theme';
 
 export type SettingsStatus = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
 
@@ -26,6 +26,7 @@ export const settingsState = $state({
 /** Применяет визуальные следствия настроек к документу. */
 export function applyPreferences(values: SettingsValues): void {
   applyThemePreference(values.theme);
+  applyPalette(values.palette);
   applyReduceMotion(values.reduce_motion);
   setLocale(values.locale);
 }

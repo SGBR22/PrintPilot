@@ -8,16 +8,23 @@
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
+export type Palette = 'neutral' | 'nothing';
+
+/** Палитры в порядке показа в настройках. */
+export const PALETTES: readonly Palette[] = ['neutral', 'nothing'];
 
 /** Полный набор пользовательских настроек. */
 export interface SettingsValues {
   theme: ThemePreference;
+  palette: Palette;
   locale: LocaleCode;
   sidebar_collapsed: boolean;
   reduce_motion: boolean;
   telemetry_enabled: boolean;
   /** Проверять обновления автоматически при запуске. */
   auto_update_check: boolean;
+  /** Версия, для которой уже показано окно «Что нового» (пусто — не показано). */
+  whats_new_seen: string;
 }
 
 /** Частичное обновление настроек. */
@@ -82,21 +89,25 @@ export interface EventsResponse {
 /** Значения по умолчанию, синхронные с `pp_domain::Settings::default`. */
 export const DEFAULT_SETTINGS: SettingsValues = {
   theme: 'system',
+  palette: 'neutral',
   locale: 'ru',
   sidebar_collapsed: false,
   reduce_motion: false,
   telemetry_enabled: false,
   auto_update_check: true,
+  whats_new_seen: '',
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
 export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'theme',
+  'palette',
   'locale',
   'sidebar_collapsed',
   'reduce_motion',
   'telemetry_enabled',
   'auto_update_check',
+  'whats_new_seen',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */

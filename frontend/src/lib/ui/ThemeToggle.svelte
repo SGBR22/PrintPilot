@@ -50,9 +50,9 @@
 
   button {
     padding: 6px 10px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
+    font-family: var(--pp-label-font);
+    font-size: 11px;
+    letter-spacing: var(--pp-label-tracking);
     color: var(--pp-ink-muted);
     border-right: 1px solid var(--pp-line);
     transition: background var(--pp-transition), color var(--pp-transition);
