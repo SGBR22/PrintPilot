@@ -186,7 +186,8 @@
   min-width: 0;
   min-height: 0;
   border: var(--pp-card-border);
-    box-shadow: var(--pp-shadow);
+  box-shadow: var(--pp-shadow);
+  backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   overflow: hidden;
@@ -710,7 +711,8 @@
   gap: var(--pp-space-3);
   padding: var(--pp-space-3);
   border: var(--pp-card-border);
-    box-shadow: var(--pp-shadow);
+  box-shadow: var(--pp-shadow);
+  backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;

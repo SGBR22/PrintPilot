@@ -13,8 +13,16 @@
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
 
-  const NAME_KEYS = { atlas: 'palette.atlas.name', nothing: 'palette.nothing.name' } as const;
-  const DESC_KEYS = { atlas: 'palette.atlas.desc', nothing: 'palette.nothing.desc' } as const;
+  const NAME_KEYS = {
+    atlas: 'palette.atlas.name',
+    nothing: 'palette.nothing.name',
+    glass: 'palette.glass.name',
+  } as const;
+  const DESC_KEYS = {
+    atlas: 'palette.atlas.desc',
+    nothing: 'palette.nothing.desc',
+    glass: 'palette.glass.desc',
+  } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);
 
@@ -100,6 +108,7 @@
     background: var(--pp-surface);
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
     transition:
       transform var(--pp-motion-fast) var(--pp-ease),
@@ -149,7 +158,7 @@
     padding: 8px;
     overflow: hidden;
     color: var(--pp-ink);
-    background: var(--pp-bg);
+    background: var(--pp-wallpaper), var(--pp-bg);
     border: 1px solid var(--pp-line);
     border-radius: var(--pp-radius-sm);
   }
@@ -182,6 +191,22 @@
     background: var(--pp-line-strong);
   }
 
+  /* В «Стекле» полоска окна — светофор. */
+  .mock[data-palette='glass'] .mock__bar span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--pp-traffic-close);
+  }
+
+  .mock[data-palette='glass'] .mock__bar span:nth-child(2) {
+    background: var(--pp-traffic-min);
+  }
+
+  .mock[data-palette='glass'] .mock__bar span:nth-child(3) {
+    background: var(--pp-traffic-max);
+  }
+
   .mock__card {
     display: flex;
     flex-direction: column;
@@ -190,6 +215,7 @@
     background: var(--pp-surface);
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius-sm);
   }
 

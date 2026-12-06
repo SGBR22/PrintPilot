@@ -28,7 +28,7 @@
   .shell {
     display: flex;
     height: 100%;
-    background: var(--pp-bg);
+    background: var(--pp-wallpaper), var(--pp-bg);
     color: var(--pp-ink);
   }
 

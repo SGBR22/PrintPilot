@@ -37,6 +37,11 @@ describe('палитра', () => {
     expect(readCachedPalette()).toBe('nothing');
   });
 
+  it('кэширует палитру «Стекло»', () => {
+    stubStorage({ 'pp.palette': 'glass' });
+    expect(readCachedPalette()).toBe('glass');
+  });
+
   it('неизвестное или пустое значение в кэше — нейтральная палитра', () => {
     stubStorage({ 'pp.palette': 'neon' });
     expect(readCachedPalette()).toBe('atlas');

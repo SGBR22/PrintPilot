@@ -6,7 +6,7 @@
  * (`data-theme`) — светлый или тёмный вариант палитры. Селекторы не привязаны
  * к `:root`: элемент с парой `data-palette` + `data-theme` рисует себя в этой
  * палитре и режиме — на этом держится предпросмотр тем в настройках. Порядок
- * блоков важен: тёмный «Атлас» идёт до Nothing, чтобы Nothing его перекрывал.
+ * блоков важен: тёмный «Атлас» идёт до Nothing и «Стекла», чтобы они его перекрывали.
  */
 
 :root {
@@ -308,6 +308,170 @@
   --pp-data-3: #8d8d89;
   --pp-data-4: #cbcbc7;
   --pp-data-5: #6b6b68;
+}
+
+/* --- Палитра «Стекло»: матовое стекло поверх мягких обоев, как в macOS ---
+   Поверхности полупрозрачные; `--pp-surface-opaque` — поверхность над самым
+   тёмным (в тёмном режиме — самым светлым) участком обоев: по нему считается
+   контраст, и он же служит сплошной подложкой там, где стекло не нужно. */
+
+[data-palette='glass'] {
+  color-scheme: light;
+
+  --pp-wall-1: #cfe3ff;
+  --pp-wall-2: #ffe0cc;
+  --pp-wall-3: #c8f0e6;
+  --pp-wallpaper:
+    radial-gradient(at 8% 6%, var(--pp-wall-1) 0, transparent 52%),
+    radial-gradient(at 92% 12%, var(--pp-wall-2) 0, transparent 46%),
+    radial-gradient(at 64% 96%, var(--pp-wall-3) 0, transparent 54%);
+  --pp-glass-blur: saturate(180%) blur(28px);
+
+  --pp-bg: #eef2f8;
+  --pp-bg-grid: transparent;
+  --pp-surface: rgba(255, 255, 255, 0.62);
+  --pp-surface-opaque: #edf4ff;
+  --pp-surface-2: rgba(0, 0, 0, 0.05);
+  --pp-surface-inverse: #1d1d1f;
+
+  --pp-ink: #1d1d1f;
+  --pp-ink-soft: #3a3a3f;
+  --pp-ink-muted: #5f5f66;
+  --pp-ink-inverse: #f5f5f7;
+  --pp-muted: var(--pp-ink-muted);
+
+  --pp-line: rgba(0, 0, 0, 0.08);
+  --pp-line-strong: rgba(0, 0, 0, 0.18);
+
+  --pp-accent: #0062c9;
+  --pp-accent-soft: rgba(0, 122, 255, 0.14);
+  --pp-accent-ink: #ffffff;
+
+  --pp-danger: #c4262e;
+  --pp-danger-soft: rgba(255, 59, 48, 0.12);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #1f8a3b;
+  --pp-success-soft: rgba(40, 205, 65, 0.16);
+  --pp-warning: #a86400;
+  --pp-warning-soft: rgba(255, 184, 0, 0.18);
+
+  --pp-data-1: #0062c9;
+  --pp-data-2: #1f8a3b;
+  --pp-data-3: #c45f00;
+  --pp-data-4: #0f7c86;
+  --pp-data-5: #c4262e;
+
+  --pp-traffic-close: #ff5f57;
+  --pp-traffic-min: #febc2e;
+  --pp-traffic-max: #28c840;
+
+  --pp-font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-data: var(--pp-font-ui);
+  --pp-num-features: 'tnum' 1, 'cv11' 1, 'ss01' 1;
+
+  --pp-label-transform: none;
+  --pp-label-tracking: 0;
+  --pp-tracking-label: 0;
+  --pp-label-font: var(--pp-font-ui);
+  --pp-label-size: 12.5px;
+
+  --pp-kicker-font: var(--pp-font-ui);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: 13px;
+  --pp-kicker-ink: var(--pp-ink-muted);
+
+  --pp-title-size: 34px;
+  --pp-title-weight: 700;
+  --pp-title-tracking: -0.022em;
+
+  --pp-radius-sm: 8px;
+  --pp-radius: 12px;
+  --pp-radius-lg: 16px;
+  --pp-radius-control: 7px;
+
+  --pp-card-border: 1px solid rgba(255, 255, 255, 0.6);
+  --pp-card-hover-line: rgba(255, 255, 255, 0.85);
+  --pp-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(20, 40, 80, 0.06),
+    0 10px 28px -14px rgba(20, 40, 80, 0.28);
+  --pp-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(20, 40, 80, 0.08),
+    0 16px 36px -14px rgba(20, 40, 80, 0.36);
+  --pp-ticks: 0;
+  --pp-index-display: none;
+  --pp-widget-title-size: 13px;
+  --pp-widget-title-weight: 600;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 12px 14px 4px;
+  --pp-widget-head-line: transparent;
+
+  --pp-sidebar-bg: rgba(255, 255, 255, 0.45);
+  --pp-sidebar-line: rgba(0, 0, 0, 0.07);
+  --pp-nav-active-bg: var(--pp-accent);
+  --pp-nav-active-ink: var(--pp-accent-ink);
+  --pp-nav-active-bar: transparent;
+  --pp-toggle-on: #34c759;
+  --pp-toggle-knob-on: #ffffff;
+
+  /* Движение «Стекла»: пружина с масштабом и размытием. */
+  --pp-ease-enter: var(--pp-ease-spring);
+  --pp-motion-enter: 440ms;
+  --pp-motion-page: 380ms;
+  --pp-enter-distance: 4px;
+  --pp-enter-scale: 0.96;
+  --pp-enter-blur: 8px;
+  --pp-stagger: 35ms;
+  --pp-hover-lift: -1px;
+  --pp-press-scale: 0.97;
+}
+
+[data-palette='glass'][data-theme='dark'] {
+  color-scheme: dark;
+
+  --pp-wall-1: #12294a;
+  --pp-wall-2: #33221a;
+  --pp-wall-3: #10302e;
+
+  --pp-bg: #121418;
+  --pp-surface: rgba(36, 38, 44, 0.62);
+  --pp-surface-opaque: #1d2635;
+  --pp-surface-2: rgba(255, 255, 255, 0.07);
+  --pp-surface-inverse: #f5f5f7;
+
+  --pp-ink: #f5f5f7;
+  --pp-ink-soft: #d1d1d6;
+  --pp-ink-muted: #9d9da6;
+  --pp-ink-inverse: #1d1d1f;
+
+  --pp-line: rgba(255, 255, 255, 0.09);
+  --pp-line-strong: rgba(255, 255, 255, 0.2);
+
+  --pp-accent: #4aa3ff;
+  --pp-accent-soft: rgba(74, 163, 255, 0.18);
+  --pp-accent-ink: #0b1220;
+
+  --pp-danger: #ff6961;
+  --pp-danger-soft: rgba(255, 105, 97, 0.16);
+  --pp-danger-ink: #1a0b0b;
+  --pp-success: #4cd964;
+  --pp-success-soft: rgba(76, 217, 100, 0.16);
+  --pp-warning: #ffcc4d;
+  --pp-warning-soft: rgba(255, 204, 77, 0.16);
+
+  --pp-data-1: #4aa3ff;
+  --pp-data-2: #4cd964;
+  --pp-data-3: #ffb340;
+  --pp-data-4: #5ad1d6;
+  --pp-data-5: #ff6961;
+
+  --pp-card-border: 1px solid rgba(255, 255, 255, 0.1);
+  --pp-card-hover-line: rgba(255, 255, 255, 0.18);
+  --pp-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3),
+    0 12px 32px -14px rgba(0, 0, 0, 0.6);
+  --pp-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 4px rgba(0, 0, 0, 0.35),
+    0 18px 40px -14px rgba(0, 0, 0, 0.7);
+
+  --pp-sidebar-bg: rgba(30, 32, 38, 0.5);
+  --pp-sidebar-line: rgba(255, 255, 255, 0.07);
 }
 
 /* Единое появление: характер задают токены палитры. */

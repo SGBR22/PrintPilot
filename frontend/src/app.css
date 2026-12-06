@@ -15,7 +15,8 @@ body {
 }
 
 html {
-  background: var(--pp-bg);
+  background: var(--pp-wallpaper), var(--pp-bg);
+  background-attachment: fixed;
   color: var(--pp-ink);
   font-family: var(--pp-font-ui);
   font-feature-settings: var(--pp-num-features);
@@ -276,6 +277,7 @@ ol {
 
 /* Модальные окна: появление в характере палитры, фон за окном слегка размыт. */
 dialog[open] {
+  backdrop-filter: var(--pp-glass-blur);
   animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
 }
 

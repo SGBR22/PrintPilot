@@ -32,6 +32,8 @@
     "palette.atlas.desc": "Warm paper, serif headings, soft layers and a terracotta accent.",
     "palette.nothing.name": "Nothing",
     "palette.nothing.desc": "Monochrome, red accent and mono caps labels.",
+    "palette.glass.name": "Glass",
+    "palette.glass.desc": "Frosted glass over a soft wallpaper, system blue and a macOS-style window frame.",
     "palette.preview.nozzle": "Nozzle",
     "palette.preview.start": "Start",
     "whatsNew.kicker": "Update",

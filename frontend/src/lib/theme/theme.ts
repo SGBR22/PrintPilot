@@ -78,7 +78,7 @@ export function applyPalette(palette: Palette, root: HTMLElement = document.docu
 /** Палитра из кэша; неизвестное значение считается нейтральной палитрой. */
 export function readCachedPalette(): Palette {
   const raw = readKey(PALETTE_STORAGE_KEY);
-  return raw === 'nothing' ? 'nothing' : 'atlas';
+  return raw === 'nothing' || raw === 'glass' ? raw : 'atlas';
 }
 
 /** Стартовая инициализация до монтирования интерфейса. */

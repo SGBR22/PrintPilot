@@ -88,6 +88,8 @@ pub enum Palette {
     Atlas,
     /// Фирменная палитра в стиле Nothing.
     Nothing,
+    /// Матовое стекло в духе macOS.
+    Glass,
 }
 
 impl Palette {
@@ -97,6 +99,7 @@ impl Palette {
         match self {
             Self::Atlas => "atlas",
             Self::Nothing => "nothing",
+            Self::Glass => "glass",
         }
     }
 
@@ -106,6 +109,7 @@ impl Palette {
         match value {
             "atlas" => Some(Self::Atlas),
             "nothing" => Some(Self::Nothing),
+            "glass" => Some(Self::Glass),
             _ => None,
         }
     }
@@ -270,7 +274,7 @@ impl Settings {
                     // "neutral" хранили dev-сборки 0.5.0 до переименования в «Атлас».
                     let raw = if raw == "neutral" { "atlas" } else { raw };
                     settings.palette = Palette::parse(raw).ok_or_else(|| {
-                        invalid(key, "expected one of: atlas, nothing".to_owned())
+                        invalid(key, "expected one of: atlas, nothing, glass".to_owned())
                     })?;
                 }
                 KEY_WHATS_NEW_SEEN => {
@@ -511,6 +515,9 @@ mod tests {
         let patch: SettingsPatch =
             serde_json::from_str(r#"{"palette":"nothing"}"#).expect("valid patch");
         assert_eq!(patch.palette, Some(Palette::Nothing));
+        let glass: SettingsPatch =
+            serde_json::from_str(r#"{"palette":"glass"}"#).expect("glass patch");
+        assert_eq!(glass.palette, Some(Palette::Glass));
         entries.insert(KEY_PALETTE.to_owned(), Value::from("neutral"));
         let stored = Settings::from_entries(&entries).expect("legacy value loads");
         assert_eq!(stored.palette, Palette::Atlas);

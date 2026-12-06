@@ -126,6 +126,7 @@
     background: var(--pp-surface);
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
     transition: border-color var(--pp-transition);
   }

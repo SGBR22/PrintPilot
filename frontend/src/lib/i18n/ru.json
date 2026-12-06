@@ -32,6 +32,8 @@
     "palette.atlas.desc": "Тёплая бумага, заголовки с засечками, мягкие слои и терракотовый акцент.",
     "palette.nothing.name": "Nothing",
     "palette.nothing.desc": "Монохром, красный акцент и подписи моно-капсом.",
+    "palette.glass.name": "Стекло",
+    "palette.glass.desc": "Матовое стекло поверх мягких обоев, системный синий и своя рамка окна, как в macOS.",
     "palette.preview.nozzle": "Сопло",
     "palette.preview.start": "Старт",
     "whatsNew.kicker": "Обновление",

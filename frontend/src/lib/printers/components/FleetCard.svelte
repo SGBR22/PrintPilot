@@ -75,6 +75,7 @@
     background: var(--pp-surface);
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius-lg);
     padding: var(--pp-space-3);
     min-width: 0;

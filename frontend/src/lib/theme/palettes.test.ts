@@ -22,11 +22,20 @@ function block(selector: string): Record<string, string> {
 
 const atlasLight = block(":root,\n[data-palette='atlas']");
 const nothingLight = block("[data-palette='nothing']");
+const glassLight = block("[data-palette='glass']");
+const glassDark = { ...glassLight, ...block("[data-palette='glass'][data-theme='dark']") };
+
+/** У «Стекла» поверхность полупрозрачна: контраст считается по её сплошному эквиваленту. */
+function opaque(tokens: Record<string, string>): Record<string, string> {
+  return { ...tokens, '--pp-surface': tokens['--pp-surface-opaque']! };
+}
 const PALETTES = {
   'atlas/light': atlasLight,
   'atlas/dark': { ...atlasLight, ...block("[data-theme='dark']") },
   'nothing/light': nothingLight,
   'nothing/dark': { ...nothingLight, ...block("[data-palette='nothing'][data-theme='dark']") },
+  'glass/light': opaque(glassLight),
+  'glass/dark': opaque(glassDark),
 } as const;
 
 function channel(value: number): number {
@@ -101,5 +110,16 @@ describe('палитра «Атлас»', () => {
   it.each(['atlas/light', 'atlas/dark'] as const)('основной текст %s — не ниже 7:1', (name) => {
     const tokens = PALETTES[name];
     expect(contrast(tokens['--pp-ink']!, tokens['--pp-bg']!)).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe('палитра «Стекло»', () => {
+  it.each(['glass/light', 'glass/dark'] as const)('текст читается прямо на обоях %s', (name) => {
+    const tokens = PALETTES[name] as Record<string, string>;
+    for (const wall of ['--pp-wall-1', '--pp-wall-2', '--pp-wall-3']) {
+      expect(tokens[wall], wall).toBeDefined();
+      expect(contrast(tokens['--pp-ink']!, tokens[wall]!), wall).toBeGreaterThanOrEqual(7);
+      expect(contrast(tokens['--pp-ink-muted']!, tokens[wall]!), wall).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

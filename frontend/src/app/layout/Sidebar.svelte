@@ -114,6 +114,7 @@
     flex: none;
     padding: var(--pp-space-5) var(--pp-space-4);
     background: var(--pp-sidebar-bg);
+    backdrop-filter: var(--pp-glass-blur);
     border-right: 1px solid var(--pp-sidebar-line);
     transition: width var(--pp-transition);
   }
