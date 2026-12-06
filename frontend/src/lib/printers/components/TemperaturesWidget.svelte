@@ -219,7 +219,7 @@
     background: transparent;
     color: var(--pp-ink);
     text-align: center;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 22px;
     font-variant-numeric: tabular-nums;
     appearance: textfield;
@@ -238,13 +238,13 @@
   }
 
   .dial__actual {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
   .dial__hint {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
@@ -267,7 +267,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: var(--pp-space-2);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }

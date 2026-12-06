@@ -67,12 +67,13 @@
   });
 
   const xTicks = $derived(timeLabels(thinned, 4));
+  // Цвета серий берутся из палитры темы (`--pp-data-*`).
   const palette = [
-    'var(--pp-accent)',
-    'var(--pp-ink)',
-    'var(--pp-ink-soft)',
-    'var(--pp-ink-muted)',
-    'var(--pp-line-strong)',
+    'var(--pp-data-2)',
+    'var(--pp-data-1)',
+    'var(--pp-data-3)',
+    'var(--pp-data-4)',
+    'var(--pp-data-5)',
   ];
   const colorFor = (key: string) => palette[Math.max(0, selectedKeys.indexOf(key)) % palette.length];
 
@@ -265,7 +266,7 @@
   }
 
   .chart__window {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
@@ -341,7 +342,7 @@
   }
 
   .panel__unit {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
@@ -357,7 +358,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
@@ -385,7 +386,7 @@
     flex-direction: column-reverse;
     justify-content: space-between;
     align-items: flex-end;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     line-height: 1;
     color: var(--pp-ink-muted);
@@ -422,7 +423,7 @@
     display: flex;
     justify-content: space-between;
     padding-inline-start: 34px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }

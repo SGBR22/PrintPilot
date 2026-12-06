@@ -40,12 +40,12 @@
   }
 
   .status[data-status='online'] .status__dot {
-    background: var(--pp-ink);
-    border-color: var(--pp-ink);
+    background: var(--pp-success);
+    border-color: var(--pp-success);
   }
 
   .status[data-status='online'] {
-    color: var(--pp-ink);
+    color: var(--pp-success);
   }
 
   .status[data-status='offline'] .status__dot {

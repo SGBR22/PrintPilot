@@ -245,7 +245,7 @@
     align-items: center;
     gap: var(--pp-space-2);
     margin-inline-start: auto;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 12px;
   }
 
@@ -323,7 +323,7 @@
   }
 
   .library__code {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--pp-ink-muted);

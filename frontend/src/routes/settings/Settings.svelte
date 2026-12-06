@@ -404,7 +404,8 @@
   .panel {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
     background: var(--pp-surface);
   }
@@ -605,7 +606,7 @@
 
   .progress__text {
     flex: none;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-soft);
     font-variant-numeric: tabular-nums;
@@ -618,7 +619,7 @@
   }
 
   .updateDetails {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     overflow-wrap: anywhere;
   }

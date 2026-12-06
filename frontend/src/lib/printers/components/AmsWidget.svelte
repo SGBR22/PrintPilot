@@ -229,7 +229,7 @@
   }
 
   .ams__meta {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.04em;
     color: var(--pp-ink-muted);
@@ -259,7 +259,7 @@
 
   .ams__units button {
     font: inherit;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.08em;
     padding: 2px 6px;
@@ -347,13 +347,13 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink);
   }
 
   .bay__remain {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
@@ -487,7 +487,7 @@
     grid-template-columns: auto 1fr;
     gap: 1px 10px;
     margin: 0;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
   }
 

@@ -124,7 +124,8 @@
     gap: var(--pp-space-3);
     padding: var(--pp-space-4);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
     transition: border-color var(--pp-transition);
   }
@@ -262,7 +263,7 @@
     align-items: baseline;
     gap: var(--pp-space-2);
     font-size: 11px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
   }
 
   dt {

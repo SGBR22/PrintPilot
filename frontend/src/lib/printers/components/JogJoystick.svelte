@@ -175,11 +175,12 @@
     align-items: center;
     justify-content: center;
     gap: 1px;
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     background: var(--pp-surface);
     color: var(--pp-ink);
     cursor: pointer;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.06em;
     transition:
@@ -256,7 +257,7 @@
   .joy__step {
     position: absolute;
     bottom: 46px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-muted);
     letter-spacing: 0.06em;

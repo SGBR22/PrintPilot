@@ -110,7 +110,8 @@
       'minus track plus';
     align-items: center;
     gap: 6px 10px;
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     padding: 8px 10px;
     background: var(--pp-surface);
   }
@@ -127,7 +128,7 @@
   .bed__step {
     grid-area: step;
     justify-self: end;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-muted);
   }
@@ -138,7 +139,7 @@
     border: 1px solid var(--pp-line);
     background: var(--pp-bg);
     color: var(--pp-ink);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     cursor: pointer;
   }

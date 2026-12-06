@@ -165,7 +165,7 @@
 
   .camera__state {
     color: var(--pp-ink-muted);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: var(--pp-text-small);
     text-align: center;
     padding: var(--pp-space-3);

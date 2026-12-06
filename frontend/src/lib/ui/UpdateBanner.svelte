@@ -105,7 +105,7 @@
   }
 
   .banner__meta {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
@@ -158,7 +158,7 @@
   }
 
   .banner__progressText {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-soft);
     font-variant-numeric: tabular-nums;

@@ -44,7 +44,7 @@
   .segmented {
     display: inline-flex;
     border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius-sm);
+    border-radius: var(--pp-radius-control);
     overflow: hidden;
   }
 

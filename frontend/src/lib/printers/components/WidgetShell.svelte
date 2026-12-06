@@ -72,7 +72,8 @@
     min-height: 0;
     height: 100%;
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
     overflow: hidden;
     animation: widget-in 240ms var(--pp-ease) both;
@@ -145,10 +146,11 @@
   }
 
   .widget__index {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
+    display: var(--pp-index-display, revert);
   }
 
   .widget__title {
@@ -165,10 +167,11 @@
   }
 
   .widget__code {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--pp-ink-muted);
+    display: var(--pp-index-display, revert);
   }
 
   .widget__remove {
@@ -178,7 +181,7 @@
     place-items: center;
     border: 1px solid var(--pp-line-strong);
     border-radius: 50%;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 13px;
     line-height: 1;
   }

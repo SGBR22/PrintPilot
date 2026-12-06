@@ -130,7 +130,7 @@
   }
 
   .fan__value {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     color: var(--pp-ink-muted);
     min-width: 3.2ch;

@@ -36,7 +36,7 @@
     gap: var(--pp-space-2);
     padding: var(--pp-space-2) var(--pp-space-4);
     border: 1px solid var(--pp-line-strong);
-    border-radius: var(--pp-radius-sm);
+    border-radius: var(--pp-radius-control);
     font-family: var(--pp-label-font);
     font-size: 12px;
     letter-spacing: var(--pp-label-tracking);

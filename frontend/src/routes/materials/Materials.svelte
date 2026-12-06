@@ -306,7 +306,7 @@
   }
 
   .stat__value {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-variant-numeric: tabular-nums;
     font-size: 20px;
     line-height: 1.1;
@@ -422,7 +422,7 @@
     padding: 4px 9px;
     border: 1px solid var(--pp-line);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.06em;
     color: var(--pp-ink-muted);

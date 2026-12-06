@@ -34,9 +34,10 @@
 }
 
 .pp-workspace__title {
-  font-size: clamp(24px, 2.2vw, 32px);
-  font-weight: 500;
-  letter-spacing: -0.025em;
+  font-family: var(--pp-font-display);
+  font-size: clamp(24px, 2.2vw, var(--pp-title-size));
+  font-weight: var(--pp-title-weight);
+  letter-spacing: var(--pp-title-tracking);
   line-height: 1.1;
 }
 
@@ -191,15 +192,19 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--pp-line);
+  border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   overflow: hidden;
-  transition: border-color var(--pp-motion-base) var(--pp-ease);
+  transition:
+    border-color var(--pp-motion-base) var(--pp-ease),
+    box-shadow var(--pp-motion-base) var(--pp-ease);
 }
 
 .pp-widget:hover {
-  border-color: var(--pp-line-strong);
+  border-color: var(--pp-card-hover-line);
+  box-shadow: var(--pp-shadow-hover);
 }
 
 /* Угловые засечки: приборная рамка, а не ещё одна карточка. */
@@ -233,7 +238,7 @@
 .pp-widget:hover::after,
 .pp-widget.is-editing::before,
 .pp-widget.is-editing::after {
-  opacity: 0.55;
+  opacity: calc(0.55 * var(--pp-ticks));
 }
 
 .pp-widget.is-editing {
@@ -246,12 +251,13 @@
   gap: var(--pp-space-2);
   flex: none;
   min-height: 38px;
-  padding: 7px 10px 7px 0;
-  border-bottom: 1px solid var(--pp-line);
+  padding: var(--pp-widget-head-pad);
+  border-bottom: 1px solid var(--pp-widget-head-line);
 }
 
 .pp-widget__head::before {
   content: '';
+  display: var(--pp-index-display, revert);
   width: 2px;
   height: 14px;
   flex: none;
@@ -267,14 +273,16 @@
 .pp-widget__index {
   flex: none;
   padding-left: 8px;
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--pp-ink-muted);
   font-variant-numeric: tabular-nums;
+  display: var(--pp-index-display, revert);
 }
 
 .pp-widget__label {
+  display: var(--pp-index-display, revert);
   font-family: var(--pp-label-font);
   font-size: var(--pp-label-size);
   letter-spacing: var(--pp-label-tracking);
@@ -284,8 +292,9 @@
 }
 
 .pp-widget__title {
-  font-size: 12px;
-  color: var(--pp-ink-soft);
+  font-size: var(--pp-widget-title-size);
+  font-weight: var(--pp-widget-title-weight);
+  color: var(--pp-widget-title-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -447,7 +456,7 @@
 }
 
 .pp-w-value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--pp-ink-soft);
@@ -485,7 +494,7 @@
 }
 
 .pp-w-hero__num {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
   line-height: 0.84;
@@ -495,14 +504,14 @@
 }
 
 .pp-w-hero__unit {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 12px;
   color: var(--pp-ink-muted);
   padding-bottom: 5px;
 }
 
 .pp-w-num {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
   line-height: 1;
@@ -532,7 +541,7 @@
 }
 
 .pp-w-empty__mark {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-size: clamp(24px, 3.2vw, 38px);
   line-height: 0.9;
   letter-spacing: -0.05em;
@@ -705,7 +714,8 @@
   grid-template-columns: 104px 1fr;
   gap: var(--pp-space-3);
   padding: var(--pp-space-3);
-  border: 1px solid var(--pp-line);
+  border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   animation: lib-card-in var(--pp-motion-slow) var(--pp-ease-out) both;
@@ -932,7 +942,7 @@
   padding: 4px 8px;
   border: 1px solid var(--pp-line);
   border-radius: 999px;
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
@@ -1050,7 +1060,7 @@
 }
 
 .pp-spool-option__value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   color: var(--pp-ink-muted);
 }
@@ -1064,7 +1074,7 @@
 
 .pp-unit-toggle button {
   padding: 6px 12px;
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
@@ -1084,7 +1094,7 @@
   border-radius: var(--pp-radius-sm);
   background: var(--pp-bg);
   color: var(--pp-ink);
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 14px;
 }
 

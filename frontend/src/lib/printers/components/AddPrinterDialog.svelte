@@ -321,7 +321,7 @@
     place-items: center;
     border: 1px solid var(--pp-line-strong);
     border-radius: 50%;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 16px;
   }
 

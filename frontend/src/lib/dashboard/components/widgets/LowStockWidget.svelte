@@ -149,7 +149,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 13px;
     color: var(--pp-ink);
@@ -221,7 +221,7 @@
   }
 
   .low__percent {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 12px;
     color: var(--pp-danger);
@@ -229,7 +229,7 @@
   }
 
   .low__grams {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     text-align: right;

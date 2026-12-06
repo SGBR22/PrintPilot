@@ -113,8 +113,8 @@
     width: var(--pp-sidebar-width);
     flex: none;
     padding: var(--pp-space-5) var(--pp-space-4);
-    background: var(--pp-surface);
-    border-right: 1px solid var(--pp-line);
+    background: var(--pp-sidebar-bg);
+    border-right: 1px solid var(--pp-sidebar-line);
     transition: width var(--pp-transition);
   }
 
@@ -156,7 +156,7 @@
   }
 
   .brand__sub {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.3em;
     color: var(--pp-ink-muted);
@@ -173,7 +173,7 @@
     align-items: center;
     gap: var(--pp-space-3);
     padding: 10px var(--pp-space-3);
-    border-radius: var(--pp-radius-sm);
+    border-radius: var(--pp-radius-control);
     color: var(--pp-ink-soft);
     border-left: 2px solid transparent;
     transition: background var(--pp-transition), color var(--pp-transition);
@@ -186,9 +186,9 @@
   }
 
   .nav a.active {
-    color: var(--pp-ink);
-    background: var(--pp-surface-2);
-    border-left-color: var(--pp-accent);
+    color: var(--pp-nav-active-ink);
+    background: var(--pp-nav-active-bg);
+    border-left-color: var(--pp-nav-active-bar);
   }
 
   svg {

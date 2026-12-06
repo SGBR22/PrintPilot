@@ -60,7 +60,7 @@
     padding: 5px 8px;
     border: 1px solid var(--pp-line);
     border-radius: var(--pp-radius-sm);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.04em;
     text-align: start;

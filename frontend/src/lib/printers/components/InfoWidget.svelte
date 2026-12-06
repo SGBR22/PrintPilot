@@ -60,7 +60,7 @@
 
   dd {
     margin: 0;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

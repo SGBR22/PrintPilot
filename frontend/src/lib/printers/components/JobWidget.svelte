@@ -149,7 +149,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 17px;
     font-variant-numeric: tabular-nums;
   }
@@ -189,7 +189,7 @@
   }
 
   .job__state {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 15px;
     letter-spacing: 0.04em;
   }
@@ -248,7 +248,7 @@
 
   .job__stats dd {
     margin: 0;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
   }

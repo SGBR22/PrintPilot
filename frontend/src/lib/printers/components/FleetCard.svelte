@@ -73,7 +73,8 @@
     flex-direction: column;
     gap: var(--pp-space-2);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius-lg);
     padding: var(--pp-space-3);
     min-width: 0;
@@ -179,7 +180,7 @@
   }
 
   .fleet-card__percent {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 20px;
     font-variant-numeric: tabular-nums;
   }
@@ -204,14 +205,14 @@
     display: flex;
     gap: var(--pp-space-3);
     flex-wrap: wrap;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
   .fleet-card__job {
     grid-area: job;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     white-space: nowrap;

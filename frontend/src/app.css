@@ -18,6 +18,7 @@ html {
   background: var(--pp-bg);
   color: var(--pp-ink);
   font-family: var(--pp-font-ui);
+  font-feature-settings: var(--pp-num-features);
   font-size: var(--pp-text-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -90,6 +91,45 @@ ol {
   color: var(--pp-ink-muted);
 }
 
+/* Надпись над заголовком страницы: в «Атласе» — курсив с засечками. */
+.pp-page__header > .pp-label,
+.pp-workspace__heading > .pp-label {
+  font-family: var(--pp-kicker-font);
+  font-style: var(--pp-kicker-style);
+  font-size: var(--pp-kicker-size);
+  color: var(--pp-kicker-ink);
+}
+
+/* Статус-таблетка: цвет из смысловых токенов палитры. */
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--pp-radius-control);
+  font-size: var(--pp-label-size);
+  font-family: var(--pp-label-font);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
+  color: var(--pp-ink-soft);
+  background: var(--pp-surface-2);
+}
+
+.pp-chip[data-tone='success'] {
+  color: var(--pp-success);
+  background: var(--pp-success-soft);
+}
+
+.pp-chip[data-tone='warning'] {
+  color: var(--pp-warning);
+  background: var(--pp-warning-soft);
+}
+
+.pp-chip[data-tone='danger'] {
+  color: var(--pp-danger);
+  background: var(--pp-danger-soft);
+}
+
 .pp-mono {
   font-family: var(--pp-font-mono);
   font-variant-numeric: tabular-nums;
@@ -101,7 +141,7 @@ ol {
 }
 
 .pp-value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 14px;
   color: var(--pp-ink);
   overflow-wrap: anywhere;
@@ -134,9 +174,10 @@ ol {
 }
 
 .pp-page__title {
-  font-size: 30px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-family: var(--pp-font-display);
+  font-size: var(--pp-title-size);
+  font-weight: var(--pp-title-weight);
+  letter-spacing: var(--pp-title-tracking);
 }
 
 .pp-page__subtitle {

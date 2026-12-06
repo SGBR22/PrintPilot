@@ -33,12 +33,13 @@
     gap: var(--pp-space-4);
     padding: var(--pp-space-5);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
   }
 
   .card--accent {
-    border-color: var(--pp-line-strong);
+    border-color: var(--pp-card-hover-line);
     background:
       radial-gradient(var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 14px 14px,
       var(--pp-surface);

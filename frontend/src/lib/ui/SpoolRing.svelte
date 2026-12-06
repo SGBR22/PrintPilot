@@ -148,7 +148,7 @@
   }
 
   .ring__percent {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-variant-numeric: tabular-nums;
     font-size: calc(var(--ring-size) * 0.175);
     line-height: 1;
@@ -163,7 +163,7 @@
   }
 
   .ring__grams {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 11px;
     color: var(--pp-ink-soft);
