@@ -124,7 +124,9 @@
     gap: var(--pp-space-3);
     padding: var(--pp-space-4);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
     transition: border-color var(--pp-transition);
   }
@@ -161,7 +163,7 @@
     width: 12px;
     height: 12px;
     border: 1px solid var(--pp-line-strong);
-    border-radius: 2px;
+    border-radius: var(--pp-radius-sm);
     background: var(--swatch);
   }
 
@@ -196,8 +198,8 @@
   }
 
   .spool__action--danger:hover {
-    color: var(--pp-accent);
-    border-color: var(--pp-accent);
+    color: var(--pp-danger);
+    border-color: var(--pp-danger);
   }
 
   .spool__action svg {
@@ -262,14 +264,14 @@
     align-items: baseline;
     gap: var(--pp-space-2);
     font-size: 11px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
   }
 
   dt {
     color: var(--pp-ink-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: 9px;
+    text-transform: var(--pp-label-transform);
+    letter-spacing: var(--pp-label-tracking);
+    font-size: var(--pp-label-size);
   }
 
   dd {
@@ -285,10 +287,10 @@
     margin-top: auto;
     padding-top: var(--pp-space-2);
     border-top: 1px solid var(--pp-line);
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-accent);
   }
 

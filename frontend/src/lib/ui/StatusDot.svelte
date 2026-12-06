@@ -23,10 +23,10 @@
     display: inline-flex;
     align-items: center;
     gap: var(--pp-space-2);
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: var(--pp-tracking-label);
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     white-space: nowrap;
   }
@@ -40,21 +40,21 @@
   }
 
   .status[data-status='online'] .status__dot {
-    background: var(--pp-ink);
-    border-color: var(--pp-ink);
+    background: var(--pp-success);
+    border-color: var(--pp-success);
   }
 
   .status[data-status='online'] {
-    color: var(--pp-ink);
+    color: var(--pp-success);
   }
 
   .status[data-status='offline'] .status__dot {
-    border-color: var(--pp-accent);
-    background: var(--pp-accent-soft);
+    border-color: var(--pp-danger);
+    background: var(--pp-danger-soft);
   }
 
   .status[data-status='offline'] {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .status[data-status='connecting'] .status__dot {

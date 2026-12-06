@@ -34,9 +34,10 @@
 }
 
 .pp-workspace__title {
-  font-size: clamp(24px, 2.2vw, 32px);
-  font-weight: 500;
-  letter-spacing: -0.025em;
+  font-family: var(--pp-font-display);
+  font-size: clamp(24px, 2.2vw, var(--pp-title-size));
+  font-weight: var(--pp-title-weight);
+  letter-spacing: var(--pp-title-tracking);
   line-height: 1.1;
 }
 
@@ -121,15 +122,8 @@
   min-width: 0;
   min-height: 0;
   z-index: 1;
-  animation: cell-in var(--pp-motion-slow) var(--pp-ease-out) both;
-  animation-delay: calc(var(--enter, 0) * 36ms);
-}
-
-@keyframes cell-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
 }
 
 .pp-board__cell.is-dragging {
@@ -191,15 +185,22 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--pp-line);
+  border: var(--pp-card-border);
+  box-shadow: var(--pp-shadow);
+  backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
   overflow: hidden;
-  transition: border-color var(--pp-motion-base) var(--pp-ease);
+  transition:
+    border-color var(--pp-motion-base) var(--pp-ease),
+    box-shadow var(--pp-motion-base) var(--pp-ease),
+    transform var(--pp-motion-base) var(--pp-ease);
 }
 
 .pp-widget:hover {
-  border-color: var(--pp-line-strong);
+  border-color: var(--pp-card-hover-line);
+  box-shadow: var(--pp-shadow-hover);
+  transform: translateY(var(--pp-hover-lift));
 }
 
 /* Угловые засечки: приборная рамка, а не ещё одна карточка. */
@@ -233,7 +234,7 @@
 .pp-widget:hover::after,
 .pp-widget.is-editing::before,
 .pp-widget.is-editing::after {
-  opacity: 0.55;
+  opacity: calc(0.55 * var(--pp-ticks));
 }
 
 .pp-widget.is-editing {
@@ -246,12 +247,13 @@
   gap: var(--pp-space-2);
   flex: none;
   min-height: 38px;
-  padding: 7px 10px 7px 0;
-  border-bottom: 1px solid var(--pp-line);
+  padding: var(--pp-widget-head-pad);
+  border-bottom: 1px solid var(--pp-widget-head-line);
 }
 
 .pp-widget__head::before {
   content: '';
+  display: var(--pp-index-display, revert);
   width: 2px;
   height: 14px;
   flex: none;
@@ -267,25 +269,28 @@
 .pp-widget__index {
   flex: none;
   padding-left: 8px;
-  font-family: var(--pp-font-mono);
-  font-size: 9px;
+  font-family: var(--pp-font-data);
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--pp-ink-muted);
   font-variant-numeric: tabular-nums;
+  display: var(--pp-index-display, revert);
 }
 
 .pp-widget__label {
-  font-family: var(--pp-font-mono);
-  font-size: 10px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  display: var(--pp-index-display, revert);
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-muted);
   white-space: nowrap;
 }
 
 .pp-widget__title {
-  font-size: 12px;
-  color: var(--pp-ink-soft);
+  font-size: var(--pp-widget-title-size);
+  font-weight: var(--pp-widget-title-weight);
+  color: var(--pp-widget-title-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,8 +336,8 @@
 }
 
 .pp-widget__tool--danger:hover {
-  color: var(--pp-accent);
-  border-color: var(--pp-accent);
+  color: var(--pp-danger);
+  border-color: var(--pp-danger);
 }
 
 .pp-widget__tool svg {
@@ -368,10 +373,10 @@
   margin-inline: -14px;
   padding: 7px 14px 8px;
   border-top: 1px solid var(--pp-line);
-  font-family: var(--pp-font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -387,7 +392,7 @@
 }
 
 .pp-widget__strip[data-state='alert'] .pp-widget__strip-dot {
-  background: var(--pp-accent);
+  background: var(--pp-danger);
   animation: dot-pulse 1.8s var(--pp-ease) infinite;
 }
 
@@ -438,16 +443,16 @@
 /* --- Типографика содержимого --- */
 
 .pp-w-caption {
-  font-family: var(--pp-font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-muted);
   white-space: nowrap;
 }
 
 .pp-w-value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--pp-ink-soft);
@@ -485,7 +490,7 @@
 }
 
 .pp-w-hero__num {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
   line-height: 0.84;
@@ -495,14 +500,14 @@
 }
 
 .pp-w-hero__unit {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 12px;
   color: var(--pp-ink-muted);
   padding-bottom: 5px;
 }
 
 .pp-w-num {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
   line-height: 1;
@@ -532,7 +537,7 @@
 }
 
 .pp-w-empty__mark {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-display);
   font-size: clamp(24px, 3.2vw, 38px);
   line-height: 0.9;
   letter-spacing: -0.05em;
@@ -563,7 +568,7 @@
 
 .pp-w-offline h3 {
   font-size: 13px;
-  color: var(--pp-accent);
+  color: var(--pp-danger);
 }
 
 .pp-w-offline p {
@@ -575,10 +580,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--pp-font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-soft);
   border-bottom: 1px solid var(--pp-line-strong);
   padding-bottom: 1px;
@@ -705,23 +710,18 @@
   grid-template-columns: 104px 1fr;
   gap: var(--pp-space-3);
   padding: var(--pp-space-3);
-  border: 1px solid var(--pp-line);
+  border: var(--pp-card-border);
+  box-shadow: var(--pp-shadow);
+  backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
-  animation: lib-card-in var(--pp-motion-slow) var(--pp-ease-out) both;
-  animation-delay: calc(var(--enter, 0) * 45ms);
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
   transition: border-color var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-lib-card:hover {
   border-color: var(--pp-line-strong);
-}
-
-@keyframes lib-card-in {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
 }
 
 .pp-lib-card__body {
@@ -768,10 +768,10 @@
   padding: 6px 10px;
   border: 1px solid var(--pp-line-strong);
   border-radius: var(--pp-radius-sm);
-  font-family: var(--pp-font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-soft);
   transition: color var(--pp-motion-fast) var(--pp-ease),
     border-color var(--pp-motion-fast) var(--pp-ease);
@@ -871,7 +871,7 @@
 }
 
 .pp-profile__icon--danger:hover {
-  color: var(--pp-accent);
+  color: var(--pp-danger);
 }
 
 .pp-profile__icon:disabled {
@@ -932,7 +932,7 @@
   padding: 4px 8px;
   border: 1px solid var(--pp-line);
   border-radius: 999px;
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
@@ -1050,7 +1050,7 @@
 }
 
 .pp-spool-option__value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   color: var(--pp-ink-muted);
 }
@@ -1064,7 +1064,7 @@
 
 .pp-unit-toggle button {
   padding: 6px 12px;
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--pp-ink-muted);
@@ -1084,7 +1084,7 @@
   border-radius: var(--pp-radius-sm);
   background: var(--pp-bg);
   color: var(--pp-ink);
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 14px;
 }
 

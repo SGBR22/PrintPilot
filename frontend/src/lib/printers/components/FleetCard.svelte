@@ -73,7 +73,9 @@
     flex-direction: column;
     gap: var(--pp-space-2);
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius-lg);
     padding: var(--pp-space-3);
     min-width: 0;
@@ -111,7 +113,7 @@
     width: 2.4rem;
     height: 2.6rem;
     border: 2px solid var(--pp-ink);
-    border-radius: 4px;
+    border-radius: var(--pp-radius-sm);
   }
 
   .fleet-card__glyph::before {
@@ -151,10 +153,10 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    text-transform: var(--pp-label-transform);
+    letter-spacing: var(--pp-label-tracking);
     white-space: nowrap;
   }
 
@@ -179,7 +181,7 @@
   }
 
   .fleet-card__percent {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 20px;
     font-variant-numeric: tabular-nums;
   }
@@ -204,14 +206,14 @@
     display: flex;
     gap: var(--pp-space-3);
     flex-wrap: wrap;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
   .fleet-card__job {
     grid-area: job;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     white-space: nowrap;
@@ -221,11 +223,11 @@
 
   .fleet-card__warn {
     grid-column: 1 / -1;
-    color: var(--pp-accent);
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    color: var(--pp-danger);
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .fleet-card__foot {
@@ -240,10 +242,10 @@
     padding: 4px 10px;
     border: 1px solid var(--pp-line);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     transition: border-color var(--pp-transition), color var(--pp-transition);
   }

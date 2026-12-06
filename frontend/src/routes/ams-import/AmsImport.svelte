@@ -359,9 +359,9 @@
 
   .back {
     color: var(--pp-ink);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 0.8rem;
-    text-transform: uppercase;
+    text-transform: var(--pp-label-transform);
     text-decoration: none;
     border-bottom: 1px solid var(--pp-line-strong);
     padding-bottom: 2px;
@@ -401,9 +401,9 @@
   .notice {
     border: 1px solid var(--pp-line);
     padding: var(--pp-space-2) var(--pp-space-3);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 0.8rem;
-    text-transform: uppercase;
+    text-transform: var(--pp-label-transform);
   }
 
   .trays {
@@ -439,9 +439,9 @@
   }
 
   .tray__title {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 0.8rem;
-    text-transform: uppercase;
+    text-transform: var(--pp-label-transform);
   }
 
   .tray__material {
@@ -478,9 +478,9 @@
   }
 
   .field span {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-label-font);
     font-size: 0.75rem;
-    text-transform: uppercase;
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -495,7 +495,7 @@
   }
 
   .error {
-    color: var(--pp-accent, #d0342c);
+    color: var(--pp-danger, #d0342c);
   }
 
   .foot {

@@ -241,8 +241,8 @@
   .printer-board__cell {
     min-width: 0;
     min-height: 0;
-    animation: board-enter var(--pp-motion-base) var(--pp-ease-out) both;
-    animation-delay: calc(var(--enter) * 30ms);
+    animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+    animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
   }
 
   .printer-board__cell.is-dragging {
@@ -256,17 +256,6 @@
     background: var(--pp-accent-soft);
     border-radius: var(--pp-radius);
     pointer-events: none;
-  }
-
-  @keyframes board-enter {
-    from {
-      opacity: 0;
-      translate: 0 6px;
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

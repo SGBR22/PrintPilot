@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { routeHref } from '$app/router';
+  import { SETTINGS_TABS, settingsHref } from '$app/router';
+  import type { SettingsTab } from '$app/router';
   import type { LocaleCode } from '$lib/api/types';
   import { formatDateTime, formatMegabytes, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
@@ -14,11 +15,20 @@
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
+  import PalettePicker from '$lib/ui/PalettePicker.svelte';
   import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
 
-  let { tab = 'general' }: { tab?: 'general' | 'diagnostics' } = $props();
+  let { tab = 'appearance' }: { tab?: SettingsTab } = $props();
+
+  const TAB_KEYS = {
+    appearance: 'settings.tab.appearance',
+    interface: 'settings.tab.interface',
+    updates: 'settings.tab.updates',
+    privacy: 'settings.tab.privacy',
+    diagnostics: 'settings.tab.diagnostics',
+  } as const satisfies Record<SettingsTab, TranslationKey>;
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
   const stateLabel = $derived(
@@ -111,29 +121,24 @@
 
 <div class="pp-page">
   <header class="pp-page__header">
-    <span class="pp-label">PREFERENCES</span>
+    <span class="pp-label">{t('kicker.preferences')}</span>
     <h1 class="pp-page__title">{t('settings.title')}</h1>
     <p class="pp-page__subtitle">{t('settings.subtitle')}</p>
   </header>
 
   <nav class="tabs" aria-label={t('settings.title')}>
-    <a
-      href={routeHref('settings')}
-      class:is-active={tab === 'general'}
-      aria-current={tab === 'general' ? 'page' : undefined}
-    >
-      {t('settings.tab.general')}
-    </a>
-    <a
-      href={routeHref('settings-diagnostics')}
-      class:is-active={tab === 'diagnostics'}
-      aria-current={tab === 'diagnostics' ? 'page' : undefined}
-    >
-      {t('settings.tab.diagnostics')}
-    </a>
+    {#each SETTINGS_TABS as item (item)}
+      <a
+        href={settingsHref(item)}
+        class:is-active={tab === item}
+        aria-current={tab === item ? 'page' : undefined}
+      >
+        {t(TAB_KEYS[item])}
+      </a>
+    {/each}
   </nav>
 
-  {#if tab === 'general'}
+  {#if tab !== 'diagnostics'}
 
   {#if !settingsState.loaded}
     <div class="notice" role="alert">
@@ -142,8 +147,17 @@
     </div>
   {/if}
 
-  <section class="panel">
+  {#if tab === 'appearance'}
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.appearance')}</h2>
+
+    <div class="field field--stack">
+      <div class="field__text">
+        <span class="field__label">{t('palette.label')}</span>
+        <span class="field__hint">{t('settings.palette.hint')}</span>
+      </div>
+      <PalettePicker />
+    </div>
 
     <div class="field">
       <div class="field__text">
@@ -161,8 +175,10 @@
       <LocaleToggle />
     </div>
   </section>
+  {/if}
 
-  <section class="panel">
+  {#if tab === 'interface'}
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.workspace')}</h2>
 
     <label class="field field--toggle">
@@ -191,8 +207,10 @@
       />
     </label>
   </section>
+  {/if}
 
-  <section class="panel">
+  {#if tab === 'privacy'}
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.privacy')}</h2>
 
     <label class="field field--toggle">
@@ -208,8 +226,10 @@
       />
     </label>
   </section>
+  {/if}
 
-  <section class="panel">
+  {#if tab === 'updates'}
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('updates.title')}</h2>
 
     <div class="field">
@@ -328,7 +348,10 @@
 
     <p class="signedNote">{t('updates.signed')}</p>
   </section>
+  {/if}
 
+  {:else}
+    <Diagnostics />
   <section class="meta">
     <div class="meta__item">
       <span class="pp-label">{t('settings.meta.schema')}</span>
@@ -347,8 +370,6 @@
       {#if settingsState.error && settingsState.status === 'error'}— {settingsState.error}{/if}
     </p>
   </section>
-  {:else}
-    <Diagnostics />
   {/if}
 </div>
 
@@ -364,10 +385,10 @@
     padding: var(--pp-space-2) 2px var(--pp-space-2);
     margin-bottom: -1px;
     border-bottom: 2px solid transparent;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     transition: color var(--pp-transition), border-color var(--pp-transition);
   }
@@ -377,13 +398,16 @@
   }
 
   .tabs a.is-active {
+    view-transition-name: pp-tab-active;
     color: var(--pp-ink);
     border-bottom-color: var(--pp-accent);
   }
   .panel {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
     background: var(--pp-surface);
   }
@@ -402,6 +426,11 @@
     gap: var(--pp-space-5);
     padding: var(--pp-space-4) var(--pp-space-5);
     border-bottom: 1px solid var(--pp-line);
+  }
+
+  .field--stack {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .field:last-child {
@@ -450,17 +479,17 @@
     height: 18px;
     border-radius: 50%;
     background: var(--pp-ink);
-    transition: transform var(--pp-transition);
+    transition: transform var(--pp-motion-base) var(--pp-ease-enter);
   }
 
   input[type='checkbox']:checked {
-    background: var(--pp-ink);
-    border-color: var(--pp-ink);
+    background: var(--pp-toggle-on, var(--pp-ink));
+    border-color: var(--pp-toggle-on, var(--pp-ink));
   }
 
   input[type='checkbox']:checked::after {
     transform: translateX(18px);
-    background: var(--pp-ink-inverse);
+    background: var(--pp-toggle-knob-on, var(--pp-ink-inverse));
   }
 
   .meta {
@@ -479,16 +508,16 @@
 
   .meta__status {
     margin-left: auto;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     min-height: 16px;
   }
 
   .meta__status[data-state='error'] {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .notice {
@@ -579,7 +608,7 @@
 
   .progress__text {
     flex: none;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-soft);
     font-variant-numeric: tabular-nums;
@@ -587,12 +616,12 @@
   }
 
   .updateError {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: var(--pp-text-small);
   }
 
   .updateDetails {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     overflow-wrap: anywhere;
   }

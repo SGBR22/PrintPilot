@@ -1,10 +1,16 @@
 {
   "identifier": "default",
-  "description": "Минимальные права оболочки: собственные IPC-команды, ядро приложения и механизм обновления. Плагины файловой системы и shell не подключены.",
+  "description": "Минимальные права оболочки: собственные IPC-команды, ядро приложения и механизм обновления; управление окном — для своей рамки палитры «Стекло». Плагины файловой системы и shell не подключены.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:window:allow-set-decorations",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-close"
   ]
 }

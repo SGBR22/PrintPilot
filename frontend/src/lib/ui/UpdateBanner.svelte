@@ -105,7 +105,7 @@
   }
 
   .banner__meta {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
@@ -120,10 +120,10 @@
   }
 
   .banner__later {
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -158,7 +158,7 @@
   }
 
   .banner__progressText {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-soft);
     font-variant-numeric: tabular-nums;

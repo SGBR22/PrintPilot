@@ -149,7 +149,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-size: 17px;
     font-variant-numeric: tabular-nums;
   }
@@ -173,10 +173,10 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-accent);
   }
 
@@ -189,7 +189,7 @@
   }
 
   .job__state {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 15px;
     letter-spacing: 0.04em;
   }
@@ -239,25 +239,25 @@
   }
 
   .job__stats dt {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
   .job__stats dd {
     margin: 0;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
 
   .job__stage {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     border: 1px solid var(--pp-line);
     padding: 1px 5px;

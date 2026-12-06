@@ -112,7 +112,7 @@
     height: 22px;
     border: 1px solid currentColor;
     border-radius: 50%;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 13px;
     line-height: 1;
     opacity: 0.9;
@@ -145,8 +145,8 @@
   }
 
   .qa__hint {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.06em;
     opacity: 0.7;
     overflow: hidden;
@@ -156,7 +156,7 @@
 
   .qa__count {
     flex: none;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 13px;
     opacity: 0.75;

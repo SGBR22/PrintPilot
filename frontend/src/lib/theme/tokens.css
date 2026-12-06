@@ -1,9 +1,186 @@
 /**
- * Дизайн-токены: монохром, один красный акцент, hairline-линии, без теней.
- * Стилистика Nothing — инженерная сетка, плотные подписи, минимум декора.
+ * Дизайн-токены.
+ *
+ * Общие токены (отступы, шрифты, движение) не зависят от палитры.
+ * Палитра (`data-palette`) задаёт цвета, подписи и скругления, режим
+ * (`data-theme`) — светлый или тёмный вариант палитры. Селекторы не привязаны
+ * к `:root`: элемент с парой `data-palette` + `data-theme` рисует себя в этой
+ * палитре и режиме — на этом держится предпросмотр тем в настройках. Порядок
+ * блоков важен: тёмный «Атлас» идёт до Nothing и «Стекла», чтобы они его перекрывали.
  */
 
 :root {
+  --pp-space-1: 4px;
+  --pp-space-2: 8px;
+  --pp-space-3: 12px;
+  --pp-space-4: 16px;
+  --pp-space-5: 24px;
+  --pp-space-6: 32px;
+  --pp-space-7: 40px;
+  --pp-space-8: 56px;
+
+  --pp-font-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  --pp-text-base: 15px;
+  --pp-text-small: 13px;
+  --pp-text-label: 11px;
+  --pp-tracking-tight: -0.015em;
+
+  /* Движение: одна кривая без отскоков; наведение ~150 мс, нажатие ~90 мс. */
+  --pp-motion-press: 90ms;
+  --pp-motion-fast: 150ms;
+  --pp-motion-base: 200ms;
+  --pp-motion-slow: 420ms;
+  --pp-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --pp-transition: var(--pp-motion-fast) var(--pp-ease);
+  /* Пружина с лёгким перелётом, как в macOS; используется только палитрой «Стекло». */
+  --pp-ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%,
+    1.105, 1.098 28.1%, 1.056 33.9%, 1.02 39.4%, 0.996 46.6%, 0.991 53.2%, 1.001 72.2%, 1
+  );
+
+  --pp-sidebar-width: 248px;
+  --pp-sidebar-width-collapsed: 72px;
+}
+
+/* --- Палитра «Атлас» (по умолчанию): тёплая бумага, засечки, мягкие слои --- */
+
+:root,
+[data-palette='atlas'] {
+  color-scheme: light;
+
+  --pp-bg: #f4efe6;
+  --pp-bg-grid: transparent;
+  --pp-surface: #fffdf8;
+  --pp-surface-2: #ebe3d4;
+  --pp-surface-inverse: #22201b;
+
+  --pp-ink: #22201b;
+  --pp-ink-soft: #4a453c;
+  --pp-ink-muted: #6b6356;
+  --pp-ink-inverse: #f4efe6;
+  --pp-muted: var(--pp-ink-muted);
+
+  --pp-line: rgba(34, 32, 27, 0.1);
+  --pp-line-strong: rgba(34, 32, 27, 0.22);
+
+  --pp-accent: #b04e25;
+  --pp-accent-soft: rgba(176, 78, 37, 0.12);
+  --pp-accent-ink: #ffffff;
+
+  --pp-danger: #a8233f;
+  --pp-danger-soft: rgba(168, 35, 63, 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2f6b3a;
+  --pp-success-soft: rgba(47, 107, 58, 0.12);
+  --pp-warning: #855700;
+  --pp-warning-soft: rgba(176, 120, 10, 0.14);
+
+  --pp-data-1: #b04e25;
+  --pp-data-2: #5f7a2e;
+  --pp-data-3: #2f5c9e;
+  --pp-data-4: #b07a10;
+  --pp-data-5: #8a3a5c;
+
+  --pp-font-ui: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-display: 'Literata Variable', Georgia, 'Times New Roman', serif;
+  --pp-font-data: var(--pp-font-ui);
+  --pp-num-features: 'tnum' 1, 'lnum' 1;
+
+  --pp-label-transform: none;
+  --pp-label-tracking: 0;
+  --pp-tracking-label: 0;
+  --pp-label-font: var(--pp-font-ui);
+  --pp-label-size: 12.5px;
+
+  --pp-kicker-font: var(--pp-font-display);
+  --pp-kicker-style: italic;
+  --pp-kicker-size: 15px;
+  --pp-kicker-ink: var(--pp-accent);
+
+  --pp-title-size: 40px;
+  --pp-title-weight: 420;
+  --pp-title-tracking: -0.02em;
+
+  --pp-radius-sm: 10px;
+  --pp-radius: 18px;
+  --pp-radius-lg: 24px;
+  --pp-radius-control: 999px;
+
+  --pp-card-border: 1px solid transparent;
+  --pp-card-hover-line: transparent;
+  --pp-shadow: 0 1px 0 rgba(34, 32, 27, 0.04), 0 12px 32px -20px rgba(70, 50, 20, 0.35);
+  --pp-shadow-hover: 0 1px 0 rgba(34, 32, 27, 0.05), 0 18px 40px -20px rgba(70, 50, 20, 0.45);
+  --pp-ticks: 0;
+  --pp-index-display: none;
+  --pp-widget-title-size: 14px;
+  --pp-widget-title-weight: 500;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 14px 16px 6px;
+  --pp-widget-head-line: transparent;
+
+  --pp-sidebar-bg: var(--pp-bg);
+  --pp-sidebar-line: transparent;
+  --pp-nav-active-bg: var(--pp-ink);
+  --pp-nav-active-ink: var(--pp-ink-inverse);
+  --pp-nav-active-bar: transparent;
+
+  /* Движение «Атласа»: мягкий подъём бумаги, длинное затухание. */
+  --pp-ease-enter: var(--pp-ease-out);
+  --pp-motion-enter: 380ms;
+  --pp-motion-page: 320ms;
+  --pp-enter-distance: 10px;
+  --pp-enter-scale: 1;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 40ms;
+  --pp-hover-lift: -2px;
+  --pp-press-scale: 0.98;
+  --pp-glass-blur: none;
+  --pp-wallpaper: none;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --pp-bg: #1a1613;
+  --pp-surface: #25201b;
+  --pp-surface-2: #312a23;
+  --pp-surface-inverse: #f1eadf;
+
+  --pp-ink: #f1eadf;
+  --pp-ink-soft: #d3c9b9;
+  --pp-ink-muted: #a89e8e;
+  --pp-ink-inverse: #1a1613;
+
+  --pp-line: rgba(241, 234, 223, 0.1);
+  --pp-line-strong: rgba(241, 234, 223, 0.24);
+
+  --pp-accent: #e8916a;
+  --pp-accent-soft: rgba(232, 145, 106, 0.16);
+  --pp-accent-ink: #1a1613;
+
+  --pp-danger: #ff8fa0;
+  --pp-danger-soft: rgba(255, 143, 160, 0.14);
+  --pp-danger-ink: #1a1613;
+  --pp-success: #93d29a;
+  --pp-success-soft: rgba(147, 210, 154, 0.14);
+  --pp-warning: #ecbd62;
+  --pp-warning-soft: rgba(236, 189, 98, 0.14);
+
+  --pp-data-1: #e8916a;
+  --pp-data-2: #a9c46b;
+  --pp-data-3: #8db3ef;
+  --pp-data-4: #ecbd62;
+  --pp-data-5: #e39bbb;
+
+  --pp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 14px 36px -18px rgba(0, 0, 0, 0.7);
+  --pp-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 44px -18px rgba(0, 0, 0, 0.8);
+}
+
+/* --- Палитра «Nothing»: монохром, красный акцент, моно-капс --- */
+
+[data-palette='nothing'] {
   color-scheme: light;
 
   --pp-bg: #f4f4f2;
@@ -16,6 +193,7 @@
   --pp-ink-soft: #3a3a38;
   --pp-ink-muted: #6b6b68;
   --pp-ink-inverse: #f5f5f3;
+  --pp-muted: var(--pp-ink-muted);
 
   --pp-line: rgba(10, 10, 10, 0.12);
   --pp-line-strong: rgba(10, 10, 10, 0.3);
@@ -24,45 +202,79 @@
   --pp-accent-soft: rgba(215, 25, 33, 0.12);
   --pp-accent-ink: #ffffff;
 
+  --pp-danger: #d71921;
+  --pp-danger-soft: rgba(215, 25, 33, 0.12);
+  --pp-danger-ink: #ffffff;
+
+  --pp-success: #0a0a0a;
+  --pp-success-soft: rgba(10, 10, 10, 0.06);
+  --pp-warning: #d71921;
+  --pp-warning-soft: rgba(215, 25, 33, 0.12);
+
+  --pp-data-1: #0a0a0a;
+  --pp-data-2: #d71921;
+  --pp-data-3: #6b6b68;
+  --pp-data-4: #3a3a38;
+  --pp-data-5: #8d8d89;
+
+  --pp-font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pp-font-display: var(--pp-font-ui);
+  --pp-font-data: var(--pp-font-mono);
+  --pp-num-features: normal;
+
+  --pp-label-transform: uppercase;
+  --pp-label-tracking: 0.16em;
+  --pp-tracking-label: 0.16em;
+  --pp-label-font: var(--pp-font-mono);
+  --pp-label-size: 11px;
+
+  --pp-kicker-font: var(--pp-label-font);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: var(--pp-label-size);
+  --pp-kicker-ink: var(--pp-ink-muted);
+
+  --pp-title-size: 32px;
+  --pp-title-weight: 500;
+  --pp-title-tracking: -0.025em;
+
   --pp-radius-sm: 4px;
   --pp-radius: 8px;
   --pp-radius-lg: 12px;
+  --pp-radius-control: var(--pp-radius-sm);
 
-  --pp-space-1: 4px;
-  --pp-space-2: 8px;
-  --pp-space-3: 12px;
-  --pp-space-4: 16px;
-  --pp-space-5: 24px;
-  --pp-space-6: 32px;
-  --pp-space-7: 40px;
-  --pp-space-8: 56px;
+  --pp-card-border: 1px solid var(--pp-line);
+  --pp-card-hover-line: var(--pp-line-strong);
+  --pp-shadow: none;
+  --pp-shadow-hover: none;
+  --pp-ticks: 1;
+  --pp-index-display: initial;
+  --pp-widget-title-size: 12px;
+  --pp-widget-title-weight: 400;
+  --pp-widget-title-ink: var(--pp-ink-soft);
+  --pp-widget-head-pad: 7px 10px 7px 0;
+  --pp-widget-head-line: var(--pp-line);
 
-  --pp-font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --pp-font-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --pp-sidebar-bg: var(--pp-surface);
+  --pp-sidebar-line: var(--pp-line);
+  --pp-nav-active-bg: var(--pp-surface-2);
+  --pp-nav-active-ink: var(--pp-ink);
+  --pp-nav-active-bar: var(--pp-accent);
 
-  --pp-text-base: 15px;
-  --pp-text-small: 13px;
-  --pp-text-label: 11px;
-  --pp-tracking-label: 0.16em;
-  --pp-tracking-tight: -0.015em;
-
-  --pp-transition: 140ms cubic-bezier(0.2, 0, 0, 1);
-
-  /* --- Движение ---
-     Функциональные анимации: появление модулей, счётчики, шкалы.
-     Длительности и кривые собраны здесь, чтобы стиль движения был единым,
-     а режим уменьшенной анимации отключал его целиком. */
-  --pp-motion-fast: 120ms;
-  --pp-motion-base: 200ms;
-  --pp-motion-slow: 420ms;
-  --pp-ease: cubic-bezier(0.2, 0, 0, 1);
-  --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-
-  --pp-sidebar-width: 248px;
-  --pp-sidebar-width-collapsed: 72px;
+  /* Движение Nothing: механическое, ступенчатое проявление без подъёма. */
+  --pp-ease-enter: steps(5, end);
+  --pp-motion-enter: 260ms;
+  --pp-motion-page: 200ms;
+  --pp-enter-distance: 0px;
+  --pp-enter-scale: 1;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 55ms;
+  --pp-hover-lift: 0px;
+  --pp-press-scale: 1;
+  --pp-glass-blur: none;
+  --pp-wallpaper: none;
 }
 
-[data-theme='dark'] {
+[data-palette='nothing'][data-theme='dark'] {
   color-scheme: dark;
 
   --pp-bg: #0a0a0a;
@@ -82,6 +294,194 @@
   --pp-accent: #ef2b2d;
   --pp-accent-soft: rgba(239, 43, 45, 0.18);
   --pp-accent-ink: #0a0a0a;
+
+  --pp-danger: #ef2b2d;
+  --pp-danger-soft: rgba(239, 43, 45, 0.18);
+  --pp-danger-ink: #0a0a0a;
+  --pp-success: #f2f2f0;
+  --pp-success-soft: rgba(242, 242, 240, 0.08);
+  --pp-warning: #ef2b2d;
+  --pp-warning-soft: rgba(239, 43, 45, 0.18);
+
+  --pp-data-1: #f2f2f0;
+  --pp-data-2: #ef2b2d;
+  --pp-data-3: #8d8d89;
+  --pp-data-4: #cbcbc7;
+  --pp-data-5: #6b6b68;
+}
+
+/* --- Палитра «Стекло»: матовое стекло поверх мягких обоев, как в macOS ---
+   Поверхности полупрозрачные; `--pp-surface-opaque` — поверхность над самым
+   тёмным (в тёмном режиме — самым светлым) участком обоев: по нему считается
+   контраст, и он же служит сплошной подложкой там, где стекло не нужно. */
+
+[data-palette='glass'] {
+  color-scheme: light;
+
+  --pp-wall-1: #cfe3ff;
+  --pp-wall-2: #ffe0cc;
+  --pp-wall-3: #c8f0e6;
+  --pp-wallpaper:
+    radial-gradient(at 8% 6%, var(--pp-wall-1) 0, transparent 52%),
+    radial-gradient(at 92% 12%, var(--pp-wall-2) 0, transparent 46%),
+    radial-gradient(at 64% 96%, var(--pp-wall-3) 0, transparent 54%);
+  --pp-glass-blur: saturate(180%) blur(28px);
+
+  --pp-bg: #eef2f8;
+  --pp-bg-grid: transparent;
+  --pp-surface: rgba(255, 255, 255, 0.62);
+  --pp-surface-opaque: #edf4ff;
+  --pp-surface-2: rgba(0, 0, 0, 0.05);
+  --pp-surface-inverse: #1d1d1f;
+
+  --pp-ink: #1d1d1f;
+  --pp-ink-soft: #3a3a3f;
+  --pp-ink-muted: #5f5f66;
+  --pp-ink-inverse: #f5f5f7;
+  --pp-muted: var(--pp-ink-muted);
+
+  --pp-line: rgba(0, 0, 0, 0.08);
+  --pp-line-strong: rgba(0, 0, 0, 0.18);
+
+  --pp-accent: #0062c9;
+  --pp-accent-soft: rgba(0, 122, 255, 0.14);
+  --pp-accent-ink: #ffffff;
+
+  --pp-danger: #c4262e;
+  --pp-danger-soft: rgba(255, 59, 48, 0.12);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #1f8a3b;
+  --pp-success-soft: rgba(40, 205, 65, 0.16);
+  --pp-warning: #a86400;
+  --pp-warning-soft: rgba(255, 184, 0, 0.18);
+
+  --pp-data-1: #0062c9;
+  --pp-data-2: #1f8a3b;
+  --pp-data-3: #c45f00;
+  --pp-data-4: #0f7c86;
+  --pp-data-5: #c4262e;
+
+  --pp-traffic-close: #ff5f57;
+  --pp-traffic-min: #febc2e;
+  --pp-traffic-max: #28c840;
+  --pp-traffic-glyph: rgba(0, 0, 0, 0.6);
+
+  --pp-font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-data: var(--pp-font-ui);
+  --pp-num-features: 'tnum' 1, 'cv11' 1, 'ss01' 1;
+
+  --pp-label-transform: none;
+  --pp-label-tracking: 0;
+  --pp-tracking-label: 0;
+  --pp-label-font: var(--pp-font-ui);
+  --pp-label-size: 12.5px;
+
+  --pp-kicker-font: var(--pp-font-ui);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: 13px;
+  --pp-kicker-ink: var(--pp-ink-muted);
+
+  --pp-title-size: 34px;
+  --pp-title-weight: 700;
+  --pp-title-tracking: -0.022em;
+
+  --pp-radius-sm: 8px;
+  --pp-radius: 12px;
+  --pp-radius-lg: 16px;
+  --pp-radius-control: 7px;
+
+  --pp-card-border: 1px solid rgba(255, 255, 255, 0.6);
+  --pp-card-hover-line: rgba(255, 255, 255, 0.85);
+  --pp-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(20, 40, 80, 0.06),
+    0 10px 28px -14px rgba(20, 40, 80, 0.28);
+  --pp-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(20, 40, 80, 0.08),
+    0 16px 36px -14px rgba(20, 40, 80, 0.36);
+  --pp-ticks: 0;
+  --pp-index-display: none;
+  --pp-widget-title-size: 13px;
+  --pp-widget-title-weight: 600;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 12px 14px 4px;
+  --pp-widget-head-line: transparent;
+
+  --pp-sidebar-bg: rgba(255, 255, 255, 0.45);
+  --pp-sidebar-line: rgba(0, 0, 0, 0.07);
+  --pp-nav-active-bg: var(--pp-accent);
+  --pp-nav-active-ink: var(--pp-accent-ink);
+  --pp-nav-active-bar: transparent;
+  --pp-toggle-on: #34c759;
+  --pp-toggle-knob-on: #ffffff;
+
+  /* Движение «Стекла»: пружина с масштабом и размытием. */
+  --pp-ease-enter: var(--pp-ease-spring);
+  --pp-motion-enter: 440ms;
+  --pp-motion-page: 380ms;
+  --pp-enter-distance: 4px;
+  --pp-enter-scale: 0.96;
+  --pp-enter-blur: 8px;
+  --pp-stagger: 35ms;
+  --pp-hover-lift: -1px;
+  --pp-press-scale: 0.97;
+}
+
+[data-palette='glass'][data-theme='dark'] {
+  color-scheme: dark;
+
+  --pp-wall-1: #12294a;
+  --pp-wall-2: #33221a;
+  --pp-wall-3: #10302e;
+
+  --pp-bg: #121418;
+  --pp-surface: rgba(36, 38, 44, 0.62);
+  --pp-surface-opaque: #1d2635;
+  --pp-surface-2: rgba(255, 255, 255, 0.07);
+  --pp-surface-inverse: #f5f5f7;
+
+  --pp-ink: #f5f5f7;
+  --pp-ink-soft: #d1d1d6;
+  --pp-ink-muted: #9d9da6;
+  --pp-ink-inverse: #1d1d1f;
+
+  --pp-line: rgba(255, 255, 255, 0.09);
+  --pp-line-strong: rgba(255, 255, 255, 0.2);
+
+  --pp-accent: #4aa3ff;
+  --pp-accent-soft: rgba(74, 163, 255, 0.18);
+  --pp-accent-ink: #0b1220;
+
+  --pp-danger: #ff6961;
+  --pp-danger-soft: rgba(255, 105, 97, 0.16);
+  --pp-danger-ink: #1a0b0b;
+  --pp-success: #4cd964;
+  --pp-success-soft: rgba(76, 217, 100, 0.16);
+  --pp-warning: #ffcc4d;
+  --pp-warning-soft: rgba(255, 204, 77, 0.16);
+
+  --pp-data-1: #4aa3ff;
+  --pp-data-2: #4cd964;
+  --pp-data-3: #ffb340;
+  --pp-data-4: #5ad1d6;
+  --pp-data-5: #ff6961;
+
+  --pp-card-border: 1px solid rgba(255, 255, 255, 0.1);
+  --pp-card-hover-line: rgba(255, 255, 255, 0.18);
+  --pp-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3),
+    0 12px 32px -14px rgba(0, 0, 0, 0.6);
+  --pp-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 4px rgba(0, 0, 0, 0.35),
+    0 18px 40px -14px rgba(0, 0, 0, 0.7);
+
+  --pp-sidebar-bg: rgba(30, 32, 38, 0.5);
+  --pp-sidebar-line: rgba(255, 255, 255, 0.07);
+}
+
+/* Единое появление: характер задают токены палитры. */
+@keyframes pp-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pp-enter-distance)) scale(var(--pp-enter-scale));
+    filter: blur(var(--pp-enter-blur));
+  }
 }
 
 [data-motion='reduced'] *,

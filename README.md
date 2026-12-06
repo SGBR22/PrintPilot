@@ -102,6 +102,7 @@
 | Ядро | Rust, Tokio, Axum, SQLite (sqlx), `tracing` |
 | Интерфейс | Svelte 5 (runes), TypeScript, Vite |
 | Оболочка | Tauri 2, собственный API только на `127.0.0.1` |
+| Шрифты | Inter и Literata (SIL Open Font License 1.1), встроены через `@fontsource-variable` |
 
 ```
 print-pilot/

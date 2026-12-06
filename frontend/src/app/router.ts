@@ -5,11 +5,15 @@ export const ROUTES = [
   'printers',
   'materials',
   'settings',
-  'settings-diagnostics',
   'ams-import',
 ] as const;
 
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
+
+/** Вкладки настроек в порядке показа. */
+export const SETTINGS_TABS = ['appearance', 'interface', 'updates', 'privacy', 'diagnostics'] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** Маршрут по умолчанию при пустом хеше. */
 export const DEFAULT_ROUTE: RouteId = 'dashboard';
@@ -35,7 +39,8 @@ export function parseHash(hash: string): RouteId {
   const raw = normalize(hash);
 
   if (raw === '') return DEFAULT_ROUTE;
-  if (raw === 'settings/diagnostics') return 'settings-diagnostics';
+  // Вкладка настроек — часть адреса: на неё можно дать ссылку.
+  if (raw.startsWith('settings/')) return 'settings';
   // Экран импорта из AMS — отдельный маршрут с идентификатором принтера.
   if (raw.startsWith('ams-import/')) return 'ams-import';
   // Рабочее место принтера — тот же раздел: парк и карточка принтера
@@ -55,6 +60,18 @@ export function parsePrinterId(hash: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Вкладка из адреса `#/settings/{tab}`; без вкладки или с неизвестной — «Оформление». */
+export function parseSettingsTab(hash: string): SettingsTab {
+  const raw = normalize(hash);
+  const tab = raw.startsWith('settings/') ? raw.slice('settings/'.length) : '';
+  return (SETTINGS_TABS as readonly string[]).includes(tab) ? (tab as SettingsTab) : 'appearance';
+}
+
+/** Ссылка на вкладку настроек. */
+export function settingsHref(tab: SettingsTab): string {
+  return `#/settings/${tab}`;
 }
 
 /** Идентификатор принтера из адреса `#/ams-import/{id}`; иначе `null`. */
@@ -83,18 +100,15 @@ export function amsImportHref(id: string): string {
 /** Ссылка для навигации. */
 export function routeHref(route: RouteId): string {
   if (route === 'not-found') return '#/not-found';
-  if (route === 'settings-diagnostics') return '#/settings/diagnostics';
   return `#/${route}`;
 }
 
 /**
  * Раздел навигации, к которому относится маршрут.
  *
- * Нужен боковой панели: «Диагностика» — подраздел настроек, и пункт
- * «Настройки» должен оставаться подсвеченным.
+ * Нужен боковой панели: импорт из AMS — подраздел принтеров.
  */
 export function routeSection(route: RouteId): RouteId {
-  if (route === 'settings-diagnostics') return 'settings';
   // Импорт из AMS относится к разделу принтеров в боковой панели.
   if (route === 'ams-import') return 'printers';
   return route;

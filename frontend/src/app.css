@@ -15,9 +15,11 @@ body {
 }
 
 html {
-  background: var(--pp-bg);
+  background: var(--pp-wallpaper), var(--pp-bg);
+  background-attachment: fixed;
   color: var(--pp-ink);
   font-family: var(--pp-font-ui);
+  font-feature-settings: var(--pp-num-features);
   font-size: var(--pp-text-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -83,11 +85,50 @@ ol {
 
 .pp-label {
   display: inline-block;
-  font-family: var(--pp-font-mono);
-  font-size: var(--pp-text-label);
-  letter-spacing: var(--pp-tracking-label);
-  text-transform: uppercase;
+  font-family: var(--pp-label-font);
+  font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
   color: var(--pp-ink-muted);
+}
+
+/* Надпись над заголовком страницы: в «Атласе» — курсив с засечками. */
+.pp-page__header > .pp-label,
+.pp-workspace__heading > .pp-label {
+  font-family: var(--pp-kicker-font);
+  font-style: var(--pp-kicker-style);
+  font-size: var(--pp-kicker-size);
+  color: var(--pp-kicker-ink);
+}
+
+/* Статус-таблетка: цвет из смысловых токенов палитры. */
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--pp-radius-control);
+  font-size: var(--pp-label-size);
+  font-family: var(--pp-label-font);
+  letter-spacing: var(--pp-label-tracking);
+  text-transform: var(--pp-label-transform);
+  color: var(--pp-ink-soft);
+  background: var(--pp-surface-2);
+}
+
+.pp-chip[data-tone='success'] {
+  color: var(--pp-success);
+  background: var(--pp-success-soft);
+}
+
+.pp-chip[data-tone='warning'] {
+  color: var(--pp-warning);
+  background: var(--pp-warning-soft);
+}
+
+.pp-chip[data-tone='danger'] {
+  color: var(--pp-danger);
+  background: var(--pp-danger-soft);
 }
 
 .pp-mono {
@@ -101,7 +142,7 @@ ol {
 }
 
 .pp-value {
-  font-family: var(--pp-font-mono);
+  font-family: var(--pp-font-data);
   font-size: 14px;
   color: var(--pp-ink);
   overflow-wrap: anywhere;
@@ -134,9 +175,10 @@ ol {
 }
 
 .pp-page__title {
-  font-size: 30px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-family: var(--pp-font-display);
+  font-size: var(--pp-title-size);
+  font-weight: var(--pp-title-weight);
+  letter-spacing: var(--pp-title-tracking);
 }
 
 .pp-page__subtitle {
@@ -190,4 +232,65 @@ ol {
   .pp-page__title {
     font-size: 24px;
   }
+}
+
+/* --- Переходы между экранами (View Transitions) ---
+   Боковая панель вынесена в свою группу и не участвует в смене экрана;
+   характер перехода задают токены палитры. */
+.sidebar {
+  view-transition-name: pp-sidebar;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--pp-motion-page);
+  animation-timing-function: var(--pp-ease);
+}
+
+::view-transition-old(root) {
+  animation: pp-page-out calc(var(--pp-motion-page) * 0.6) var(--pp-ease) both;
+}
+
+::view-transition-new(root) {
+  animation: pp-enter var(--pp-motion-page) var(--pp-ease-enter) both;
+}
+
+[data-palette='glass'] ::view-transition-group(*) {
+  animation-timing-function: var(--pp-ease-spring);
+}
+
+@keyframes pp-page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.pp-enter,
+.pp-stagger > * {
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--pp-stagger));
+}
+
+/* Каскад без разметки: где sibling-index() не поддержан, элементы появляются разом. */
+.pp-stagger > * {
+  animation-delay: calc((min(sibling-index(), 12) - 1) * var(--pp-stagger));
+}
+
+/* Модальные окна: появление в характере палитры, фон за окном слегка размыт. */
+dialog[open] {
+  backdrop-filter: var(--pp-glass-blur);
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+}
+
+dialog[open]::backdrop {
+  backdrop-filter: blur(var(--pp-backdrop-blur, 0px));
+  animation: pp-page-out var(--pp-motion-base) var(--pp-ease) reverse both;
+}
+
+[data-palette='atlas'],
+:root:not([data-palette]) {
+  --pp-backdrop-blur: 3px;
+}
+
+[data-palette='glass'] {
+  --pp-backdrop-blur: 14px;
 }

@@ -104,10 +104,10 @@
   }
 
   .fan__auto {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     border: 1px solid var(--pp-line);
     padding: 1px 4px;
@@ -130,7 +130,7 @@
   }
 
   .fan__value {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     color: var(--pp-ink-muted);
     min-width: 3.2ch;
@@ -143,7 +143,7 @@
   }
 
   .error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: 12px;
   }
 </style>

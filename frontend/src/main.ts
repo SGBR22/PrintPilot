@@ -1,5 +1,9 @@
 import { mount } from 'svelte';
 
+import '@fontsource-variable/inter';
+import '@fontsource-variable/literata/opsz.css';
+import '@fontsource-variable/literata/opsz-italic.css';
+
 import App from './App.svelte';
 import './app.css';
 import { initEndpoint } from '$lib/api/endpoint';

@@ -214,10 +214,10 @@
     padding: 6px 12px;
     border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     transition: border-color var(--pp-transition), color var(--pp-transition);
   }
 
@@ -245,7 +245,7 @@
     align-items: center;
     gap: var(--pp-space-2);
     margin-inline-start: auto;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 12px;
   }
 
@@ -262,10 +262,10 @@
   }
 
   .warn {
-    color: var(--pp-accent);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    color: var(--pp-danger);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .layout-actions {
@@ -278,10 +278,10 @@
     padding: 6px 14px;
     border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     transition: background var(--pp-transition), border-color var(--pp-transition), color var(--pp-transition);
   }
 
@@ -323,8 +323,8 @@
   }
 
   .library__code {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--pp-ink-muted);
   }
@@ -345,7 +345,7 @@
   }
 
   .layout-error {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     font-size: var(--pp-text-small);
   }
 

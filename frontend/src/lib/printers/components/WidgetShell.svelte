@@ -72,14 +72,16 @@
     min-height: 0;
     height: 100%;
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
+    backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
     overflow: hidden;
-    animation: widget-in 240ms var(--pp-ease) both;
     transition:
       border-color var(--pp-transition),
       background var(--pp-transition),
-      transform var(--pp-transition);
+      box-shadow var(--pp-motion-base) var(--pp-ease),
+      transform var(--pp-motion-base) var(--pp-ease);
   }
 
   .widget::after {
@@ -93,11 +95,13 @@
   }
 
   .widget:hover {
-    border-color: var(--pp-line-strong);
+    border-color: var(--pp-card-hover-line);
+    box-shadow: var(--pp-shadow-hover);
+    transform: translateY(var(--pp-hover-lift));
   }
 
   .widget:hover::after {
-    opacity: 0.55;
+    opacity: calc(0.55 * var(--pp-ticks));
   }
 
   .widget::before {
@@ -111,17 +115,6 @@
     border-inline-start: 1px solid var(--pp-ink-muted);
     pointer-events: none;
     opacity: 0.6;
-  }
-
-  @keyframes widget-in {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
 
   .widget.is-editing {
@@ -145,10 +138,11 @@
   }
 
   .widget__index {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
+    display: var(--pp-index-display, revert);
   }
 
   .widget__title {
@@ -156,19 +150,20 @@
     min-width: 0;
     font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-family: var(--pp-font-mono);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
+    font-family: var(--pp-label-font);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .widget__code {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--pp-ink-muted);
+    display: var(--pp-index-display, revert);
   }
 
   .widget__remove {
@@ -178,7 +173,7 @@
     place-items: center;
     border: 1px solid var(--pp-line-strong);
     border-radius: 50%;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 13px;
     line-height: 1;
   }

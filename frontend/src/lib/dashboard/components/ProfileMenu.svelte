@@ -345,7 +345,7 @@
   }
 
   .pp-profile__chevron {
-    font-size: 10px;
+    font-size: 11px;
     transition: transform var(--pp-motion-fast) var(--pp-ease);
   }
 

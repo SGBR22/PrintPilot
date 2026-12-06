@@ -110,25 +110,26 @@
       'minus track plus';
     align-items: center;
     gap: 6px 10px;
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
+    box-shadow: var(--pp-shadow);
     padding: 8px 10px;
     background: var(--pp-surface);
   }
 
   .bed__label {
     grid-area: label;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-muted);
   }
 
   .bed__step {
     grid-area: step;
     justify-self: end;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     color: var(--pp-muted);
   }
 
@@ -138,7 +139,7 @@
     border: 1px solid var(--pp-line);
     background: var(--pp-bg);
     color: var(--pp-ink);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     cursor: pointer;
   }
@@ -173,7 +174,7 @@
     margin-left: -7px;
     border-radius: 50%;
     background: var(--pp-accent);
-    transition: transform 120ms ease;
+    transition: transform var(--pp-motion-fast) var(--pp-ease);
   }
 
   .bed--disabled {

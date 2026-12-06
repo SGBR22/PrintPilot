@@ -67,12 +67,13 @@
   });
 
   const xTicks = $derived(timeLabels(thinned, 4));
+  // Цвета серий берутся из палитры темы (`--pp-data-*`).
   const palette = [
-    'var(--pp-accent)',
-    'var(--pp-ink)',
-    'var(--pp-ink-soft)',
-    'var(--pp-ink-muted)',
-    'var(--pp-line-strong)',
+    'var(--pp-data-2)',
+    'var(--pp-data-1)',
+    'var(--pp-data-3)',
+    'var(--pp-data-4)',
+    'var(--pp-data-5)',
   ];
   const colorFor = (key: string) => palette[Math.max(0, selectedKeys.indexOf(key)) % palette.length];
 
@@ -248,10 +249,10 @@
     gap: 6px;
     padding: 3px 8px;
     border: 1px solid var(--pp-line);
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .chart__picker span {
@@ -261,12 +262,12 @@
     height: 14px;
     background: var(--pp-ink);
     color: var(--pp-bg);
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .chart__window {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
@@ -288,10 +289,10 @@
   .picker__actions button {
     border: 1px solid var(--pp-line);
     padding: 2px 6px;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    text-transform: var(--pp-label-transform);
+    letter-spacing: var(--pp-label-tracking);
   }
 
   .picker__group {
@@ -305,10 +306,10 @@
 
   .picker__group legend {
     grid-column: 1 / -1;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -341,8 +342,8 @@
   }
 
   .panel__unit {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
   }
@@ -357,8 +358,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
@@ -385,8 +386,8 @@
     flex-direction: column-reverse;
     justify-content: space-between;
     align-items: flex-end;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     line-height: 1;
     color: var(--pp-ink-muted);
     padding-block: 0;
@@ -422,8 +423,8 @@
     display: flex;
     justify-content: space-between;
     padding-inline-start: 34px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 

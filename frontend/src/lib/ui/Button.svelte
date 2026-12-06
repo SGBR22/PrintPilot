@@ -36,15 +36,19 @@
     gap: var(--pp-space-2);
     padding: var(--pp-space-2) var(--pp-space-4);
     border: 1px solid var(--pp-line-strong);
-    border-radius: var(--pp-radius-sm);
-    font-family: var(--pp-font-mono);
+    border-radius: var(--pp-radius-control);
+    font-family: var(--pp-label-font);
     font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink);
     background: transparent;
     transition: background var(--pp-transition), color var(--pp-transition),
-      border-color var(--pp-transition);
+      border-color var(--pp-transition), transform var(--pp-motion-press) var(--pp-ease);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(var(--pp-press-scale));
   }
 
   .btn:hover:not(:disabled) {

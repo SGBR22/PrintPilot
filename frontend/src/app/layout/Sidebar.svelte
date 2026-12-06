@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { routeHref } from '$app/router';
+  import { routeHref, settingsHref } from '$app/router';
   import { routerState } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
   import { routeSection } from '$app/router';
@@ -85,7 +85,7 @@
   <div class="footer">
     <a
       class="status-link"
-      href={routeHref('settings-diagnostics')}
+      href={settingsHref('diagnostics')}
       title={t(statusKey)}
       aria-label={`${t('diagnostics.title')}: ${t(statusKey)}`}
     >
@@ -113,8 +113,9 @@
     width: var(--pp-sidebar-width);
     flex: none;
     padding: var(--pp-space-5) var(--pp-space-4);
-    background: var(--pp-surface);
-    border-right: 1px solid var(--pp-line);
+    background: var(--pp-sidebar-bg);
+    backdrop-filter: var(--pp-glass-blur);
+    border-right: 1px solid var(--pp-sidebar-line);
     transition: width var(--pp-transition);
   }
 
@@ -156,8 +157,8 @@
   }
 
   .brand__sub {
-    font-family: var(--pp-font-mono);
-    font-size: 9px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     letter-spacing: 0.3em;
     color: var(--pp-ink-muted);
   }
@@ -173,7 +174,7 @@
     align-items: center;
     gap: var(--pp-space-3);
     padding: 10px var(--pp-space-3);
-    border-radius: var(--pp-radius-sm);
+    border-radius: var(--pp-radius-control);
     color: var(--pp-ink-soft);
     border-left: 2px solid transparent;
     transition: background var(--pp-transition), color var(--pp-transition);
@@ -186,9 +187,11 @@
   }
 
   .nav a.active {
-    color: var(--pp-ink);
-    background: var(--pp-surface-2);
-    border-left-color: var(--pp-accent);
+    /* Подложка активного пункта «перетекает» между пунктами при смене экрана. */
+    view-transition-name: pp-nav-active;
+    color: var(--pp-nav-active-ink);
+    background: var(--pp-nav-active-bg);
+    border-left-color: var(--pp-nav-active-bar);
   }
 
   svg {
@@ -250,10 +253,10 @@
     padding: 10px var(--pp-space-3);
     border-top: 1px solid var(--pp-line);
     color: var(--pp-ink-muted);
-    font-family: var(--pp-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     white-space: nowrap;
   }
 

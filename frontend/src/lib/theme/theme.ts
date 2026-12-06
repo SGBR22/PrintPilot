@@ -6,12 +6,13 @@
  * неверной темы при старте.
  */
 
-import type { ThemePreference } from '$lib/api/types';
+import type { Palette, ThemePreference } from '$lib/api/types';
 import { setResolvedTheme } from './theme-state.svelte';
 
 export type ResolvedTheme = 'light' | 'dark';
 
 const STORAGE_KEY = 'pp.theme';
+const PALETTE_STORAGE_KEY = 'pp.palette';
 const SYSTEM_QUERY = '(prefers-color-scheme: dark)';
 
 let activePreference: ThemePreference = 'system';
@@ -68,9 +69,22 @@ export function applyReduceMotion(
   root.dataset.motion = reduce ? 'reduced' : 'full';
 }
 
+/** Применяет палитру к корневому элементу и кэширует её для первого рендера. */
+export function applyPalette(palette: Palette, root: HTMLElement = document.documentElement): void {
+  root.dataset.palette = palette;
+  writeKey(PALETTE_STORAGE_KEY, palette);
+}
+
+/** Палитра из кэша; неизвестное значение считается нейтральной палитрой. */
+export function readCachedPalette(): Palette {
+  const raw = readKey(PALETTE_STORAGE_KEY);
+  return raw === 'nothing' || raw === 'glass' ? raw : 'atlas';
+}
+
 /** Стартовая инициализация до монтирования интерфейса. */
 export function initTheme(root: HTMLElement = document.documentElement): void {
   applyThemePreference(readCache() ?? 'system', root);
+  applyPalette(readCachedPalette(), root);
 }
 
 function watchSystemTheme(root: HTMLElement): void {
@@ -89,20 +103,29 @@ function watchSystemTheme(root: HTMLElement): void {
 }
 
 function readCache(): ThemePreference | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === 'system' || raw === 'light' || raw === 'dark') return raw;
-  } catch {
-    // приватный режим браузера: кэш недоступен, это не ошибка
-  }
+  const raw = readKey(STORAGE_KEY);
+  if (raw === 'system' || raw === 'light' || raw === 'dark') return raw;
   return null;
 }
 
 function writeCache(preference: ThemePreference): void {
+  writeKey(STORAGE_KEY, preference);
+}
+
+function readKey(key: string): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    // приватный режим браузера: кэш недоступен, это не ошибка
+    return null;
+  }
+}
+
+function writeKey(key: string, value: string): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEY, preference);
+    localStorage.setItem(key, value);
   } catch {
     // приватный режим браузера: кэш недоступен, это не ошибка
   }

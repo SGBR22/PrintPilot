@@ -51,16 +51,16 @@
   }
 
   dt {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
   dd {
     margin: 0;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

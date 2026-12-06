@@ -165,7 +165,7 @@
 
   .camera__state {
     color: var(--pp-ink-muted);
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: var(--pp-text-small);
     text-align: center;
     padding: var(--pp-space-3);
@@ -182,7 +182,7 @@
 
   .camera__trust code {
     font-family: var(--pp-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     overflow-wrap: anywhere;
   }
 
@@ -198,10 +198,10 @@
     padding: 5px 12px;
     border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
   }
 
   .action:hover:not(:disabled) {

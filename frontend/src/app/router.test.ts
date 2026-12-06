@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_ROUTE, parseHash, parsePrinterId, printerHref, ROUTES, routeHref } from './router';
 import { amsImportHref, parseAmsImportPrinterId, routeSection } from './router';
+import { parseSettingsTab, settingsHref, SETTINGS_TABS } from './router';
 
 describe('parseHash', () => {
   it('распознаёт все объявленные маршруты', () => {
@@ -67,7 +68,27 @@ describe('ams-import route', () => {
 
   it('импорт относится к разделу принтеров в навигации', () => {
     expect(routeSection('ams-import')).toBe('printers');
-    expect(routeSection('settings-diagnostics')).toBe('settings');
+    expect(routeSection('settings')).toBe('settings');
     expect(routeSection('materials')).toBe('materials');
+  });
+});
+
+describe('вкладки настроек', () => {
+  it('каждая вкладка — раздел настроек со своим адресом', () => {
+    for (const tab of SETTINGS_TABS) {
+      expect(parseHash(settingsHref(tab))).toBe('settings');
+      expect(parseSettingsTab(settingsHref(tab))).toBe(tab);
+    }
+  });
+
+  it('без вкладки и с неизвестной вкладкой открывается «Оформление»', () => {
+    expect(parseSettingsTab('#/settings')).toBe('appearance');
+    expect(parseSettingsTab('#/settings/nope')).toBe('appearance');
+    expect(parseSettingsTab('#/dashboard')).toBe('appearance');
+  });
+
+  it('старая ссылка на диагностику работает', () => {
+    expect(parseHash('#/settings/diagnostics')).toBe('settings');
+    expect(parseSettingsTab('#/settings/Diagnostics')).toBe('diagnostics');
   });
 });

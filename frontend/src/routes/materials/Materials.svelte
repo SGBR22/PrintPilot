@@ -110,7 +110,7 @@
 
 <div class="pp-page">
   <header class="pp-page__header">
-    <span class="pp-label">STOCK</span>
+    <span class="pp-label">{t('kicker.stock')}</span>
     <h1 class="pp-page__title">{t('materials.title')}</h1>
     <p class="pp-page__subtitle">{t('materials.subtitle')}</p>
   </header>
@@ -239,7 +239,7 @@
       <Button onclick={resetFilters}>{t('stock.noMatch.reset')}</Button>
     </section>
   {:else}
-    <div class="spools">
+    <div class="spools pp-stagger">
       {#each visible as spool (spool.id)}
         <SpoolCard
           {spool}
@@ -306,7 +306,7 @@
   }
 
   .stat__value {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-display);
     font-variant-numeric: tabular-nums;
     font-size: 20px;
     line-height: 1.1;
@@ -422,7 +422,7 @@
     padding: 4px 9px;
     border: 1px solid var(--pp-line);
     border-radius: 999px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.06em;
     color: var(--pp-ink-muted);
@@ -507,10 +507,10 @@
   }
 
   .focus__clear {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
     border-bottom: 1px solid var(--pp-line-strong);
   }

@@ -187,7 +187,7 @@
 <div class="pp-workspace">
   <header class="pp-workspace__header">
     <div class="pp-workspace__heading">
-      <span class="pp-label">{editing ? 'EDIT' : 'WORKSHOP'}</span>
+      <span class="pp-label">{editing ? t('kicker.edit') : t('kicker.workshop')}</span>
       <h1 class="pp-workspace__title">{t('dashboard.title')}</h1>
       <p class="pp-workspace__subtitle">{t('dashboard.subtitle')}</p>
 
@@ -269,7 +269,7 @@
     <p class="pp-w-caption">{t('dashboard.loading')}</p>
   {:else if visibleWidgets.length === 0}
     <section class="empty-board">
-      <span class="pp-label">EMPTY</span>
+      <span class="pp-label">{t('kicker.empty')}</span>
       <h2>{t('dashboard.widget.stock.empty')}</h2>
       <p>{t('dashboard.library.hint')}</p>
       <Button variant="solid" onclick={() => (libraryOpen = true)}>

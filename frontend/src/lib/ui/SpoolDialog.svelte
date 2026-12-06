@@ -315,10 +315,10 @@
   }
 
   .field__label {
-    font-family: var(--pp-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-family: var(--pp-label-font);
+    font-size: var(--pp-label-size);
+    letter-spacing: var(--pp-label-tracking);
+    text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
   }
 
@@ -329,7 +329,7 @@
 
   .field__error {
     font-size: 11px;
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   input,

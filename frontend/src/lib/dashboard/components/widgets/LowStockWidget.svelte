@@ -149,14 +149,14 @@
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 13px;
     color: var(--pp-ink);
   }
 
   .low__count[data-state='alert'] {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .low__total {
@@ -168,7 +168,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--pp-accent);
+    background: var(--pp-danger);
     animation: dot-pulse 1.8s var(--pp-ease) infinite;
   }
 
@@ -188,7 +188,7 @@
     row-gap: 4px;
     align-items: center;
     animation: row-in var(--pp-motion-base) var(--pp-ease-out) both;
-    animation-delay: calc(var(--i) * 45ms);
+    animation-delay: calc(var(--i) * var(--pp-stagger));
   }
 
   @keyframes row-in {
@@ -199,7 +199,7 @@
   }
 
   .low__list li:hover .low__name {
-    color: var(--pp-accent);
+    color: var(--pp-danger);
   }
 
   .low__name {
@@ -221,15 +221,15 @@
   }
 
   .low__percent {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-variant-numeric: tabular-nums;
     font-size: 12px;
-    color: var(--pp-accent);
+    color: var(--pp-danger);
     text-align: right;
   }
 
   .low__grams {
-    font-family: var(--pp-font-mono);
+    font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
     text-align: right;
@@ -257,7 +257,7 @@
     top: -2px;
     bottom: -2px;
     width: 1px;
-    background: var(--pp-accent);
+    background: var(--pp-danger);
     opacity: 0.85;
   }
 
