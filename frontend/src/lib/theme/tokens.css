@@ -34,6 +34,11 @@
   --pp-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --pp-transition: var(--pp-motion-fast) var(--pp-ease);
+  /* Пружина с лёгким перелётом, как в macOS; используется только палитрой «Стекло». */
+  --pp-ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%,
+    1.105, 1.098 28.1%, 1.056 33.9%, 1.02 39.4%, 0.996 46.6%, 0.991 53.2%, 1.001 72.2%, 1
+  );
 
   --pp-sidebar-width: 248px;
   --pp-sidebar-width-collapsed: 72px;
@@ -120,6 +125,19 @@
   --pp-nav-active-bg: var(--pp-ink);
   --pp-nav-active-ink: var(--pp-ink-inverse);
   --pp-nav-active-bar: transparent;
+
+  /* Движение «Атласа»: мягкий подъём бумаги, длинное затухание. */
+  --pp-ease-enter: var(--pp-ease-out);
+  --pp-motion-enter: 380ms;
+  --pp-motion-page: 320ms;
+  --pp-enter-distance: 10px;
+  --pp-enter-scale: 1;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 40ms;
+  --pp-hover-lift: -2px;
+  --pp-press-scale: 0.98;
+  --pp-glass-blur: none;
+  --pp-wallpaper: none;
 }
 
 [data-theme='dark'] {
@@ -241,6 +259,19 @@
   --pp-nav-active-bg: var(--pp-surface-2);
   --pp-nav-active-ink: var(--pp-ink);
   --pp-nav-active-bar: var(--pp-accent);
+
+  /* Движение Nothing: механическое, ступенчатое проявление без подъёма. */
+  --pp-ease-enter: steps(5, end);
+  --pp-motion-enter: 260ms;
+  --pp-motion-page: 200ms;
+  --pp-enter-distance: 0px;
+  --pp-enter-scale: 1;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 55ms;
+  --pp-hover-lift: 0px;
+  --pp-press-scale: 1;
+  --pp-glass-blur: none;
+  --pp-wallpaper: none;
 }
 
 [data-palette='nothing'][data-theme='dark'] {
@@ -277,6 +308,15 @@
   --pp-data-3: #8d8d89;
   --pp-data-4: #cbcbc7;
   --pp-data-5: #6b6b68;
+}
+
+/* Единое появление: характер задают токены палитры. */
+@keyframes pp-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pp-enter-distance)) scale(var(--pp-enter-scale));
+    filter: blur(var(--pp-enter-blur));
+  }
 }
 
 [data-motion='reduced'] *,

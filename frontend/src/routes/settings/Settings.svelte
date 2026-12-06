@@ -148,7 +148,7 @@
   {/if}
 
   {#if tab === 'appearance'}
-  <section class="panel">
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.appearance')}</h2>
 
     <div class="field field--stack">
@@ -178,7 +178,7 @@
   {/if}
 
   {#if tab === 'interface'}
-  <section class="panel">
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.workspace')}</h2>
 
     <label class="field field--toggle">
@@ -210,7 +210,7 @@
   {/if}
 
   {#if tab === 'privacy'}
-  <section class="panel">
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('settings.privacy')}</h2>
 
     <label class="field field--toggle">
@@ -229,7 +229,7 @@
   {/if}
 
   {#if tab === 'updates'}
-  <section class="panel">
+  <section class="panel pp-enter">
     <h2 class="panel__title">{t('updates.title')}</h2>
 
     <div class="field">
@@ -398,6 +398,7 @@
   }
 
   .tabs a.is-active {
+    view-transition-name: pp-tab-active;
     color: var(--pp-ink);
     border-bottom-color: var(--pp-accent);
   }

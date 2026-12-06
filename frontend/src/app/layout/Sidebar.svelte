@@ -186,6 +186,8 @@
   }
 
   .nav a.active {
+    /* Подложка активного пункта «перетекает» между пунктами при смене экрана. */
+    view-transition-name: pp-nav-active;
     color: var(--pp-nav-active-ink);
     background: var(--pp-nav-active-bg);
     border-left-color: var(--pp-nav-active-bar);

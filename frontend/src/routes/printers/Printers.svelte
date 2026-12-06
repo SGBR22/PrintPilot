@@ -110,7 +110,7 @@
       </div>
     {:else}
       <p class="hint">{t('printers.choose')}</p>
-      <div class="fleet">
+      <div class="fleet pp-stagger">
         {#each fleet as snapshot (snapshot.printer.id)}
           <FleetCard
             {snapshot}

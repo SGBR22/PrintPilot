@@ -44,7 +44,11 @@
     color: var(--pp-ink);
     background: transparent;
     transition: background var(--pp-transition), color var(--pp-transition),
-      border-color var(--pp-transition);
+      border-color var(--pp-transition), transform var(--pp-motion-press) var(--pp-ease);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(var(--pp-press-scale));
   }
 
   .btn:hover:not(:disabled) {

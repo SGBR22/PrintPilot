@@ -239,7 +239,7 @@
       <Button onclick={resetFilters}>{t('stock.noMatch.reset')}</Button>
     </section>
   {:else}
-    <div class="spools">
+    <div class="spools pp-stagger">
       {#each visible as spool (spool.id)}
         <SpoolCard
           {spool}

@@ -188,7 +188,7 @@
     row-gap: 4px;
     align-items: center;
     animation: row-in var(--pp-motion-base) var(--pp-ease-out) both;
-    animation-delay: calc(var(--i) * 45ms);
+    animation-delay: calc(var(--i) * var(--pp-stagger));
   }
 
   @keyframes row-in {

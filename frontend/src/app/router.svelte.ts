@@ -1,5 +1,7 @@
 /** Реактивное состояние маршрута поверх `location.hash`. */
 
+import { flushSync } from 'svelte';
+
 import {
   DEFAULT_ROUTE,
   parseHash,
@@ -28,14 +30,15 @@ export function initRouter(): () => void {
     routerState.settingsTab = parseSettingsTab(window.location.hash);
   };
 
-  window.addEventListener('hashchange', sync);
+  const onHashChange = () => withViewTransition(() => flushSync(sync));
+  window.addEventListener('hashchange', onHashChange);
 
   if (!window.location.hash || window.location.hash === '#') {
     window.location.replace(routeHref(DEFAULT_ROUTE));
   }
   sync();
 
-  return () => window.removeEventListener('hashchange', sync);
+  return () => window.removeEventListener('hashchange', onHashChange);
 }
 
 /** Переход на маршрут или на рабочее место принтера. */
@@ -43,4 +46,16 @@ export function navigate(route: RouteId, printerId?: string): void {
   if (typeof window === 'undefined') return;
   const href = route === 'printers' && printerId ? printerHref(printerId) : routeHref(route);
   window.location.hash = href.replace(/^#/, '');
+}
+
+/** Анимирует смену экрана через View Transitions, если API есть и движение не уменьшено. */
+export function withViewTransition(update: () => void, doc: Document = document): void {
+  const reduced =
+    doc.documentElement.dataset.motion === 'reduced' ||
+    (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (reduced || typeof doc.startViewTransition !== 'function') {
+    update();
+    return;
+  }
+  doc.startViewTransition(update);
 }

@@ -76,11 +76,11 @@
     box-shadow: var(--pp-shadow);
     border-radius: var(--pp-radius);
     overflow: hidden;
-    animation: widget-in 240ms var(--pp-ease) both;
     transition:
       border-color var(--pp-transition),
       background var(--pp-transition),
-      transform var(--pp-transition);
+      box-shadow var(--pp-motion-base) var(--pp-ease),
+      transform var(--pp-motion-base) var(--pp-ease);
   }
 
   .widget::after {
@@ -94,11 +94,13 @@
   }
 
   .widget:hover {
-    border-color: var(--pp-line-strong);
+    border-color: var(--pp-card-hover-line);
+    box-shadow: var(--pp-shadow-hover);
+    transform: translateY(var(--pp-hover-lift));
   }
 
   .widget:hover::after {
-    opacity: 0.55;
+    opacity: calc(0.55 * var(--pp-ticks));
   }
 
   .widget::before {
@@ -112,17 +114,6 @@
     border-inline-start: 1px solid var(--pp-ink-muted);
     pointer-events: none;
     opacity: 0.6;
-  }
-
-  @keyframes widget-in {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
 
   .widget.is-editing {

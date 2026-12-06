@@ -122,15 +122,8 @@
   min-width: 0;
   min-height: 0;
   z-index: 1;
-  animation: cell-in var(--pp-motion-slow) var(--pp-ease-out) both;
-  animation-delay: calc(var(--enter, 0) * 36ms);
-}
-
-@keyframes cell-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
 }
 
 .pp-board__cell.is-dragging {
@@ -199,12 +192,14 @@
   overflow: hidden;
   transition:
     border-color var(--pp-motion-base) var(--pp-ease),
-    box-shadow var(--pp-motion-base) var(--pp-ease);
+    box-shadow var(--pp-motion-base) var(--pp-ease),
+    transform var(--pp-motion-base) var(--pp-ease);
 }
 
 .pp-widget:hover {
   border-color: var(--pp-card-hover-line);
   box-shadow: var(--pp-shadow-hover);
+  transform: translateY(var(--pp-hover-lift));
 }
 
 /* Угловые засечки: приборная рамка, а не ещё одна карточка. */
@@ -718,20 +713,13 @@
     box-shadow: var(--pp-shadow);
   border-radius: var(--pp-radius);
   background: var(--pp-surface);
-  animation: lib-card-in var(--pp-motion-slow) var(--pp-ease-out) both;
-  animation-delay: calc(var(--enter, 0) * 45ms);
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
   transition: border-color var(--pp-motion-fast) var(--pp-ease);
 }
 
 .pp-lib-card:hover {
   border-color: var(--pp-line-strong);
-}
-
-@keyframes lib-card-in {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
 }
 
 .pp-lib-card__body {

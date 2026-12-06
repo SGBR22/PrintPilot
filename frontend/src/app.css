@@ -232,3 +232,63 @@ ol {
     font-size: 24px;
   }
 }
+
+/* --- Переходы между экранами (View Transitions) ---
+   Боковая панель вынесена в свою группу и не участвует в смене экрана;
+   характер перехода задают токены палитры. */
+.sidebar {
+  view-transition-name: pp-sidebar;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--pp-motion-page);
+  animation-timing-function: var(--pp-ease);
+}
+
+::view-transition-old(root) {
+  animation: pp-page-out calc(var(--pp-motion-page) * 0.6) var(--pp-ease) both;
+}
+
+::view-transition-new(root) {
+  animation: pp-enter var(--pp-motion-page) var(--pp-ease-enter) both;
+}
+
+[data-palette='glass'] ::view-transition-group(*) {
+  animation-timing-function: var(--pp-ease-spring);
+}
+
+@keyframes pp-page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.pp-enter,
+.pp-stagger > * {
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--pp-stagger));
+}
+
+/* Каскад без разметки: где sibling-index() не поддержан, элементы появляются разом. */
+.pp-stagger > * {
+  animation-delay: calc((min(sibling-index(), 12) - 1) * var(--pp-stagger));
+}
+
+/* Модальные окна: появление в характере палитры, фон за окном слегка размыт. */
+dialog[open] {
+  animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+}
+
+dialog[open]::backdrop {
+  backdrop-filter: blur(var(--pp-backdrop-blur, 0px));
+  animation: pp-page-out var(--pp-motion-base) var(--pp-ease) reverse both;
+}
+
+[data-palette='atlas'],
+:root:not([data-palette]) {
+  --pp-backdrop-blur: 3px;
+}
+
+[data-palette='glass'] {
+  --pp-backdrop-blur: 14px;
+}
