@@ -12,6 +12,7 @@
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
   import SettingsScreen from '$routes/settings/Settings.svelte';
+  import WhatsNewDialog from '$lib/ui/WhatsNewDialog.svelte';
 
   onMount(() => {
     const stopRouter = initRouter();
@@ -48,3 +49,5 @@
     <NotFound />
   {/if}
 </MainLayout>
+
+<WhatsNewDialog />
