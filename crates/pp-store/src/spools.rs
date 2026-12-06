@@ -80,7 +80,7 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Option<Spool>, StoreErro
 }
 
 /// Вставляет новую катушку.
-pub async fn insert(pool: &SqlitePool, spool: &Spool) -> Result<(), StoreError> {
+pub async fn insert(pool: impl sqlx::SqliteExecutor<'_>, spool: &Spool) -> Result<(), StoreError> {
     let (cost_minor, cost_currency) = split_cost(spool.purchase_cost.as_ref());
     sqlx::query(INSERT)
         .bind(&spool.id)

@@ -97,6 +97,13 @@ impl AmsSyncService {
         decisions: Vec<AmsImportDecision>,
     ) -> Result<AmsImportResultView, ServiceError> {
         let mut links = ams_links::list_for_printer(&self.pool, printer_id).await?;
+        // Всё подтверждение — одна транзакция: ошибка в любом решении
+        // откатывает уже записанные катушки и привязки.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(pp_store::StoreError::from)?;
 
         let mut created = Vec::new();
         let mut linked = Vec::new();
@@ -144,14 +151,14 @@ impl AmsSyncService {
                         }));
                     };
                     let spool = Spool::create(input)?;
-                    spools::insert(&self.pool, &spool).await?;
+                    spools::insert(&mut *tx, &spool).await?;
                     let link = AmsSpoolLink::create(
                         printer_id,
                         decision.ams_unit,
                         decision.slot,
                         &spool.id,
                     );
-                    ams_links::insert(&self.pool, &link).await?;
+                    ams_links::insert(&mut *tx, &link).await?;
                     created.push(SpoolView::from(spool));
                     links.push(link);
                 }
@@ -170,12 +177,14 @@ impl AmsSyncService {
                         decision.slot,
                         &spool_id,
                     );
-                    ams_links::insert(&self.pool, &link).await?;
+                    ams_links::insert(&mut *tx, &link).await?;
                     links.push(link.clone());
                     linked.push(link);
                 }
             }
         }
+
+        tx.commit().await.map_err(pp_store::StoreError::from)?;
 
         let payload = json!({
             "printer_id": printer_id,
@@ -208,6 +217,21 @@ impl AmsSyncService {
             linked,
             skipped,
         })
+    }
+
+    /// Снимает привязку слота, например после замены катушки в AMS.
+    /// Катушка остаётся на складе. Возвращает `false`, если привязки не было.
+    pub async fn unlink(
+        &self,
+        printer_id: &str,
+        ams_unit: u8,
+        slot: u8,
+    ) -> Result<bool, ServiceError> {
+        let removed = ams_links::delete_by_slot(&self.pool, printer_id, ams_unit, slot).await?;
+        if removed {
+            info!(printer = %printer_id, ams_unit, slot, "ams slot unlinked");
+        }
+        Ok(removed)
     }
 }
 

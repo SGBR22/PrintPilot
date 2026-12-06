@@ -301,6 +301,8 @@
     "amsImport.field.nominal": "Номинал, г",
     "amsImport.field.remainingG": "Остаток, г",
     "amsImport.confirm": "Подтвердить импорт",
+    "amsImport.linkedTitle": "Привязанные слоты",
+    "amsImport.unlink": "Отвязать",
     "printers.ams_slot": "Слот",
     "printers.ams_material": "Материал",
     "printers.ams_color": "Цвет",

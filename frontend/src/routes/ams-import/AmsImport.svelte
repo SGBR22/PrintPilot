@@ -11,7 +11,7 @@
   import { onMount } from 'svelte';
 
   import { parseAmsImportPrinterId } from '$app/router';
-  import { confirmAmsImport, getAmsImportPlan } from '$lib/api/client';
+  import { confirmAmsImport, getAmsImportPlan, unlinkAmsSlot } from '$lib/api/client';
   import { ApiError, errorMessage } from '$lib/api/errors';
   import type {
     AmsImportAction,
@@ -48,6 +48,10 @@
       (tray) => tray.status === 'new' || tray.status === 'matches_existing',
     ),
   );
+  /** Уже привязанные слоты: привязку можно снять после замены катушки. */
+  const linkedTrays = $derived((plan?.trays ?? []).filter((tray) => tray.status === 'linked'));
+  let unlinking = $state<string | null>(null);
+  let unlinkError = $state<string | null>(null);
   const selected = $derived(
     Object.values(decisions).filter((entry) => entry.action !== 'skip').length,
   );
@@ -105,6 +109,21 @@
   function setAction(tray: AmsTrayImport, action: AmsImportAction): void {
     const entry = decisions[key(tray)];
     if (entry) entry.action = action;
+  }
+
+  async function unlink(tray: AmsTrayImport): Promise<void> {
+    if (!printerId || unlinking) return;
+    unlinking = key(tray);
+    unlinkError = null;
+    try {
+      await unlinkAmsSlot(printerId, tray.ams_unit, tray.slot);
+      // Слот снова свободен: перестраиваем план, чтобы предложить импорт.
+      await load();
+    } catch (cause) {
+      unlinkError = errorMessage(cause);
+    } finally {
+      unlinking = null;
+    }
   }
 
   async function submit(): Promise<void> {
@@ -284,6 +303,31 @@
         </Button>
       </footer>
     {/if}
+
+    {#if linkedTrays.length > 0}
+      <h2 class="linked__title">{t('amsImport.linkedTitle')}</h2>
+      <ul class="linked">
+        {#each linkedTrays as tray (key(tray))}
+          <li class="linked__row">
+            <span
+              class="swatch"
+              style="background: {tray.color_hex ?? 'var(--pp-ink-muted)'}"
+              aria-hidden="true"
+            ></span>
+            <span>
+              {t('amsImport.unit')} {tray.ams_unit + 1} · {t('amsImport.slot')} {tray.slot + 1}
+              — {tray.material_raw ?? '—'}
+            </span>
+            <Button disabled={unlinking !== null} onclick={() => void unlink(tray)}>
+              {t('amsImport.unlink')}
+            </Button>
+          </li>
+        {/each}
+      </ul>
+      {#if unlinkError}
+        <p class="error">{unlinkError}</p>
+      {/if}
+    {/if}
   {/if}
 </section>
 
@@ -328,6 +372,30 @@
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-3);
+  }
+
+  .linked__title {
+    font-size: 0.9rem;
+    margin: 0;
+  }
+
+  .linked {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--pp-space-2);
+  }
+
+  .linked__row {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-3);
+  }
+
+  .linked__row > span:nth-child(2) {
+    flex: 1;
   }
 
   .notice {

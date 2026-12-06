@@ -203,6 +203,13 @@ export function getAmsImportPlan(id: string): Promise<AmsImportView> {
   return request(`/printers/${encodeURIComponent(id)}/ams/import`);
 }
 
+/** Снятие привязки слота AMS к катушке склада. */
+export function unlinkAmsSlot(id: string, unit: number, slot: number): Promise<void> {
+  return request(`/printers/${encodeURIComponent(id)}/ams/links/${unit}/${slot}`, {
+    method: 'DELETE',
+  });
+}
+
 /** Подтверждение импорта катушек из AMS принтера. */
 export function confirmAmsImport(
   id: string,

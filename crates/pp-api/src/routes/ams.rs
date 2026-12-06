@@ -8,6 +8,7 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use pp_domain::AmsImportDecision;
 use pp_domain::printers::AmsState;
 use pp_service::printers::PrinterError;
@@ -58,4 +59,18 @@ pub(crate) async fn import_confirm(
     Ok(Json(
         state.ams_sync.confirm(&id, &ams, request.decisions).await?,
     ))
+}
+
+/// Снятие привязки слота AMS к катушке; сама катушка остаётся на складе.
+pub(crate) async fn unlink(
+    State(state): State<ApiState>,
+    Path((id, unit, slot)): Path<(String, u8, u8)>,
+) -> Result<StatusCode, ApiError> {
+    if state.ams_sync.unlink(&id, unit, slot).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFoundItem(format!(
+            "slot {slot} of AMS unit {unit} is not linked"
+        )))
+    }
 }

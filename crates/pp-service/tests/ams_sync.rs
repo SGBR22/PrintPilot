@@ -276,3 +276,74 @@ async fn plan_refreshes_linked_weights_only_downward() {
     let view = service.plan("p1", &state).await.expect("plan again");
     assert_eq!(view.refreshed_weights, 0);
 }
+
+#[tokio::test]
+async fn failed_decision_rolls_back_whole_confirm() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![
+            tray(0, Some("PLA"), Some("#FF0000"), Some(80)),
+            tray(1, Some("PLA"), Some("#FF0000"), Some(80)),
+        ],
+    )]);
+
+    // Первое решение валидно, второе ссылается на несуществующую катушку.
+    let result = service
+        .confirm(
+            "p1",
+            &state,
+            vec![
+                decision_create(0, 0, spool_input("PLA Red", 800)),
+                decision_link(0, 1, "missing"),
+            ],
+        )
+        .await;
+    assert!(result.is_err());
+    assert!(spools::list(&fixture.pool).await.expect("list").is_empty());
+    assert!(
+        pp_store::ams_links::list(&fixture.pool)
+            .await
+            .expect("links")
+            .is_empty()
+    );
+
+    // Повтор без ошибочного решения проходит: слот не остался занят.
+    let ok = service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("PLA Red", 800))],
+        )
+        .await
+        .expect("retry");
+    assert_eq!(ok.created.len(), 1);
+}
+
+#[tokio::test]
+async fn unlink_frees_slot_and_keeps_spool() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![tray(0, Some("PLA"), Some("#FF0000"), Some(80))],
+    )]);
+    service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("PLA Red", 800))],
+        )
+        .await
+        .expect("confirm");
+
+    assert!(service.unlink("p1", 0, 0).await.expect("unlink"));
+    assert!(!service.unlink("p1", 0, 0).await.expect("unlink again"));
+    assert_eq!(spools::list(&fixture.pool).await.expect("list").len(), 1);
+
+    let view = service.plan("p1", &state).await.expect("plan");
+    assert_ne!(view.trays[0].status, pp_domain::AmsTrayImportStatus::Linked);
+}

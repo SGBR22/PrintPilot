@@ -301,6 +301,8 @@
     "amsImport.field.nominal": "Nominal, g",
     "amsImport.field.remainingG": "Remaining, g",
     "amsImport.confirm": "Confirm import",
+    "amsImport.linkedTitle": "Linked slots",
+    "amsImport.unlink": "Unlink",
     "printers.ams_slot": "Slot",
     "printers.ams_material": "Material",
     "printers.ams_color": "Color",

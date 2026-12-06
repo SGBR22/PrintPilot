@@ -46,7 +46,10 @@ pub async fn list_for_printer(
 }
 
 /// Привязывает слот к катушке. Конфликт ключа — доменная ошибка слоя выше.
-pub async fn insert(pool: &SqlitePool, link: &AmsSpoolLink) -> Result<(), StoreError> {
+pub async fn insert(
+    pool: impl sqlx::SqliteExecutor<'_>,
+    link: &AmsSpoolLink,
+) -> Result<(), StoreError> {
     sqlx::query(INSERT)
         .bind(&link.printer_id)
         .bind(link.ams_unit)
