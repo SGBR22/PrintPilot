@@ -7,6 +7,7 @@
   import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { checkForUpdates } from '$lib/stores/updater.svelte';
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
+  import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
@@ -35,6 +36,8 @@
     <Dashboard />
   {:else if routerState.route === 'printers'}
     <Printers />
+  {:else if routerState.route === 'ams-import'}
+    <AmsImport />
   {:else if routerState.route === 'materials'}
     <Materials />
   {:else if routerState.route === 'settings'}

@@ -73,6 +73,14 @@ pub fn router(state: ApiState) -> Router {
                 .delete(routes::printers::remove),
         )
         .route("/printers/{id}/command", post(routes::printers::command))
+        .route(
+            "/printers/{id}/ams/import",
+            get(routes::ams::import_plan).post(routes::ams::import_confirm),
+        )
+        .route(
+            "/printers/{id}/ams/links/{unit}/{slot}",
+            axum::routing::delete(routes::ams::unlink),
+        )
         .route("/printers/{id}/camera/frame", get(routes::printers::camera))
         .route(
             "/printers/{id}/camera/certificate",

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pp_service::{DashboardService, SettingsService, SpoolService, SystemService};
+use pp_service::{AmsSyncService, DashboardService, SettingsService, SpoolService, SystemService};
 use tokio_util::sync::CancellationToken;
 
 /// Состояние, доступное каждому обработчику.
@@ -16,6 +16,8 @@ pub struct ApiState {
     pub dashboard: DashboardService,
     /// Сервис диагностики ядра.
     pub system: SystemService,
+    /// Синхронизация AMS со складом катушек.
+    pub ams_sync: AmsSyncService,
     /// Токен текущей локальной сессии.
     ///
     /// Токен живёт только в памяти процесса и передаётся фронтенду через
@@ -38,6 +40,7 @@ impl ApiState {
         spools: SpoolService,
         dashboard: DashboardService,
         system: SystemService,
+        ams_sync: AmsSyncService,
         session_token: impl Into<Arc<str>>,
         shutdown: CancellationToken,
     ) -> Self {
@@ -46,6 +49,7 @@ impl ApiState {
             spools,
             dashboard,
             system,
+            ams_sync,
             session_token: session_token.into(),
             shutdown,
             printers: None,

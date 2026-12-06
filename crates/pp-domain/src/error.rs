@@ -66,6 +66,15 @@ pub enum DomainError {
         /// Причина отказа в человекочитаемом виде.
         reason: String,
     },
+
+    /// Действие импорта из AMS противоречит текущим привязкам или складу.
+    #[error("invalid AMS link field `{field}`: {reason}")]
+    InvalidAmsLink {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
 }
 
 impl DomainError {
@@ -78,7 +87,8 @@ impl DomainError {
             | Self::InvalidSpool { .. }
             | Self::InvalidDashboard { .. }
             | Self::InvalidPrinter { .. }
-            | Self::InvalidPrinterWorkspace { .. } => "validation_error",
+            | Self::InvalidPrinterWorkspace { .. }
+            | Self::InvalidAmsLink { .. } => "validation_error",
             Self::SpoolNotFound { .. } => "not_found",
         }
     }

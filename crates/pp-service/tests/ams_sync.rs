@@ -1,0 +1,349 @@
+//! Интеграционные тесты синхронизации AMS со складом катушек.
+
+use pp_domain::printers::{AmsState, AmsTray, AmsUnit};
+use pp_domain::{AmsImportAction, AmsImportDecision, MaterialType, Spool, SpoolInput};
+use pp_service::{AmsSyncService, SpoolService};
+use pp_store::{connect, migrate, spools};
+use sqlx::SqlitePool;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    pool: SqlitePool,
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let pool = connect(&dir.path().join("studio.sqlite3"))
+        .await
+        .expect("connect");
+    migrate(&pool).await.expect("migrate");
+    Fixture { _dir: dir, pool }
+}
+
+async fn insert_printer(pool: &SqlitePool, id: &str, serial: &str) {
+    sqlx::query(
+        "INSERT INTO printers (id, serial, registration, secret_ref, tls_pin) \
+         VALUES (?1, ?2, '{}', NULL, NULL)",
+    )
+    .bind(id)
+    .bind(serial)
+    .execute(pool)
+    .await
+    .expect("insert printer");
+}
+
+fn spool_input(name: &str, remaining: i64) -> SpoolInput {
+    SpoolInput {
+        manufacturer: "Bambu Lab".to_owned(),
+        name: name.to_owned(),
+        material: MaterialType::Pla,
+        color_hex: "#ff0000".to_owned(),
+        color_name: None,
+        nominal_weight_g: 1_000,
+        remaining_weight_g: remaining,
+        purchase_cost: None,
+        note: None,
+    }
+}
+
+fn tray(slot: u8, material: Option<&str>, color: Option<&str>, percent: Option<u8>) -> AmsTray {
+    AmsTray {
+        slot,
+        material: material.map(str::to_owned),
+        color: color.map(str::to_owned),
+        remaining_percent: percent,
+        active: false,
+    }
+}
+
+fn ams(units: Vec<AmsUnit>) -> AmsState {
+    AmsState { units }
+}
+
+fn unit(index: u8, trays: Vec<AmsTray>) -> AmsUnit {
+    AmsUnit {
+        index,
+        humidity: None,
+        temperature: None,
+        trays,
+    }
+}
+
+fn decision_create(unit: u8, slot: u8, input: SpoolInput) -> AmsImportDecision {
+    AmsImportDecision {
+        ams_unit: unit,
+        slot,
+        action: AmsImportAction::CreateNew,
+        spool: Some(input),
+        spool_id: None,
+    }
+}
+
+fn decision_link(unit: u8, slot: u8, spool_id: &str) -> AmsImportDecision {
+    AmsImportDecision {
+        ams_unit: unit,
+        slot,
+        action: AmsImportAction::LinkExisting,
+        spool: None,
+        spool_id: Some(spool_id.to_owned()),
+    }
+}
+
+fn decision_skip(unit: u8, slot: u8) -> AmsImportDecision {
+    AmsImportDecision {
+        ams_unit: unit,
+        slot,
+        action: AmsImportAction::Skip,
+        spool: None,
+        spool_id: None,
+    }
+}
+
+#[tokio::test]
+async fn plan_suggests_create_and_link_without_duplicates() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let existing = Spool::create(spool_input("PLA Red", 500)).expect("spool");
+    spools::insert(&fixture.pool, &existing)
+        .await
+        .expect("insert");
+
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![
+            tray(0, Some("PLA"), Some("#FF0000"), Some(80)),
+            tray(1, Some("PETG"), Some("#00FF00"), Some(50)),
+            tray(2, None, None, None),
+        ],
+    )]);
+
+    let view = service.plan("p1", &state).await.expect("plan");
+    assert_eq!(view.trays.len(), 3);
+    assert_eq!(view.trays[2].status, pp_domain::AmsTrayImportStatus::Empty);
+    assert_eq!(
+        view.trays[0].status,
+        pp_domain::AmsTrayImportStatus::MatchesExisting
+    );
+    assert_eq!(view.trays[0].candidates.len(), 1);
+    assert_eq!(view.trays[1].status, pp_domain::AmsTrayImportStatus::New);
+}
+
+#[tokio::test]
+async fn confirm_creates_spool_and_link_and_rejects_duplicate() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![
+            tray(0, Some("PLA"), Some("#FF0000"), Some(80)),
+            tray(1, Some("PETG"), Some("#00FF00"), Some(50)),
+        ],
+    )]);
+
+    let result = service
+        .confirm(
+            "p1",
+            &state,
+            vec![
+                decision_create(0, 0, spool_input("PLA Red AMS", 800)),
+                decision_create(0, 1, {
+                    let mut input = spool_input("PETG Green", 500);
+                    input.material = MaterialType::Petg;
+                    input.color_hex = "#00ff00".to_owned();
+                    input
+                }),
+            ],
+        )
+        .await
+        .expect("confirm");
+    assert_eq!(result.created.len(), 2);
+
+    // Повторный план: оба слота привязаны, новых предложений нет.
+    let view = service.plan("p1", &state).await.expect("plan again");
+    assert!(
+        view.trays
+            .iter()
+            .all(|tray| tray.status == pp_domain::AmsTrayImportStatus::Linked)
+    );
+
+    // Повторный импорт того же слота — доменная ошибка, а не дубликат.
+    let duplicate = service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("Dupe", 900))],
+        )
+        .await;
+    assert!(duplicate.is_err());
+
+    // Привязка к уже привязанной катушке — тоже ошибка.
+    let linked_id = result.created[0].spool.id.clone();
+    let dupe_link = service
+        .confirm("p1", &state, vec![decision_link(0, 1, &linked_id)])
+        .await;
+    assert!(dupe_link.is_err());
+}
+
+#[tokio::test]
+async fn confirm_link_existing_and_skip() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let existing = Spool::create(spool_input("PLA Red", 500)).expect("spool");
+    spools::insert(&fixture.pool, &existing)
+        .await
+        .expect("insert");
+
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![
+            tray(0, Some("PLA"), Some("#FF0000"), Some(80)),
+            tray(1, Some("ABS"), None, None),
+        ],
+    )]);
+
+    let result = service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_link(0, 0, &existing.id), decision_skip(0, 1)],
+        )
+        .await
+        .expect("confirm");
+    assert_eq!(result.linked.len(), 1);
+    assert_eq!(result.linked[0].spool_id, existing.id);
+    assert_eq!(result.skipped, 1);
+
+    // Привязка к несуществующей катушке — ошибка.
+    let missing = service
+        .confirm("p1", &state, vec![decision_link(0, 1, "missing-id")])
+        .await;
+    assert!(missing.is_err());
+}
+
+#[tokio::test]
+async fn confirm_rejects_decision_for_absent_tray() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, None)])]);
+
+    let result = service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 5, spool_input("Ghost", 1_000))],
+        )
+        .await;
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn plan_refreshes_linked_weights_only_downward() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(40))])]);
+
+    // Создаём катушку с полным остатком и привязываем через импорт.
+    service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("PLA Full", 1_000))],
+        )
+        .await
+        .expect("confirm");
+
+    // Следующий план уменьшает остаток до 40 % по телеметрии.
+    let view = service.plan("p1", &state).await.expect("plan");
+    assert_eq!(view.refreshed_weights, 1);
+
+    let list = SpoolService::new(fixture.pool.clone())
+        .list()
+        .await
+        .expect("list");
+    let spool = list
+        .items
+        .iter()
+        .find(|item| item.spool.name == "PLA Full")
+        .expect("created spool");
+    assert_eq!(spool.spool.remaining_weight_g, 400);
+
+    // Повторный план ничего не обновляет: остаток уже синхронизирован.
+    let view = service.plan("p1", &state).await.expect("plan again");
+    assert_eq!(view.refreshed_weights, 0);
+}
+
+#[tokio::test]
+async fn failed_decision_rolls_back_whole_confirm() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![
+            tray(0, Some("PLA"), Some("#FF0000"), Some(80)),
+            tray(1, Some("PLA"), Some("#FF0000"), Some(80)),
+        ],
+    )]);
+
+    // Первое решение валидно, второе ссылается на несуществующую катушку.
+    let result = service
+        .confirm(
+            "p1",
+            &state,
+            vec![
+                decision_create(0, 0, spool_input("PLA Red", 800)),
+                decision_link(0, 1, "missing"),
+            ],
+        )
+        .await;
+    assert!(result.is_err());
+    assert!(spools::list(&fixture.pool).await.expect("list").is_empty());
+    assert!(
+        pp_store::ams_links::list(&fixture.pool)
+            .await
+            .expect("links")
+            .is_empty()
+    );
+
+    // Повтор без ошибочного решения проходит: слот не остался занят.
+    let ok = service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("PLA Red", 800))],
+        )
+        .await
+        .expect("retry");
+    assert_eq!(ok.created.len(), 1);
+}
+
+#[tokio::test]
+async fn unlink_frees_slot_and_keeps_spool() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![tray(0, Some("PLA"), Some("#FF0000"), Some(80))],
+    )]);
+    service
+        .confirm(
+            "p1",
+            &state,
+            vec![decision_create(0, 0, spool_input("PLA Red", 800))],
+        )
+        .await
+        .expect("confirm");
+
+    assert!(service.unlink("p1", 0, 0).await.expect("unlink"));
+    assert!(!service.unlink("p1", 0, 0).await.expect("unlink again"));
+    assert_eq!(spools::list(&fixture.pool).await.expect("list").len(), 1);
+
+    let view = service.plan("p1", &state).await.expect("plan");
+    assert_ne!(view.trays[0].status, pp_domain::AmsTrayImportStatus::Linked);
+}
