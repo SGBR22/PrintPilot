@@ -25,14 +25,21 @@ pub const KEY_TELEMETRY_ENABLED: &str = "telemetry_enabled";
 /// Ключ автоматической проверки обновлений при запуске.
 pub const KEY_AUTO_UPDATE_CHECK: &str = "auto_update_check";
 
+/// Ключ палитры оформления.
+pub const KEY_PALETTE: &str = "palette";
+/// Ключ версии, для которой уже показано окно «Что нового».
+pub const KEY_WHATS_NEW_SEEN: &str = "whats_new_seen";
+
 /// Все известные ключи настроек в стабильном порядке.
-pub const ALL_KEYS: [&str; 6] = [
+pub const ALL_KEYS: [&str; 8] = [
     KEY_THEME,
+    KEY_PALETTE,
     KEY_LOCALE,
     KEY_SIDEBAR_COLLAPSED,
     KEY_REDUCE_MOTION,
     KEY_TELEMETRY_ENABLED,
     KEY_AUTO_UPDATE_CHECK,
+    KEY_WHATS_NEW_SEEN,
 ];
 
 /// Выбранная пользователем тема оформления.
@@ -68,6 +75,76 @@ impl Theme {
             "dark" => Some(Self::Dark),
             _ => None,
         }
+    }
+}
+
+/// Палитра оформления: набор цветов, шрифтов подписей и скруглений.
+/// Не зависит от светлого/тёмного режима (`Theme`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Palette {
+    /// Нейтральная палитра (по умолчанию).
+    #[default]
+    Neutral,
+    /// Фирменная палитра в стиле Nothing.
+    Nothing,
+}
+
+impl Palette {
+    /// Строковое представление для хранения и передачи по API.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Nothing => "nothing",
+        }
+    }
+
+    /// Разбор значения; `None` означает, что значение недопустимо.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "neutral" => Some(Self::Neutral),
+            "nothing" => Some(Self::Nothing),
+            _ => None,
+        }
+    }
+}
+
+/// Версия вида `MAJOR.MINOR.PATCH` (или пустая строка — «ещё не показывали»).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SeenVersion(String);
+
+impl SeenVersion {
+    /// Значение как строка.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for SeenVersion {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let valid = value.is_empty()
+            || (value.len() <= 32
+                && value.split('.').count() == 3
+                && value
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())));
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err("expected a version like 0.5.0".to_owned())
+        }
+    }
+}
+
+impl From<SeenVersion> for String {
+    fn from(value: SeenVersion) -> Self {
+        value.0
     }
 }
 
@@ -109,6 +186,8 @@ impl Locale {
 pub struct Settings {
     /// Тема оформления.
     pub theme: Theme,
+    /// Палитра оформления.
+    pub palette: Palette,
     /// Язык интерфейса.
     pub locale: Locale,
     /// Свёрнута ли боковая навигация.
@@ -122,17 +201,21 @@ pub struct Settings {
     /// Установка обновления в любом случае требует явного действия
     /// пользователя: настройка выключает только фоновую проверку канала.
     pub auto_update_check: bool,
+    /// Версия, для которой пользователь уже видел окно «Что нового».
+    pub whats_new_seen: SeenVersion,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            palette: Palette::Neutral,
             locale: Locale::Ru,
             sidebar_collapsed: false,
             reduce_motion: false,
             telemetry_enabled: false,
             auto_update_check: true,
+            whats_new_seen: SeenVersion::default(),
         }
     }
 }
@@ -143,6 +226,7 @@ impl Settings {
     pub fn entries(&self) -> BTreeMap<String, Value> {
         let mut entries = BTreeMap::new();
         entries.insert(KEY_THEME.to_owned(), Value::from(self.theme.as_str()));
+        entries.insert(KEY_PALETTE.to_owned(), Value::from(self.palette.as_str()));
         entries.insert(KEY_LOCALE.to_owned(), Value::from(self.locale.as_str()));
         entries.insert(
             KEY_SIDEBAR_COLLAPSED.to_owned(),
@@ -160,6 +244,10 @@ impl Settings {
             KEY_AUTO_UPDATE_CHECK.to_owned(),
             Value::from(self.auto_update_check),
         );
+        entries.insert(
+            KEY_WHATS_NEW_SEEN.to_owned(),
+            Value::from(self.whats_new_seen.as_str()),
+        );
         entries
     }
 
@@ -176,6 +264,17 @@ impl Settings {
                     settings.theme = Theme::parse(raw).ok_or_else(|| {
                         invalid(key, "expected one of: system, light, dark".to_owned())
                     })?;
+                }
+                KEY_PALETTE => {
+                    let raw = expect_str(key, value)?;
+                    settings.palette = Palette::parse(raw).ok_or_else(|| {
+                        invalid(key, "expected one of: neutral, nothing".to_owned())
+                    })?;
+                }
+                KEY_WHATS_NEW_SEEN => {
+                    let raw = expect_str(key, value)?;
+                    settings.whats_new_seen = SeenVersion::try_from(raw.to_owned())
+                        .map_err(|reason| invalid(key, reason))?;
                 }
                 KEY_LOCALE => {
                     let raw = expect_str(key, value)?;
@@ -209,6 +308,12 @@ impl Settings {
         if let Some(theme) = patch.theme {
             self.theme = theme;
         }
+        if let Some(palette) = patch.palette {
+            self.palette = palette;
+        }
+        if let Some(whats_new_seen) = &patch.whats_new_seen {
+            self.whats_new_seen = whats_new_seen.clone();
+        }
         if let Some(locale) = patch.locale {
             self.locale = locale;
         }
@@ -236,6 +341,10 @@ impl Settings {
 pub struct SettingsPatch {
     /// Новая тема оформления.
     pub theme: Option<Theme>,
+    /// Новая палитра оформления.
+    pub palette: Option<Palette>,
+    /// Версия, для которой окно «Что нового» отмечено как просмотренное.
+    pub whats_new_seen: Option<SeenVersion>,
     /// Новый язык интерфейса.
     pub locale: Option<Locale>,
     /// Новое состояние боковой навигации.
@@ -253,6 +362,8 @@ impl SettingsPatch {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.theme.is_none()
+            && self.palette.is_none()
+            && self.whats_new_seen.is_none()
             && self.locale.is_none()
             && self.sidebar_collapsed.is_none()
             && self.reduce_motion.is_none()
@@ -344,11 +455,13 @@ mod tests {
     fn round_trips_through_entries() {
         let settings = Settings {
             theme: Theme::Dark,
+            palette: Palette::Nothing,
             locale: Locale::En,
             sidebar_collapsed: true,
             reduce_motion: true,
             telemetry_enabled: false,
             auto_update_check: false,
+            whats_new_seen: SeenVersion::try_from("0.5.0".to_owned()).expect("valid version"),
         };
         let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
         assert_eq!(restored, settings);
@@ -382,6 +495,37 @@ mod tests {
         entries.insert(KEY_THEME.to_owned(), Value::from("neon"));
         let error = Settings::from_entries(&entries).expect_err("must reject");
         assert!(error.to_string().contains("theme"));
+    }
+
+    #[test]
+    fn palette_defaults_to_neutral_and_rejects_unknown() {
+        assert_eq!(Settings::default().palette, Palette::Neutral);
+        let mut entries = BTreeMap::new();
+        entries.insert(KEY_PALETTE.to_owned(), Value::from("neon"));
+        let error = Settings::from_entries(&entries).expect_err("must reject");
+        assert!(error.to_string().contains("palette"));
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"palette":"neon"}"#).is_err());
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"palette":"nothing"}"#).expect("valid patch");
+        assert_eq!(patch.palette, Some(Palette::Nothing));
+    }
+
+    #[test]
+    fn seen_version_accepts_only_semver() {
+        for ok in ["", "0.5.0", "10.20.30"] {
+            assert!(SeenVersion::try_from(ok.to_owned()).is_ok(), "{ok}");
+        }
+        for bad in [
+            "0.5",
+            "0.5.0-rc.1",
+            "v0.5.0",
+            "a.b.c",
+            "0..1",
+            &"9".repeat(40),
+        ] {
+            assert!(SeenVersion::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"whats_new_seen":"<script>"}"#).is_err());
     }
 
     #[test]

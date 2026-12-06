@@ -231,6 +231,37 @@ async fn patch_rejects_invalid_enum_in_standard_error_format() {
 }
 
 #[tokio::test]
+async fn patch_stores_palette_and_rejects_unknown_palette() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(r#"{"palette":"nothing","whats_new_seen":"0.5.0"}"#),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["values"]["palette"], "nothing");
+    assert_eq!(body["values"]["whats_new_seen"], "0.5.0");
+
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(r#"{"palette":"neon"}"#),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
 async fn patch_rejects_unknown_field() {
     let harness = harness().await;
     let (status, body) = send(

@@ -23,7 +23,7 @@ pub use dashboard::{
 };
 pub use error::DomainError;
 pub use events::EventLevel;
-pub use settings::{ALL_KEYS, Locale, Settings, SettingsPatch, Theme};
+pub use settings::{ALL_KEYS, Locale, Palette, SeenVersion, Settings, SettingsPatch, Theme};
 pub use spool::{
     COST_MAX_MINOR, Currency, MaterialType, Money, NOMINAL_MAX_G, NOMINAL_MIN_G, Spool, SpoolInput,
     percent_of,
