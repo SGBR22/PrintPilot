@@ -1,0 +1,50 @@
+name: Идея или доработка
+description: Новая возможность, улучшение интерфейса или изменение поведения
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Сначала загляните в [roadmap](https://github.com/SGBR22/PrintPilot/blob/main/docs/roadmap.md) —
+        возможно, идея уже запланирована. Приложение локальное: идеи, требующие облака
+        или учётной записи, противоречат назначению проекта.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решает
+      description: Опишите ситуацию из работы мастерской, а не только решение.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      description: Как это должно выглядеть и вести себя в интерфейсе.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы и обходные пути
+      description: Что уже пробовали и почему не подходит.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      options:
+        - Склад катушек и материалы
+        - Обзор и виджеты
+        - Принтеры и подключение
+        - Печать, задания и очередь
+        - Настройки, темы и язык
+        - Обновления и установка
+        - Другое
+    validations:
+      required: true

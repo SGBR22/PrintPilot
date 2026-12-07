@@ -4,6 +4,7 @@
   "version": "0.5.0",
   "type": "module",
   "description": "PrintPilot Studio — десктопное приложение управления мастерской 3D-печати",
+  "license": "MIT",
   "scripts": {
     "versions:check": "node scripts/check-versions.mjs && node scripts/sync-version.mjs --check",
     "versions:sync": "node scripts/sync-version.mjs",
