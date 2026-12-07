@@ -33,6 +33,25 @@ logs/
 !.env.example
 !frontend/.env.example
 
+# --- Скрипты проверки (Python) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# --- Покрытие и кэши инструментов ---
+coverage/
+/frontend/coverage/
+.svelte-kit/
+.turbo/
+
+# --- Временные и конфликтные файлы ---
+*.tmp
+*.orig
+*.rej
+*.bak
+
 # --- Редакторы и ОС ---
 .vscode/
 .idea/

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Как установить и подключить принтер
+    url: https://github.com/SGBR22/PrintPilot#подключение-принтера
+    about: Инструкция по установке, подключению Bambu Lab и Klipper, ответы на частые вопросы.
+  - name: Что запланировано
+    url: https://github.com/SGBR22/PrintPilot/blob/main/docs/roadmap.md
+    about: Roadmap и открытые темы — возможно, ваша идея уже там.

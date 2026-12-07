@@ -1,0 +1,88 @@
+name: Ошибка в приложении
+description: Что-то работает не так — падение, зависание, неверные данные
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт. Логи и версия экономят время: сначала посмотрите
+        «Настройки → О программе» и каталог журналов `…\data\logs\studio.<дата>.log`.
+
+        **Не прикладывайте** коды доступа принтера, токены Bambu Cloud, API-ключи
+        и полные пути с именем пользователя.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения
+      description: «Настройки → О программе», например 0.5.0
+      placeholder: "0.5.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Система
+      options:
+        - Windows 11 x64
+        - Windows 10 x64
+        - Linux x86_64 (.deb)
+        - Linux x86_64 (.AppImage)
+        - Сборка из исходников
+    validations:
+      required: true
+
+  - type: dropdown
+    id: printer
+    attributes:
+      label: С каким принтером связано
+      description: Если ошибка не про принтер, выберите «Не про принтер».
+      options:
+        - Not relevant — не про принтер
+        - Bambu Lab, локальная сеть
+        - Bambu Lab, облако (Bambu Cloud)
+        - Klipper / Moonraker по IP
+        - Другой протокол или принтер
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: По шагам, от запуска приложения.
+      placeholder: |
+        1. Открыть «Принтеры»
+        2. Нажать …
+        3. Увидеть …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидалось и получилось
+      description: Что должно было произойти и что произошло на самом деле.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи и снимки
+      description: Фрагмент журнала без секретов, при необходимости — скриншот.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Подтверждение
+      options:
+        - label: Я убрал из текста коды доступа, токены и другие секреты.
+          required: true
+        - label: Ошибка воспроизводится на последней версии из Releases.
+          required: false
