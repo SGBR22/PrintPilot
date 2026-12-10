@@ -15,7 +15,7 @@ pub mod spools;
 pub mod ams_links;
 
 pub use error::StoreError;
-pub use events::AppEvent;
+pub use events::{AppEvent, SpoolUsage};
 pub use pool::{MigrationReport, applied_migrations, connect, journal_mode, migrate};
 pub use spools::SpoolTotals;
 

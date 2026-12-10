@@ -167,6 +167,11 @@ impl SystemService {
         Ok(events::recent(&self.pool, limit).await?)
     }
 
+    /// Расход филамента по AMS за последние `days` дней (1..=365).
+    pub async fn ams_usage(&self, days: i64) -> Result<Vec<pp_store::SpoolUsage>, ServiceError> {
+        Ok(events::ams_usage(&self.pool, days.clamp(1, 365)).await?)
+    }
+
     /// Общее число событий в журнале.
     pub async fn event_count(&self) -> Result<i64, ServiceError> {
         Ok(events::count(&self.pool).await?)

@@ -34,6 +34,7 @@ import type {
   SpoolInput,
   SpoolsResponse,
   SystemResponse,
+  SpoolUsage,
 } from './types';
 
 const API_PREFIX = '/api/v1';
@@ -119,6 +120,11 @@ export function getSystem(): Promise<SystemResponse> {
 /** Последние события журнала ядра. */
 export function getEvents(limit = 20): Promise<EventsResponse> {
   return request<EventsResponse>(`/meta/events?limit=${encodeURIComponent(limit)}`);
+}
+
+/** Расход филамента по AMS за последние дни (по катушкам). */
+export function getAmsUsage(days: number): Promise<{ days: number; items: SpoolUsage[] }> {
+  return request(`/meta/ams-usage?days=${encodeURIComponent(days)}`);
 }
 
 /** Текущие настройки. */

@@ -323,6 +323,31 @@ async fn events_endpoint_reflects_settings_changes() {
 }
 
 #[tokio::test]
+async fn ams_usage_endpoint_clamps_period() {
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            "/api/v1/meta/ams-usage?days=9999",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["days"], 365);
+    assert_eq!(body["items"], serde_json::json!([]));
+
+    let (status, _) = send(
+        &harness.app,
+        request(Method::GET, "/api/v1/meta/ams-usage", None, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn shutdown_endpoint_raises_signal() {
     let harness = harness().await;
     let (status, body) = send(
@@ -651,8 +676,8 @@ async fn dashboard_layout_is_created_on_first_read() {
     );
     assert_eq!(
         layout["profiles"][0]["widgets"].as_array().map(Vec::len),
-        Some(5),
-        "стандартная компоновка содержит пять виджетов"
+        Some(pp_domain::default_widgets().len()),
+        "стандартная компоновка — стандартный набор виджетов"
     );
     assert_eq!(
         layout["kinds"].as_array().map(Vec::len),
@@ -836,7 +861,7 @@ async fn dashboard_reset_restores_standard_widgets() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         reset["profiles"][0]["widgets"].as_array().map(Vec::len),
-        Some(5)
+        Some(pp_domain::default_widgets().len())
     );
     assert_eq!(
         reset["active_profile_id"], reset["profiles"][0]["id"],
@@ -859,7 +884,7 @@ async fn dashboard_recovers_from_corrupted_layout() {
     let layout = read_layout(&harness.app).await;
     assert_eq!(
         layout["profiles"][0]["widgets"].as_array().map(Vec::len),
-        Some(5),
+        Some(pp_domain::default_widgets().len()),
         "повреждённая раскладка заменена стандартной"
     );
 

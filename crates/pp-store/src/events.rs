@@ -59,6 +59,39 @@ pub async fn record(
     Ok(id)
 }
 
+/// Сколько граммов списано с катушки по AMS за период.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SpoolUsage {
+    /// Катушка склада.
+    pub spool_id: String,
+    /// Списано, граммы.
+    pub spent_g: i64,
+}
+
+/// Сумма списаний `ams_usage` по катушкам за последние `days` дней.
+///
+/// Считается в SQL по журналу, без ограничения на число событий.
+pub async fn ams_usage(pool: &SqlitePool, days: i64) -> Result<Vec<SpoolUsage>, StoreError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT json_extract(payload, '$.spool_id') AS spool_id, \
+                CAST(SUM(json_extract(payload, '$.spent_g')) AS INTEGER) AS spent \
+         FROM app_events \
+         WHERE kind = 'ams_usage' \
+           AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1) \
+           AND json_extract(payload, '$.spool_id') IS NOT NULL \
+           AND json_extract(payload, '$.spent_g') > 0 \
+         GROUP BY spool_id \
+         ORDER BY spent DESC",
+    )
+    .bind(format!("-{days} days"))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(spool_id, spent_g)| SpoolUsage { spool_id, spent_g })
+        .collect())
+}
+
 /// Общее число записанных событий.
 pub async fn count(pool: &SqlitePool) -> Result<i64, StoreError> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_events")

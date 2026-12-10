@@ -200,3 +200,53 @@ async fn concurrent_writes_do_not_lock_the_database() {
         .await
         .expect("load after writes");
 }
+
+#[tokio::test]
+async fn ams_usage_sums_spent_grams_per_spool_within_period() {
+    let fixture = migrated_fixture().await;
+    for (spool, spent) in [("a", 12), ("a", 8), ("b", 5), ("b", 0)] {
+        let payload =
+            serde_json::json!({ "spool_id": spool, "spent_g": spent, "remaining_g": 100 });
+        events::record(
+            &fixture.pool,
+            EventLevel::Info,
+            "ams_usage",
+            "списано",
+            Some(&payload),
+        )
+        .await
+        .expect("record");
+    }
+    let other = serde_json::json!({ "spool_id": "a", "spent_g": 999 });
+    events::record(
+        &fixture.pool,
+        EventLevel::Info,
+        "other",
+        "не расход",
+        Some(&other),
+    )
+    .await
+    .expect("record other");
+    sqlx::query(
+        "INSERT INTO app_events (level, kind, message, payload, created_at) \
+         VALUES ('info', 'ams_usage', 'старое', '{\"spool_id\":\"a\",\"spent_g\":50}', '2000-01-01T00:00:00.000Z')",
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("old event");
+
+    let usage = events::ams_usage(&fixture.pool, 30).await.expect("usage");
+    assert_eq!(
+        usage,
+        vec![
+            events::SpoolUsage {
+                spool_id: "a".into(),
+                spent_g: 20
+            },
+            events::SpoolUsage {
+                spool_id: "b".into(),
+                spent_g: 5
+            },
+        ]
+    );
+}

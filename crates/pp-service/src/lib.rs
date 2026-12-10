@@ -16,7 +16,7 @@ pub mod ams_sync;
 pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSyncService};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
-pub use pp_store::AppEvent;
+pub use pp_store::{AppEvent, SpoolUsage};
 pub use settings_service::{SettingsService, SettingsView};
 pub use spool_service::{SpoolListView, SpoolService, SpoolSummary, SpoolView};
 pub use system_service::{DbHealth, HealthReport, SystemDescriptor, SystemReport, SystemService};

@@ -288,6 +288,9 @@ mod tests {
         second.id = uuid::Uuid::new_v4().to_string();
         second.widgets = vec![WidgetInstance::new(WidgetKind::StockSummary, 0, 0)];
         layout.profiles.push(second);
-        assert_eq!(total_widgets(&layout), 6);
+        assert_eq!(
+            total_widgets(&layout),
+            pp_domain::default_widgets().len() + 1
+        );
     }
 }
