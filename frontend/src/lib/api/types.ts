@@ -314,7 +314,7 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   stock_summary: {
     kind: 'stock_summary',
     min_width: 4,
-    min_height: 2,
+    min_height: 3,
     max_width: 9,
     max_height: 4,
     default_width: 4,
@@ -359,7 +359,7 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   printer_job: {
     kind: 'printer_job',
     min_width: 4,
-    min_height: 2,
+    min_height: 3,
     max_width: 12,
     max_height: 6,
     default_width: 7,
@@ -368,7 +368,7 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   printer_temperatures: {
     kind: 'printer_temperatures',
     min_width: 3,
-    min_height: 3,
+    min_height: 4,
     max_width: 8,
     max_height: 6,
     default_width: 4,
@@ -413,7 +413,7 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   printer_fans: {
     kind: 'printer_fans',
     min_width: 3,
-    min_height: 2,
+    min_height: 3,
     max_width: 8,
     max_height: 6,
     default_width: 4,
@@ -440,11 +440,11 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   printer_info: {
     kind: 'printer_info',
     min_width: 3,
-    min_height: 2,
+    min_height: 4,
     max_width: 8,
     max_height: 6,
     default_width: 3,
-    default_height: 3,
+    default_height: 4,
   },
 };
 

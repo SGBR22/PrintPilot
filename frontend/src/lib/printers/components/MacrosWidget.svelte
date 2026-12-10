@@ -13,6 +13,32 @@
   const macros = $derived(snapshot.capabilities.macros);
   const enabled = $derived(canControl(snapshot));
 
+  // Скролла нет: показываем столько макросов, сколько влезает, остальные —
+  // следующими страницами по кнопке «ещё».
+  let list = $state<HTMLElement | null>(null);
+  let fit = $state(Number.POSITIVE_INFINITY);
+  let page = $state(0);
+  const perPage = $derived(macros.length > fit ? Math.max(1, fit - 1) : macros.length);
+  const pages = $derived(Math.max(1, Math.ceil(macros.length / Math.max(1, perPage))));
+  const shown = $derived(macros.slice((page % pages) * perPage, (page % pages) * perPage + perPage));
+  const rest = $derived(macros.length - shown.length);
+
+  $effect(() => {
+    const node = list;
+    if (!node) return undefined;
+    const measure = () => {
+      const item = node.querySelector('li');
+      if (!item) return;
+      const gap = Number.parseFloat(getComputedStyle(node).rowGap) || 0;
+      const step = item.getBoundingClientRect().height + gap;
+      if (step > 0) fit = Math.max(1, Math.floor((node.clientHeight + gap) / step));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  });
+
   async function run(name: string) {
     busy = name;
     error = '';
@@ -29,8 +55,8 @@
 {#if macros.length === 0}
   <p class="macros__empty">{t('printers.macros_empty')}</p>
 {:else}
-  <ul class="macros">
-    {#each macros as macro (macro)}
+  <ul class="macros" bind:this={list}>
+    {#each shown as macro (macro)}
       <li>
         <button type="button" class="macros__run" disabled={busy !== null || !enabled} onclick={() => run(macro)}>
           <span>{macro}</span>
@@ -38,6 +64,14 @@
         </button>
       </li>
     {/each}
+    {#if rest > 0}
+      <li>
+        <button type="button" class="macros__run macros__more" onclick={() => (page += 1)}>
+          <span>{t('printers.macros_more', { count: rest })}</span>
+          <span class="macros__hint">↻</span>
+        </button>
+      </li>
+    {/if}
   </ul>
 {/if}
 {#if error}<p role="alert" class="macros__error">{error}</p>{/if}
@@ -74,6 +108,11 @@
   .macros__run:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+
+  .macros__more {
+    border-style: dashed;
+    color: var(--pp-ink-muted);
   }
 
   .macros__hint {

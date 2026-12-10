@@ -205,22 +205,22 @@ impl WidgetKind {
     #[must_use]
     pub const fn limits(self) -> WidgetLimits {
         match self {
-            Self::StockSummary => WidgetLimits::new(4, 2, 9, 4, 4, 3),
+            Self::StockSummary => WidgetLimits::new(4, 3, 9, 4, 4, 3),
             Self::SpoolDetail => WidgetLimits::new(3, 3, 6, 6, 4, 3),
             Self::LowStock => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::MaterialBreakdown => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::QuickActions => WidgetLimits::new(3, 2, 6, 3, 4, 2),
-            Self::PrinterJob => WidgetLimits::new(4, 2, 12, 6, 7, 3),
-            Self::PrinterTemperatures => WidgetLimits::new(3, 3, 8, 6, 4, 4),
+            Self::PrinterJob => WidgetLimits::new(4, 3, 12, 6, 7, 3),
+            Self::PrinterTemperatures => WidgetLimits::new(3, 4, 8, 6, 4, 4),
             // Как и на экране принтера, размер AMS закреплён.
             Self::PrinterAms => WidgetLimits::new(5, 3, 5, 3, 5, 3),
             Self::PrinterCamera => WidgetLimits::new(3, 2, 8, 7, 6, 4),
             Self::PrinterChart => WidgetLimits::new(4, 3, 12, 7, 6, 4),
             Self::PrinterControls => WidgetLimits::new(3, 6, 8, 7, 5, 6),
-            Self::PrinterFans => WidgetLimits::new(3, 2, 8, 6, 4, 3),
+            Self::PrinterFans => WidgetLimits::new(3, 3, 8, 6, 4, 3),
             Self::PrinterLights => WidgetLimits::new(3, 2, 6, 4, 4, 2),
             Self::PrinterMacros => WidgetLimits::new(3, 2, 8, 6, 4, 3),
-            Self::PrinterInfo => WidgetLimits::new(3, 2, 8, 6, 3, 3),
+            Self::PrinterInfo => WidgetLimits::new(3, 4, 8, 6, 3, 4),
         }
     }
 }
