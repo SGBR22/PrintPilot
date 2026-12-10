@@ -50,6 +50,11 @@
   import LowStockWidget from '$lib/dashboard/components/widgets/LowStockWidget.svelte';
   import MaterialBreakdownWidget from '$lib/dashboard/components/widgets/MaterialBreakdownWidget.svelte';
   import QuickActionsWidget from '$lib/dashboard/components/widgets/QuickActionsWidget.svelte';
+  import ActiveJobsWidget from '$lib/dashboard/components/widgets/ActiveJobsWidget.svelte';
+  import AttentionWidget from '$lib/dashboard/components/widgets/AttentionWidget.svelte';
+  import FilamentUsageWidget from '$lib/dashboard/components/widgets/FilamentUsageWidget.svelte';
+  import FleetWidget from '$lib/dashboard/components/widgets/FleetWidget.svelte';
+  import OverviewSummary from '$lib/dashboard/components/OverviewSummary.svelte';
   import SpoolDetailWidget from '$lib/dashboard/components/widgets/SpoolDetailWidget.svelte';
   import StockSummaryWidget from '$lib/dashboard/components/widgets/StockSummaryWidget.svelte';
 
@@ -208,6 +213,7 @@
           </svg>
         </button>
       </div>
+      <OverviewSummary />
     </div>
 
     <div class="pp-workspace__actions">
@@ -307,6 +313,14 @@
             onadd={openSpoolDialog}
             onopenstock={() => openMaterials()}
           />
+        {:else if widget.kind === 'fleet'}
+          <FleetWidget />
+        {:else if widget.kind === 'active_jobs'}
+          <ActiveJobsWidget />
+        {:else if widget.kind === 'filament_usage'}
+          <FilamentUsageWidget />
+        {:else if widget.kind === 'attention'}
+          <AttentionWidget onopenstock={() => openMaterials()} />
         {:else if isPrinterKind(widget.kind)}
           <PrinterWidgetHost {widget} onopen={() => openSettings(widget)} />
         {/if}

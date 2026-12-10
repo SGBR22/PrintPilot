@@ -43,6 +43,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/meta/health", get(routes::meta::health))
         .route("/meta/system", get(routes::meta::system))
         .route("/meta/events", get(routes::meta::events))
+        .route("/meta/ams-usage", get(routes::meta::ams_usage))
         .route(
             "/settings",
             get(routes::settings::read).patch(routes::settings::update),

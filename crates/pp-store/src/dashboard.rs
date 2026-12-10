@@ -234,8 +234,9 @@ mod tests {
             .expect("layout exists");
         assert_eq!(stored.active_profile_id, layout.active_profile_id);
         assert_eq!(stored.profiles.len(), 1);
-        assert_eq!(stored.profiles[0].widgets.len(), 5);
-        assert_eq!(widget_count(&fixture.pool).await, 5);
+        let n = pp_domain::default_widgets().len();
+        assert_eq!(stored.profiles[0].widgets.len(), n);
+        assert_eq!(widget_count(&fixture.pool).await, n as i64);
 
         let low_stock = stored.profiles[0]
             .widgets
@@ -259,7 +260,8 @@ mod tests {
         }
         layout.profiles.push(second);
         replace(&fixture.pool, &layout).await.expect("replace two");
-        assert_eq!(widget_count(&fixture.pool).await, 10);
+        let n = pp_domain::default_widgets().len() as i64;
+        assert_eq!(widget_count(&fixture.pool).await, 2 * n);
 
         let mut single = layout.clone();
         single.profiles.truncate(1);
@@ -268,7 +270,7 @@ mod tests {
 
         let stored = load(&fixture.pool).await.expect("load").expect("layout");
         assert_eq!(stored.profiles.len(), 1);
-        assert_eq!(widget_count(&fixture.pool).await, 5);
+        assert_eq!(widget_count(&fixture.pool).await, n);
     }
 
     #[tokio::test]
@@ -338,14 +340,12 @@ mod tests {
         let mut layout = DashboardLayout::default_layout();
         let spool_id = uuid::Uuid::new_v4().to_string();
         let widget_id = {
-            let widget = layout.profiles[0]
-                .widgets
-                .iter_mut()
-                .find(|widget| widget.kind == WidgetKind::SpoolDetail)
-                .expect("spool detail");
+            let mut widget = WidgetInstance::new(WidgetKind::SpoolDetail, 0, 12);
             widget.settings.spool_id = Some(spool_id.clone());
             widget.hidden = true;
-            widget.id.clone()
+            let id = widget.id.clone();
+            layout.profiles[0].widgets.push(widget);
+            id
         };
 
         replace(&fixture.pool, &layout).await.expect("replace");

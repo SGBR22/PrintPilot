@@ -56,6 +56,14 @@ pub enum WidgetKind {
     MaterialBreakdown,
     /// Быстрые действия со складом.
     QuickActions,
+    /// Все принтеры карточками: состояние, задание, температуры.
+    Fleet,
+    /// Задания всех принтеров с прогрессом и временем окончания.
+    ActiveJobs,
+    /// Расход филамента по AMS за период.
+    FilamentUsage,
+    /// То, что требует внимания: ошибки, остаток, влажность, офлайн.
+    Attention,
     /// Задание принтера.
     PrinterJob,
     /// Температуры принтера.
@@ -119,12 +127,16 @@ impl WidgetLimits {
 
 impl WidgetKind {
     /// Все типы в порядке библиотеки виджетов.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 20] = [
         Self::StockSummary,
         Self::SpoolDetail,
         Self::LowStock,
         Self::MaterialBreakdown,
         Self::QuickActions,
+        Self::Fleet,
+        Self::ActiveJobs,
+        Self::FilamentUsage,
+        Self::Attention,
         Self::PrinterJob,
         Self::PrinterTemperatures,
         Self::PrinterAms,
@@ -166,6 +178,10 @@ impl WidgetKind {
             Self::LowStock => "low_stock",
             Self::MaterialBreakdown => "material_breakdown",
             Self::QuickActions => "quick_actions",
+            Self::Fleet => "fleet",
+            Self::ActiveJobs => "active_jobs",
+            Self::FilamentUsage => "filament_usage",
+            Self::Attention => "attention",
             Self::PrinterJob => "printer_job",
             Self::PrinterTemperatures => "printer_temperatures",
             Self::PrinterAms => "printer_ams",
@@ -189,6 +205,10 @@ impl WidgetKind {
             "low_stock" => Some(Self::LowStock),
             "material_breakdown" => Some(Self::MaterialBreakdown),
             "quick_actions" => Some(Self::QuickActions),
+            "fleet" => Some(Self::Fleet),
+            "active_jobs" => Some(Self::ActiveJobs),
+            "filament_usage" => Some(Self::FilamentUsage),
+            "attention" => Some(Self::Attention),
             "printer_job" => Some(Self::PrinterJob),
             "printer_temperatures" => Some(Self::PrinterTemperatures),
             "printer_ams" => Some(Self::PrinterAms),
@@ -216,6 +236,10 @@ impl WidgetKind {
             Self::LowStock => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::MaterialBreakdown => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::QuickActions => WidgetLimits::new(3, 2, 6, 3, 4, 2),
+            Self::Fleet => WidgetLimits::new(4, 3, 12, 8, 6, 4),
+            Self::ActiveJobs => WidgetLimits::new(4, 2, 12, 6, 6, 3),
+            Self::FilamentUsage => WidgetLimits::new(4, 3, 8, 6, 4, 3),
+            Self::Attention => WidgetLimits::new(4, 2, 8, 6, 4, 3),
             Self::PrinterJob => WidgetLimits::new(4, 3, 12, 6, 7, 3),
             Self::PrinterTemperatures => WidgetLimits::new(3, 4, 8, 6, 4, 4),
             // Как и на экране принтера, размер AMS закреплён.
@@ -354,7 +378,13 @@ impl WidgetSettings {
                 };
                 threshold.validate()?;
             }
-            WidgetKind::StockSummary | WidgetKind::MaterialBreakdown | WidgetKind::QuickActions => {
+            WidgetKind::StockSummary
+            | WidgetKind::MaterialBreakdown
+            | WidgetKind::QuickActions
+            | WidgetKind::Fleet
+            | WidgetKind::ActiveJobs
+            | WidgetKind::FilamentUsage
+            | WidgetKind::Attention => {
                 if !self.is_empty() {
                     return Err(unexpected_settings(kind));
                 }
@@ -738,10 +768,10 @@ impl DashboardLayout {
             .find(|profile| profile.id == self.active_profile_id)
     }
 
-    /// Раскладка по умолчанию: один профиль с пятью виджетами.
+    /// Раскладка по умолчанию: один профиль с виджетами из [`default_widgets`].
     ///
-    /// Компоновка собрана так, чтобы уже на первом запуске было видно
-    /// и сводку, и распределение материалов, и заканчивающиеся катушки.
+    /// На первом запуске сразу видны принтеры, текущие печати, то, что требует
+    /// внимания, расход филамента и склад.
     #[must_use]
     pub fn default_layout() -> Self {
         let profile_id = uuid::Uuid::new_v4().to_string();
@@ -775,17 +805,19 @@ impl DashboardLayout {
 
 /// Стандартный набор виджетов для нового и сброшенного профиля.
 ///
-/// Первый ряд — сводка, распределение и заканчивающиеся материалы; второй —
-/// быстрые действия и выбранная катушка. Компоновка заполняет ширину без
-/// наложений и оставляет один свободный блок под будущие виджеты.
+/// Сверху — принтеры, текущие печати и «Внимание»; ниже — расход филамента
+/// и склад. Компоновка заполняет ширину без наложений.
 #[must_use]
 pub fn default_widgets() -> Vec<WidgetInstance> {
     vec![
-        WidgetInstance::new(WidgetKind::StockSummary, 0, 0),
-        WidgetInstance::new(WidgetKind::MaterialBreakdown, 4, 0),
-        WidgetInstance::new(WidgetKind::LowStock, 8, 0),
-        WidgetInstance::new(WidgetKind::QuickActions, 0, 3),
-        WidgetInstance::new(WidgetKind::SpoolDetail, 4, 3),
+        WidgetInstance::new(WidgetKind::Fleet, 0, 0),
+        WidgetInstance::new(WidgetKind::ActiveJobs, 6, 0),
+        WidgetInstance::new(WidgetKind::Attention, 8, 3),
+        WidgetInstance::new(WidgetKind::FilamentUsage, 0, 4),
+        WidgetInstance::new(WidgetKind::StockSummary, 4, 4),
+        WidgetInstance::new(WidgetKind::LowStock, 8, 6),
+        WidgetInstance::new(WidgetKind::MaterialBreakdown, 0, 7),
+        WidgetInstance::new(WidgetKind::QuickActions, 4, 7),
     ]
 }
 
@@ -863,7 +895,7 @@ mod tests {
         assert_eq!(layout.profiles.len(), 1);
         assert_eq!(layout.active_profile_id, layout.profiles[0].id);
         assert!(layout.profiles[0].name.is_empty());
-        assert_eq!(layout.profiles[0].widgets.len(), 5);
+        assert_eq!(layout.profiles[0].widgets.len(), default_widgets().len());
     }
 
     #[test]
@@ -1044,7 +1076,7 @@ mod tests {
         let mut layout = DashboardLayout::default_layout();
         layout.profiles[0].widgets.clear();
         layout.reset_active().expect("reset");
-        assert_eq!(layout.profiles[0].widgets.len(), 5);
+        assert_eq!(layout.profiles[0].widgets.len(), default_widgets().len());
         layout.validate().expect("reset layout is valid");
     }
 
@@ -1082,7 +1114,7 @@ mod tests {
     fn printer_widgets_require_and_validate_their_binding() {
         assert!(WidgetKind::PrinterJob.is_printer());
         assert!(!WidgetKind::StockSummary.is_printer());
-        assert_eq!(WidgetKind::ALL.len(), 16);
+        assert_eq!(WidgetKind::ALL.len(), 20);
 
         let mut job = WidgetInstance::new(WidgetKind::PrinterJob, 0, 0);
         assert!(

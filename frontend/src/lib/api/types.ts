@@ -89,6 +89,12 @@ export interface AppEvent {
   created_at: string;
 }
 
+/** Списано по AMS с одной катушки за период (`/meta/ams-usage`). */
+export interface SpoolUsage {
+  spool_id: string;
+  spent_g: number;
+}
+
 /** Ответ журнала событий. */
 export interface EventsResponse {
   total: number;
@@ -222,6 +228,10 @@ export type WidgetKind =
   | 'low_stock'
   | 'material_breakdown'
   | 'quick_actions'
+  | 'fleet'
+  | 'active_jobs'
+  | 'filament_usage'
+  | 'attention'
   | 'printer_job'
   | 'printer_temperatures'
   | 'printer_ams'
@@ -241,6 +251,10 @@ export const WIDGET_KINDS: readonly WidgetKind[] = [
   'low_stock',
   'material_breakdown',
   'quick_actions',
+  'fleet',
+  'active_jobs',
+  'filament_usage',
+  'attention',
   'printer_job',
   'printer_temperatures',
   'printer_ams',
@@ -368,6 +382,42 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
     max_height: 3,
     default_width: 4,
     default_height: 2,
+  },
+  fleet: {
+    kind: 'fleet',
+    min_width: 4,
+    min_height: 3,
+    max_width: 12,
+    max_height: 8,
+    default_width: 6,
+    default_height: 4,
+  },
+  active_jobs: {
+    kind: 'active_jobs',
+    min_width: 4,
+    min_height: 2,
+    max_width: 12,
+    max_height: 6,
+    default_width: 6,
+    default_height: 3,
+  },
+  filament_usage: {
+    kind: 'filament_usage',
+    min_width: 4,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  attention: {
+    kind: 'attention',
+    min_width: 4,
+    min_height: 2,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
   },
   printer_job: {
     kind: 'printer_job',

@@ -39,7 +39,10 @@ async fn first_read_creates_default_layout_and_records_event() {
 
     assert_eq!(view.profiles.len(), 1);
     assert_eq!(view.active_profile_id, view.profiles[0].id);
-    assert_eq!(view.profiles[0].widgets.len(), 5);
+    assert_eq!(
+        view.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len()
+    );
     assert_eq!(view.kinds.len(), WidgetKind::ALL.len());
 
     let kinds = event_kinds(&fixture.pool).await;
@@ -59,7 +62,7 @@ async fn printer_widgets_must_reference_an_existing_printer() {
         active_profile_id: view_active(&view),
         profiles: view.profiles.clone(),
     };
-    let mut widget = WidgetInstance::new(WidgetKind::PrinterJob, 0, 6);
+    let mut widget = WidgetInstance::new(WidgetKind::PrinterJob, 0, 12);
     widget.settings.printer_id = Some(uuid::Uuid::new_v4().to_string());
     layout.profiles[0].widgets.push(widget.clone());
 
@@ -83,7 +86,10 @@ async fn printer_widgets_must_reference_an_existing_printer() {
     .expect("insert printer");
 
     let saved = fixture.service.save(layout).await.expect("known printer");
-    assert_eq!(saved.profiles[0].widgets.len(), 6);
+    assert_eq!(
+        saved.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len() + 1
+    );
 }
 
 #[tokio::test]
@@ -97,15 +103,21 @@ async fn save_persists_layout_and_reports_it_back() {
     stored.profiles[0].name = "Мастерская".to_owned();
     stored.profiles[0]
         .widgets
-        .push(WidgetInstance::new(WidgetKind::StockSummary, 0, 6));
+        .push(WidgetInstance::new(WidgetKind::StockSummary, 0, 12));
 
     let saved = fixture.service.save(stored.clone()).await.expect("save");
     assert_eq!(saved.profiles[0].name, "Мастерская");
-    assert_eq!(saved.profiles[0].widgets.len(), 6);
+    assert_eq!(
+        saved.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len() + 1
+    );
 
     let restored = fixture.service.read().await.expect("read");
     assert_eq!(restored.profiles[0].name, "Мастерская");
-    assert_eq!(restored.profiles[0].widgets.len(), 6);
+    assert_eq!(
+        restored.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len() + 1
+    );
 
     assert!(
         event_kinds(&fixture.pool)
@@ -135,7 +147,10 @@ async fn save_rejects_invalid_layout_without_touching_storage() {
     );
 
     let restored = fixture.service.read().await.expect("read");
-    assert_eq!(restored.profiles[0].widgets.len(), 5);
+    assert_eq!(
+        restored.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len()
+    );
 }
 
 #[tokio::test]
@@ -161,7 +176,10 @@ async fn reset_restores_default_widgets_of_active_profile_only() {
         .iter()
         .find(|profile| profile.id == reset.active_profile_id)
         .expect("active profile");
-    assert_eq!(default_widgets.widgets.len(), 5);
+    assert_eq!(
+        default_widgets.widgets.len(),
+        pp_domain::default_widgets().len()
+    );
 
     let untouched = reset
         .profiles
@@ -194,7 +212,10 @@ async fn corrupted_layout_is_replaced_with_default_and_logged() {
         .expect("corrupt");
 
     let view = fixture.service.read().await.expect("recovered");
-    assert_eq!(view.profiles[0].widgets.len(), 5);
+    assert_eq!(
+        view.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len()
+    );
     assert_eq!(
         view.profiles[0]
             .widgets
@@ -212,7 +233,10 @@ async fn corrupted_layout_is_replaced_with_default_and_logged() {
 
     // Восстановление сохранено: следующее чтение уже читает валидную раскладку.
     let again = fixture.service.read().await.expect("read");
-    assert_eq!(again.profiles[0].widgets.len(), 5);
+    assert_eq!(
+        again.profiles[0].widgets.len(),
+        pp_domain::default_widgets().len()
+    );
     assert_eq!(
         event_kinds(&fixture.pool)
             .await

@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
-use pp_service::{AppEvent, HealthReport, SystemReport};
+use pp_service::{AppEvent, HealthReport, SpoolUsage, SystemReport};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -43,4 +43,30 @@ pub async fn events(
     let items = state.system.recent_events(limit).await?;
     let total = state.system.event_count().await?;
     Ok(Json(EventsResponse { total, items }))
+}
+
+/// Параметры расхода филамента.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct UsageQuery {
+    /// Период в днях (1..=365), по умолчанию 30.
+    pub days: Option<i64>,
+}
+
+/// Расход филамента по AMS за период.
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageResponse {
+    /// Период, по которому посчитано, дни.
+    pub days: i64,
+    /// Списано по катушкам, сначала самые большие.
+    pub items: Vec<SpoolUsage>,
+}
+
+/// Сколько филамента списано по AMS за последние дни.
+pub async fn ams_usage(
+    State(state): State<ApiState>,
+    Query(query): Query<UsageQuery>,
+) -> Result<Json<UsageResponse>, ApiError> {
+    let days = query.days.unwrap_or(30).clamp(1, 365);
+    let items = state.system.ams_usage(days).await?;
+    Ok(Json(UsageResponse { days, items }))
 }
