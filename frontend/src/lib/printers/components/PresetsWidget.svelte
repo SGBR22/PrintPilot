@@ -286,7 +286,7 @@
     gap: 4px;
     width: 100%;
     padding: 7px 9px;
-    border-radius: 9px;
+    border-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
     box-shadow: inset 0 0 0 1px var(--pp-line);
     text-align: start;
@@ -340,11 +340,11 @@
 
   .tag {
     padding: 1px 5px;
-    border-radius: 999px;
+    border-radius: var(--pp-radius-control);
     background: var(--pp-accent);
     color: var(--pp-ink-inverse);
     font-family: var(--pp-font-data);
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 0.04em;
   }
 
@@ -374,7 +374,7 @@
   }
 
   .dot--bed {
-    background: var(--pp-data-3, #6fa8dc);
+    background: var(--pp-data-3);
   }
 
   .bar {
@@ -386,7 +386,7 @@
 
   .ghost {
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: var(--pp-radius-control);
     font-size: 11px;
     color: var(--pp-ink-muted);
     box-shadow: inset 0 0 0 1px var(--pp-line-strong);
@@ -413,16 +413,15 @@
     width: min(440px, calc(100vw - 32px));
     max-height: calc(100vh - 64px);
     padding: 18px;
-    border: 0;
-    border-radius: 14px;
-    background: var(--pp-surface-1, #1c1a18);
+    border-radius: var(--pp-radius);
+    background: var(--pp-surface);
+    border: 1px solid var(--pp-line-strong);
     color: var(--pp-ink);
-    box-shadow: 0 24px 64px rgb(0 0 0 / 45%);
+    box-shadow: var(--pp-shadow);
   }
 
   .editor::backdrop {
-    background: rgb(0 0 0 / 45%);
-    backdrop-filter: blur(2px);
+    background: rgba(10, 10, 10, 0.5);
   }
 
   .editor form {
@@ -439,7 +438,7 @@
 
   .editor header p {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--pp-ink-muted);
   }
 
@@ -467,7 +466,7 @@
     min-width: 0;
     padding: 6px 8px;
     border: 1px solid var(--pp-line-strong);
-    border-radius: 8px;
+    border-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
     color: var(--pp-ink);
     font: inherit;
@@ -510,7 +509,7 @@
 
   .primary {
     padding: 6px 16px;
-    border-radius: 999px;
+    border-radius: var(--pp-radius-control);
     background: var(--pp-ink);
     color: var(--pp-ink-inverse);
     font-size: 13px;

@@ -167,7 +167,8 @@ export function widgetAvailable(kind: PrinterWidgetKind, snapshot: PrinterSnapsh
     case 'lights':
       return (snapshot.telemetry.lights?.length ?? 0) > 0;
     case 'macros':
-      return snapshot.capabilities.macros.length > 0;
+      // Встроенные сценарии есть у любого принтера с управлением.
+      return snapshot.capabilities.macros.length > 0 || snapshot.capabilities.controls;
     default:
       return true;
   }
