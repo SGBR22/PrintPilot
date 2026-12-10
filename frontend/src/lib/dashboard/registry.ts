@@ -42,6 +42,7 @@ const CODES: Record<WidgetKind, string> = {
   printer_controls: 'PCTRL',
   printer_fans: 'PFAN',
   printer_lights: 'PLIGHT',
+  printer_presets: 'PHEAT',
   printer_macros: 'PMACRO',
   printer_info: 'PINFO',
 };

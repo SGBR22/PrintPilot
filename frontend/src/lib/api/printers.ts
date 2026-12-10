@@ -197,6 +197,7 @@ export type PrinterWidgetKind =
   | 'controls'
   | 'fans'
   | 'lights'
+  | 'presets'
   | 'macros'
   | 'info';
 

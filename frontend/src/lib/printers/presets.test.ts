@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { COOLDOWN_COMMANDS, amsChangeCelsius, heatCommands, presetFor } from './presets';
+import { COOLDOWN_COMMANDS, amsChangeCelsius, effectivePresets, heatCommands, MATERIAL_PRESETS, presetError, presetFor } from './presets';
 
 describe('material presets', () => {
   it('matches AMS material names to presets', () => {
@@ -26,5 +26,19 @@ describe('material presets', () => {
   it('picks AMS change temperature by material', () => {
     expect(amsChangeCelsius('ABS')).toBe(260);
     expect(amsChangeCelsius('unknown')).toBeUndefined();
+  });
+
+  it('uses custom presets when the user has any', () => {
+    const custom = [{ material: 'PLA+', nozzle: 215, bed: 55 }];
+    expect(effectivePresets([])).toBe(MATERIAL_PRESETS);
+    expect(effectivePresets(custom)).toBe(custom);
+    expect(presetFor('pla+ silk', custom)?.nozzle).toBe(215);
+  });
+
+  it('validates editor rows like the core', () => {
+    expect(presetError({ material: 'PLA', nozzle: 220, bed: 60 })).toBeNull();
+    expect(presetError({ material: ' ', nozzle: 220, bed: 60 })).toBe('material');
+    expect(presetError({ material: 'PLA', nozzle: 351, bed: 60 })).toBe('nozzle');
+    expect(presetError({ material: 'PLA', nozzle: 220, bed: 131 })).toBe('bed');
   });
 });

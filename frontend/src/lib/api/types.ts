@@ -25,6 +25,15 @@ export interface SettingsValues {
   auto_update_check: boolean;
   /** Версия, для которой уже показано окно «Что нового» (пусто — не показано). */
   whats_new_seen: string;
+  /** Пресеты прогрева пользователя; пустой список — стандартные. */
+  heat_presets: HeatPresetValue[];
+}
+
+/** Пресет прогрева в настройках ядра. */
+export interface HeatPresetValue {
+  material: string;
+  nozzle: number;
+  bed: number;
 }
 
 /** Частичное обновление настроек. */
@@ -96,6 +105,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   telemetry_enabled: false,
   auto_update_check: true,
   whats_new_seen: '',
+  heat_presets: [],
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
@@ -108,6 +118,7 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'telemetry_enabled',
   'auto_update_check',
   'whats_new_seen',
+  'heat_presets',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */
@@ -219,6 +230,7 @@ export type WidgetKind =
   | 'printer_controls'
   | 'printer_fans'
   | 'printer_lights'
+  | 'printer_presets'
   | 'printer_macros'
   | 'printer_info';
 
@@ -237,6 +249,7 @@ export const WIDGET_KINDS: readonly WidgetKind[] = [
   'printer_controls',
   'printer_fans',
   'printer_lights',
+  'printer_presets',
   'printer_macros',
   'printer_info',
 ];
@@ -427,6 +440,15 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
     max_height: 4,
     default_width: 4,
     default_height: 2,
+  },
+  printer_presets: {
+    kind: 'printer_presets',
+    min_width: 3,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
   },
   printer_macros: {
     kind: 'printer_macros',

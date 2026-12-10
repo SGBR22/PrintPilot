@@ -72,6 +72,8 @@ pub enum WidgetKind {
     PrinterFans,
     /// Подсветка принтера.
     PrinterLights,
+    /// Пресеты прогрева принтера.
+    PrinterPresets,
     /// Макросы принтера.
     PrinterMacros,
     /// Паспорт принтера.
@@ -117,7 +119,7 @@ impl WidgetLimits {
 
 impl WidgetKind {
     /// Все типы в порядке библиотеки виджетов.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::StockSummary,
         Self::SpoolDetail,
         Self::LowStock,
@@ -131,6 +133,7 @@ impl WidgetKind {
         Self::PrinterControls,
         Self::PrinterFans,
         Self::PrinterLights,
+        Self::PrinterPresets,
         Self::PrinterMacros,
         Self::PrinterInfo,
     ];
@@ -148,6 +151,7 @@ impl WidgetKind {
                 | Self::PrinterControls
                 | Self::PrinterFans
                 | Self::PrinterLights
+                | Self::PrinterPresets
                 | Self::PrinterMacros
                 | Self::PrinterInfo
         )
@@ -170,6 +174,7 @@ impl WidgetKind {
             Self::PrinterControls => "printer_controls",
             Self::PrinterFans => "printer_fans",
             Self::PrinterLights => "printer_lights",
+            Self::PrinterPresets => "printer_presets",
             Self::PrinterMacros => "printer_macros",
             Self::PrinterInfo => "printer_info",
         }
@@ -192,6 +197,7 @@ impl WidgetKind {
             "printer_controls" => Some(Self::PrinterControls),
             "printer_fans" => Some(Self::PrinterFans),
             "printer_lights" => Some(Self::PrinterLights),
+            "printer_presets" => Some(Self::PrinterPresets),
             "printer_macros" => Some(Self::PrinterMacros),
             "printer_info" => Some(Self::PrinterInfo),
             _ => None,
@@ -219,6 +225,7 @@ impl WidgetKind {
             Self::PrinterControls => WidgetLimits::new(3, 6, 8, 7, 5, 6),
             Self::PrinterFans => WidgetLimits::new(3, 3, 8, 6, 4, 3),
             Self::PrinterLights => WidgetLimits::new(3, 2, 6, 4, 4, 2),
+            Self::PrinterPresets => WidgetLimits::new(3, 3, 8, 6, 4, 3),
             Self::PrinterMacros => WidgetLimits::new(3, 2, 8, 6, 4, 3),
             Self::PrinterInfo => WidgetLimits::new(3, 4, 8, 6, 3, 4),
         }
@@ -1075,7 +1082,7 @@ mod tests {
     fn printer_widgets_require_and_validate_their_binding() {
         assert!(WidgetKind::PrinterJob.is_printer());
         assert!(!WidgetKind::StockSummary.is_printer());
-        assert_eq!(WidgetKind::ALL.len(), 15);
+        assert_eq!(WidgetKind::ALL.len(), 16);
 
         let mut job = WidgetInstance::new(WidgetKind::PrinterJob, 0, 0);
         assert!(

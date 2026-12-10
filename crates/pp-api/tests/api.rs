@@ -656,7 +656,7 @@ async fn dashboard_layout_is_created_on_first_read() {
     );
     assert_eq!(
         layout["kinds"].as_array().map(Vec::len),
-        Some(15),
+        Some(pp_domain::WidgetKind::ALL.len()),
         "библиотека знает все типы виджетов"
     );
     assert_eq!(layout["kinds"][0]["kind"], "stock_summary");

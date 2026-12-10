@@ -23,6 +23,7 @@
   import InfoWidget from './InfoWidget.svelte';
   import JobWidget from './JobWidget.svelte';
   import LightsWidget from './LightsWidget.svelte';
+  import PresetsWidget from './PresetsWidget.svelte';
   import MacrosWidget from './MacrosWidget.svelte';
   import TemperaturesWidget from './TemperaturesWidget.svelte';
   import WidgetBoard from './WidgetBoard.svelte';
@@ -177,6 +178,8 @@
           <FansWidget {snapshot} />
         {:else if widget.kind === 'lights'}
           <LightsWidget {snapshot} />
+        {:else if widget.kind === 'presets'}
+          <PresetsWidget {snapshot} />
         {:else if widget.kind === 'macros'}
           <MacrosWidget {snapshot} />
         {:else if widget.kind === 'info'}
