@@ -337,6 +337,24 @@ pub enum Axis {
     Z,
 }
 
+impl Axis {
+    /// Буква оси в G-code.
+    #[must_use]
+    pub const fn letter(self) -> &'static str {
+        match self {
+            Self::X => "X",
+            Self::Y => "Y",
+            Self::Z => "Z",
+        }
+    }
+}
+
+/// G-code парковки выбранных осей: `G28 X Y`.
+pub fn home_axes_gcode(axes: &[Axis]) -> String {
+    let letters: Vec<&str> = axes.iter().map(|axis| axis.letter()).collect();
+    format!("G28 {}", letters.join(" "))
+}
+
 /// Сколько юнитов AMS может быть подключено к одному принтеру.
 pub const AMS_UNITS_MAX: u8 = 4;
 
@@ -361,6 +379,12 @@ pub enum PrinterCommand {
         celsius: u32,
     },
     Home,
+    /// Парковка выбранных осей (например, только X и Y или только Z).
+    HomeAxes {
+        axes: Vec<Axis>,
+    },
+    /// Отключить шаговые моторы: голову и стол можно двигать руками.
+    MotorsOff,
     Jog {
         axis: Axis,
         distance_mm: i32,
@@ -450,6 +474,22 @@ impl PrinterCommand {
                 }
                 Ok(())
             }
+            Self::HomeAxes { axes } => {
+                let mut seen = Vec::with_capacity(axes.len());
+                for axis in axes {
+                    if seen.contains(axis) {
+                        return Err(invalid(
+                            "command.axes",
+                            "оси не должны повторяться".to_owned(),
+                        ));
+                    }
+                    seen.push(*axis);
+                }
+                if seen.is_empty() {
+                    return Err(invalid("command.axes", "нужна хотя бы одна ось".to_owned()));
+                }
+                Ok(())
+            }
             Self::SetLight { node, .. } => validate_identifier("command.node", node),
             Self::RunMacro { name } => validate_macro(name),
             Self::AmsLoad { unit, slot }
@@ -500,6 +540,8 @@ impl PrinterCommand {
         matches!(
             self,
             Self::Home
+                | Self::HomeAxes { .. }
+                | Self::MotorsOff
                 | Self::Jog { .. }
                 | Self::RunMacro { .. }
                 | Self::AmsLoad { .. }
@@ -523,6 +565,8 @@ impl PrinterCommand {
             Self::SetSpeed { .. } => "set_speed",
             Self::SetTemperature { .. } => "set_temperature",
             Self::Home => "home",
+            Self::HomeAxes { .. } => "home_axes",
+            Self::MotorsOff => "motors_off",
             Self::Jog { .. } => "jog",
             Self::SetFan { .. } => "set_fan",
             Self::SetFanSpeed { .. } => "set_fan_speed",
@@ -765,6 +809,37 @@ mod tests {
     }
 
     #[test]
+    fn new_motion_commands_parse_from_api_json() {
+        let home: PrinterCommand =
+            serde_json::from_str(r#"{"command":"home_axes","axes":["x","y"]}"#).expect("home_axes");
+        assert_eq!(
+            home,
+            PrinterCommand::HomeAxes {
+                axes: vec![Axis::X, Axis::Y]
+            }
+        );
+        assert_eq!(home.code(), "home_axes");
+        assert!(home.validate().is_ok());
+        assert!(
+            PrinterCommand::HomeAxes { axes: vec![] }
+                .validate()
+                .is_err()
+        );
+        assert!(
+            PrinterCommand::HomeAxes {
+                axes: vec![Axis::Z, Axis::Z]
+            }
+            .validate()
+            .is_err()
+        );
+        let off: PrinterCommand =
+            serde_json::from_str(r#"{"command":"motors_off"}"#).expect("motors_off");
+        assert_eq!(off, PrinterCommand::MotorsOff);
+        assert!(off.validate().is_ok());
+        assert_eq!(Axis::Z.letter(), "Z");
+    }
+
+    #[test]
     fn command_codes_are_stable() {
         assert_eq!(PrinterCommand::Pause.code(), "pause");
         assert_eq!(
@@ -776,6 +851,13 @@ mod tests {
             "set_temperature"
         );
         assert!(PrinterCommand::Home.needs_idle());
+        assert!(
+            PrinterCommand::HomeAxes {
+                axes: vec![Axis::Z]
+            }
+            .needs_idle()
+        );
+        assert!(PrinterCommand::MotorsOff.needs_idle());
         assert!(!PrinterCommand::Pause.needs_idle());
     }
 }

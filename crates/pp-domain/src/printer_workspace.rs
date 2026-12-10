@@ -103,7 +103,7 @@ impl PrinterWidgetKind {
             Self::Ams => limits(5, 3, 5, 3, 5, 3),
             Self::Camera => limits(3, 2, 8, 7, 6, 4),
             Self::Chart => limits(4, 3, 12, 7, 6, 4),
-            Self::Controls => limits(3, 2, 8, 6, 5, 6),
+            Self::Controls => limits(3, 6, 8, 7, 5, 6),
             Self::Fans => limits(3, 2, 8, 6, 4, 3),
             Self::Lights => limits(3, 2, 6, 4, 4, 2),
             Self::Macros => limits(3, 2, 8, 6, 4, 3),
@@ -549,9 +549,22 @@ mod tests {
             {"id":"a","kind":"job","column":0,"row":0,"width":7,"height":3},
             {"id":"b","kind":"controls","column":7,"row":0,"width":5,"height":3}
         ]}"#;
-        let workspace: PrinterWorkspace = serde_json::from_str(json).expect("legacy layout");
+        let mut workspace: PrinterWorkspace = serde_json::from_str(json).expect("legacy layout");
         assert_eq!(workspace.version, 1);
-        workspace.validate().expect("legacy layout is valid");
+        // Старые размеры меньше нынешних минимумов: чтение поднимает их.
+        assert!(workspace.upgrade());
+        workspace
+            .validate()
+            .expect("upgraded legacy layout is valid");
+        let controls = workspace
+            .widgets
+            .iter()
+            .find(|widget| widget.kind == PrinterWidgetKind::Controls)
+            .expect("controls kept");
+        assert_eq!(
+            controls.height,
+            PrinterWidgetKind::Controls.limits().min_height
+        );
     }
 
     #[test]

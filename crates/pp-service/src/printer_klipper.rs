@@ -493,12 +493,10 @@ fn script_for(command: &PrinterCommand, profile: &Profile) -> Result<String, Pri
             Heater::Bed => format!("M140 S{celsius}"),
         },
         PrinterCommand::Home => "G28".to_owned(),
+        PrinterCommand::HomeAxes { axes } => pp_domain::printers::home_axes_gcode(axes),
+        PrinterCommand::MotorsOff => "M84".to_owned(),
         PrinterCommand::Jog { axis, distance_mm } => {
-            let axis = match axis {
-                pp_domain::printers::Axis::X => "X",
-                pp_domain::printers::Axis::Y => "Y",
-                pp_domain::printers::Axis::Z => "Z",
-            };
+            let axis = axis.letter();
             format!("G91\nG1 {axis}{distance_mm} F1200\nG90")
         }
         PrinterCommand::SetFan { percent } => format!("M106 S{}", percent * 255 / 100),
@@ -733,6 +731,20 @@ mod tests {
             )
             .expect("jog"),
             "G91\nG1 Z5 F1200\nG90"
+        );
+        assert_eq!(
+            script_for(
+                &PrinterCommand::HomeAxes {
+                    axes: vec![Axis::X, Axis::Y]
+                },
+                &profile
+            )
+            .expect("home xy"),
+            "G28 X Y"
+        );
+        assert_eq!(
+            script_for(&PrinterCommand::MotorsOff, &profile).expect("motors off"),
+            "M84"
         );
         assert_eq!(
             script_for(
