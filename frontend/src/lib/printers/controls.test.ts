@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { activeSpeedPreset, homeCommand, jogCommand, normalizeStep } from './controls';
+import type { PrinterSnapshot } from '$lib/api/printers';
+import { commandsRejected } from './format';
 
 describe('controls commands', () => {
   it('jogs the labelled axis in the labelled direction by the selected step', () => {
@@ -26,5 +28,21 @@ describe('controls commands', () => {
     expect(activeSpeedPreset(149.6)).toBe(150);
     expect(activeSpeedPreset(120)).toBeNull();
     expect(activeSpeedPreset(null)).toBeNull();
+  });
+});
+
+describe('commandsRejected', () => {
+  const snap = (print_error: number | null, hms_codes: number[] | null = null) =>
+    ({ telemetry: { print_error, hms_codes } }) as unknown as PrinterSnapshot;
+
+  it('recognises Bambu command verification failure 0x10007', () => {
+    expect(commandsRejected(snap(65543))).toBe(true);
+    expect(commandsRejected(snap(0, [0x10007]))).toBe(true);
+  });
+
+  it('ignores other errors and missing telemetry', () => {
+    expect(commandsRejected(snap(0x0500400e))).toBe(false);
+    expect(commandsRejected(snap(null))).toBe(false);
+    expect(commandsRejected(undefined)).toBe(false);
   });
 });
