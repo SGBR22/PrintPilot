@@ -52,6 +52,7 @@ const LIMITS: Record<PrinterWidgetKind, WidgetLimits> = {
   controls: { minWidth: 3, minHeight: 6, maxWidth: 8, maxHeight: 7, defaultWidth: 5, defaultHeight: 6 },
   fans: { minWidth: 3, minHeight: 3, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
   lights: { minWidth: 3, minHeight: 2, maxWidth: 6, maxHeight: 4, defaultWidth: 4, defaultHeight: 2 },
+  presets: { minWidth: 3, minHeight: 3, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
   macros: { minWidth: 3, minHeight: 2, maxWidth: 8, maxHeight: 6, defaultWidth: 4, defaultHeight: 3 },
   info: { minWidth: 3, minHeight: 4, maxWidth: 8, maxHeight: 6, defaultWidth: 3, defaultHeight: 4 },
 };
@@ -70,6 +71,7 @@ const CODES: Record<PrinterWidgetKind, string> = {
   controls: 'CTRL',
   fans: 'FANS',
   lights: 'LIGHT',
+  presets: 'HEAT',
   macros: 'MACRO',
   info: 'INFO',
 };
@@ -83,6 +85,7 @@ const ORDER: readonly PrinterWidgetKind[] = [
   'controls',
   'fans',
   'lights',
+  'presets',
   'macros',
   'info',
 ];

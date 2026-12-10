@@ -18,6 +18,7 @@
   import InfoWidget from '$lib/printers/components/InfoWidget.svelte';
   import JobWidget from '$lib/printers/components/JobWidget.svelte';
   import LightsWidget from '$lib/printers/components/LightsWidget.svelte';
+  import PresetsWidget from '$lib/printers/components/PresetsWidget.svelte';
   import MacrosWidget from '$lib/printers/components/MacrosWidget.svelte';
   import TemperaturesWidget from '$lib/printers/components/TemperaturesWidget.svelte';
   import { historyFor, printersState } from '$lib/printers/store.svelte';
@@ -80,6 +81,8 @@
     <FansWidget {snapshot} />
   {:else if widget.kind === 'printer_lights'}
     <LightsWidget {snapshot} />
+  {:else if widget.kind === 'printer_presets'}
+    <PresetsWidget {snapshot} />
   {:else if widget.kind === 'printer_macros'}
     <MacrosWidget {snapshot} />
   {:else if widget.kind === 'printer_info'}

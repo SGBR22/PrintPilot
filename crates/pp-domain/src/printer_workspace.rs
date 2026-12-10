@@ -72,6 +72,8 @@ pub enum PrinterWidgetKind {
     Fans,
     /// Узлы подсветки, о которых сообщает принтер.
     Lights,
+    /// Пресеты прогрева по материалам с редактированием.
+    Presets,
     /// Макросы, объявленные в прошивке.
     Macros,
     /// Паспорт принтера: модель, прошивка, адрес, последний отчёт.
@@ -80,7 +82,7 @@ pub enum PrinterWidgetKind {
 
 impl PrinterWidgetKind {
     /// Все типы в порядке библиотеки.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Job,
         Self::Temperatures,
         Self::Ams,
@@ -89,6 +91,7 @@ impl PrinterWidgetKind {
         Self::Controls,
         Self::Fans,
         Self::Lights,
+        Self::Presets,
         Self::Macros,
         Self::Info,
     ];
@@ -106,6 +109,7 @@ impl PrinterWidgetKind {
             Self::Controls => limits(3, 6, 8, 7, 5, 6),
             Self::Fans => limits(3, 3, 8, 6, 4, 3),
             Self::Lights => limits(3, 2, 6, 4, 4, 2),
+            Self::Presets => limits(3, 3, 8, 6, 4, 3),
             Self::Macros => limits(3, 2, 8, 6, 4, 3),
             Self::Info => limits(3, 4, 8, 6, 3, 4),
         }
@@ -123,6 +127,7 @@ impl PrinterWidgetKind {
             Self::Controls => "controls",
             Self::Fans => "fans",
             Self::Lights => "lights",
+            Self::Presets => "presets",
             Self::Macros => "macros",
             Self::Info => "info",
         }
@@ -319,7 +324,7 @@ impl PrinterWidget {
 ///
 /// Версия 2 добавила вентиляторы и подсветку, версия 3 — настройки виджетов
 /// (шаг джойстика, серии графиков). Старые документы дополняются сервисом.
-pub const PRINTER_WORKSPACE_VERSION: u32 = 3;
+pub const PRINTER_WORKSPACE_VERSION: u32 = 4;
 
 /// Документ компоновки рабочего места.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -362,6 +367,7 @@ impl PrinterWorkspace {
                 PrinterWidget::new(PrinterWidgetKind::Info, 9, 10),
                 PrinterWidget::new(PrinterWidgetKind::Fans, 0, 14),
                 PrinterWidget::new(PrinterWidgetKind::Lights, 4, 13),
+                PrinterWidget::new(PrinterWidgetKind::Presets, 8, 14),
                 macros,
             ],
         }
@@ -376,7 +382,16 @@ impl PrinterWorkspace {
         if self.version >= PRINTER_WORKSPACE_VERSION {
             return fitted;
         }
-        for kind in [PrinterWidgetKind::Fans, PrinterWidgetKind::Lights] {
+        // Новый тип добавляется только документам старше версии, в которой он
+        // появился: удалённый пользователем виджет не возвращается.
+        for (kind, since) in [
+            (PrinterWidgetKind::Fans, 3),
+            (PrinterWidgetKind::Lights, 3),
+            (PrinterWidgetKind::Presets, 4),
+        ] {
+            if self.version >= since {
+                continue;
+            }
             if self.widgets.iter().any(|widget| widget.kind == kind) {
                 continue;
             }
@@ -594,7 +609,7 @@ mod tests {
         };
         assert!(workspace.upgrade());
         assert_eq!(workspace.version, PRINTER_WORKSPACE_VERSION);
-        assert_eq!(workspace.widgets.len(), 3);
+        assert_eq!(workspace.widgets.len(), 4);
         assert_eq!(workspace.widgets[0].kind, PrinterWidgetKind::Job);
         assert_eq!(
             workspace
@@ -606,6 +621,17 @@ mod tests {
         );
         workspace.validate().expect("upgraded layout");
         assert!(!workspace.upgrade(), "upgrade is idempotent");
+    }
+
+    #[test]
+    fn version_three_gets_presets_but_not_removed_fans() {
+        let mut workspace = PrinterWorkspace {
+            version: 3,
+            widgets: vec![PrinterWidget::new(PrinterWidgetKind::Job, 0, 0)],
+        };
+        assert!(workspace.upgrade());
+        let kinds: Vec<_> = workspace.widgets.iter().map(|widget| widget.kind).collect();
+        assert_eq!(kinds, [PrinterWidgetKind::Job, PrinterWidgetKind::Presets]);
     }
 
     #[test]

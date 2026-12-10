@@ -1,12 +1,11 @@
 <script lang="ts">
   import { sendPrinterCommand } from '$lib/api/client';
-  import type { Heater, PrinterCommand, PrinterSnapshot } from '$lib/api/printers';
+  import type { Heater, PrinterSnapshot } from '$lib/api/printers';
   import { errorMessage } from '$lib/api/errors';
   import { t } from '$lib/i18n';
 
-  import { canControl, isPrinting, sensorLabel, temperature } from '../format';
+  import { canControl, sensorLabel, temperature } from '../format';
   import { arcLength, celsiusAt, DIAL_STEP, keyStep, parseTarget, pointAt, sanitizeTarget } from '../dial';
-  import { COOLDOWN_COMMANDS, heatCommands, MATERIAL_PRESETS, presetFor, type MaterialPreset } from '../presets';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
 
@@ -127,30 +126,6 @@
     if (next !== null) inputs[heater] = next > 0 ? String(next) : '';
   }
 
-  /** Пресеты — вне печати: смена температур посреди задания портит деталь. */
-  const presetsEnabled = $derived(enabled && !isPrinting(snapshot));
-  const amsPreset = $derived.by(() => {
-    const tray = (snapshot.telemetry.ams?.units ?? [])
-      .flatMap((unit) => unit.trays)
-      .find((entry) => entry.active);
-    return presetFor(tray?.material);
-  });
-  let presetError = $state('');
-
-  async function runPreset(commands: readonly PrinterCommand[]) {
-    presetError = '';
-    busy = 'nozzle';
-    try {
-      for (const command of commands) await sendPrinterCommand(snapshot.printer.id, command);
-    } catch (cause) {
-      presetError = errorMessage(cause);
-    } finally {
-      busy = null;
-    }
-  }
-
-  const heat = (preset: MaterialPreset) => runPreset(heatCommands(preset, limits));
-
   const extra = $derived(
     (telemetry.sensors ?? []).filter((sensor) => sensor.id !== 'nozzle' && sensor.id !== 'bed'),
   );
@@ -263,34 +238,6 @@
     {@render dial('bed', t('printers.bed'), telemetry.bed_celsius, telemetry.bed_target_celsius, limits.bed_max)}
   </div>
 
-  <div class="presets" role="group" aria-label={t('printers.presets_title')}>
-    {#if amsPreset}
-      <button
-        type="button"
-        class="chip chip--ams"
-        disabled={busy !== null || !presetsEnabled}
-        title={t('printers.preset_ams_title', { material: amsPreset.material })}
-        onclick={() => amsPreset && heat(amsPreset)}
-      >AMS · {amsPreset.material}</button>
-    {/if}
-    {#each MATERIAL_PRESETS as preset (preset.material)}
-      <button
-        type="button"
-        class="chip"
-        disabled={busy !== null || !presetsEnabled}
-        title={t('printers.preset_title', { material: preset.material, nozzle: Math.min(preset.nozzle, limits.nozzle_max), bed: Math.min(preset.bed, limits.bed_max) })}
-        onclick={() => heat(preset)}
-      >{preset.material}</button>
-    {/each}
-    <button
-      type="button"
-      class="chip chip--cool"
-      disabled={busy !== null || !enabled}
-      title={t('printers.preset_cooldown_title')}
-      onclick={() => runPreset(COOLDOWN_COMMANDS)}
-    >❄ {t('printers.preset_cooldown')}</button>
-  </div>
-  {#if presetError}<span class="dial__error" role="alert">{presetError}</span>{/if}
 
   {#if extra.length > 0}
     <ul class="extra">
@@ -520,41 +467,6 @@
     color: var(--pp-danger);
     font-size: 11px;
     text-align: center;
-  }
-
-  /* Пресеты прогрева — строка «таблеток», переносится на узком виджете. */
-  .presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .chip {
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--pp-surface-2);
-    color: var(--pp-ink);
-    font-family: var(--pp-font-data);
-    font-size: 11px;
-    transition: background var(--pp-motion-fast) var(--pp-ease);
-  }
-
-  .chip:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--pp-accent) 18%, var(--pp-surface-2));
-  }
-
-  .chip--ams {
-    box-shadow: inset 0 0 0 1px var(--pp-accent);
-  }
-
-  .chip--cool {
-    margin-inline-start: auto;
-    color: var(--pp-data-3, #6fa8dc);
-  }
-
-  .chip:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
   }
 
   /* Дополнительные датчики — компактные плашки. */

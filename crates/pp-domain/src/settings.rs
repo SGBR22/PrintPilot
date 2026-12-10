@@ -29,9 +29,11 @@ pub const KEY_AUTO_UPDATE_CHECK: &str = "auto_update_check";
 pub const KEY_PALETTE: &str = "palette";
 /// Ключ версии, для которой уже показано окно «Что нового».
 pub const KEY_WHATS_NEW_SEEN: &str = "whats_new_seen";
+/// Ключ пользовательских пресетов прогрева.
+pub const KEY_HEAT_PRESETS: &str = "heat_presets";
 
 /// Все известные ключи настроек в стабильном порядке.
-pub const ALL_KEYS: [&str; 8] = [
+pub const ALL_KEYS: [&str; 9] = [
     KEY_THEME,
     KEY_PALETTE,
     KEY_LOCALE,
@@ -40,7 +42,66 @@ pub const ALL_KEYS: [&str; 8] = [
     KEY_TELEMETRY_ENABLED,
     KEY_AUTO_UPDATE_CHECK,
     KEY_WHATS_NEW_SEEN,
+    KEY_HEAT_PRESETS,
 ];
+
+/// Пресет прогрева: материал и температуры, °C.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeatPreset {
+    pub material: String,
+    pub nozzle: u16,
+    pub bed: u16,
+}
+
+/// Не больше пресетов, чем помещается в виджет.
+pub const HEAT_PRESETS_MAX: usize = 16;
+/// Верхние границы, общие для всех моделей; при отправке значения ещё
+/// ограничиваются лимитами конкретного принтера.
+pub const HEAT_PRESET_NOZZLE_MAX: u16 = 350;
+pub const HEAT_PRESET_BED_MAX: u16 = 130;
+
+/// Пресеты пользователя; пустой список — стандартные пресеты интерфейса.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<HeatPreset>", into = "Vec<HeatPreset>")]
+pub struct HeatPresets(Vec<HeatPreset>);
+
+impl HeatPresets {
+    #[must_use]
+    pub fn as_slice(&self) -> &[HeatPreset] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<HeatPreset>> for HeatPresets {
+    type Error = String;
+
+    fn try_from(presets: Vec<HeatPreset>) -> Result<Self, Self::Error> {
+        if presets.len() > HEAT_PRESETS_MAX {
+            return Err(format!("не больше {HEAT_PRESETS_MAX} пресетов"));
+        }
+        let mut clean = Vec::with_capacity(presets.len());
+        for preset in presets {
+            let material = preset.material.trim().to_owned();
+            if material.is_empty() || material.chars().count() > 16 {
+                return Err("название материала: 1–16 символов".to_owned());
+            }
+            if preset.nozzle > HEAT_PRESET_NOZZLE_MAX || preset.bed > HEAT_PRESET_BED_MAX {
+                return Err(format!(
+                    "сопло до {HEAT_PRESET_NOZZLE_MAX} °C, стол до {HEAT_PRESET_BED_MAX} °C"
+                ));
+            }
+            clean.push(HeatPreset { material, ..preset });
+        }
+        Ok(Self(clean))
+    }
+}
+
+impl From<HeatPresets> for Vec<HeatPreset> {
+    fn from(presets: HeatPresets) -> Self {
+        presets.0
+    }
+}
 
 /// Выбранная пользователем тема оформления.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +268,8 @@ pub struct Settings {
     pub auto_update_check: bool,
     /// Версия, для которой пользователь уже видел окно «Что нового».
     pub whats_new_seen: SeenVersion,
+    /// Пресеты прогрева; пустой список — стандартные.
+    pub heat_presets: HeatPresets,
 }
 
 impl Default for Settings {
@@ -220,6 +283,7 @@ impl Default for Settings {
             telemetry_enabled: false,
             auto_update_check: true,
             whats_new_seen: SeenVersion::default(),
+            heat_presets: HeatPresets::default(),
         }
     }
 }
@@ -251,6 +315,10 @@ impl Settings {
         entries.insert(
             KEY_WHATS_NEW_SEEN.to_owned(),
             Value::from(self.whats_new_seen.as_str()),
+        );
+        entries.insert(
+            KEY_HEAT_PRESETS.to_owned(),
+            serde_json::to_value(&self.heat_presets).unwrap_or(Value::Array(Vec::new())),
         );
         entries
     }
@@ -299,6 +367,10 @@ impl Settings {
                 KEY_AUTO_UPDATE_CHECK => {
                     settings.auto_update_check = expect_bool(key, value)?;
                 }
+                KEY_HEAT_PRESETS => {
+                    settings.heat_presets = serde_json::from_value(value.clone())
+                        .map_err(|error| invalid(key, error.to_string()))?;
+                }
                 other => {
                     return Err(DomainError::UnknownSetting {
                         key: other.to_owned(),
@@ -335,6 +407,9 @@ impl Settings {
         if let Some(auto_update_check) = patch.auto_update_check {
             self.auto_update_check = auto_update_check;
         }
+        if let Some(heat_presets) = &patch.heat_presets {
+            self.heat_presets = heat_presets.clone();
+        }
     }
 }
 
@@ -361,6 +436,8 @@ pub struct SettingsPatch {
     pub telemetry_enabled: Option<bool>,
     /// Новая настройка автоматической проверки обновлений.
     pub auto_update_check: Option<bool>,
+    /// Новые пресеты прогрева (пустой список — вернуть стандартные).
+    pub heat_presets: Option<HeatPresets>,
 }
 
 impl SettingsPatch {
@@ -468,6 +545,7 @@ mod tests {
             telemetry_enabled: false,
             auto_update_check: false,
             whats_new_seen: SeenVersion::try_from("0.5.0".to_owned()).expect("valid version"),
+            heat_presets: HeatPresets::default(),
         };
         let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
         assert_eq!(restored, settings);
@@ -595,5 +673,37 @@ mod tests {
         let json = serde_json::to_value(&settings).expect("serializable");
         assert_eq!(json["theme"], Value::from("dark"));
         assert_eq!(json["locale"], Value::from("en"));
+    }
+}
+
+#[cfg(test)]
+mod heat_preset_tests {
+    use super::*;
+
+    #[test]
+    fn heat_presets_validate_and_roundtrip() {
+        let ok: HeatPresets = serde_json::from_value(
+            serde_json::json!([{"material": " PLA+ ", "nozzle": 215, "bed": 60}]),
+        )
+        .expect("valid");
+        assert_eq!(ok.as_slice()[0].material, "PLA+");
+        assert!(
+            serde_json::from_value::<HeatPresets>(
+                serde_json::json!([{"material": "X", "nozzle": 400, "bed": 60}])
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<HeatPresets>(
+                serde_json::json!([{"material": "", "nozzle": 200, "bed": 60}])
+            )
+            .is_err()
+        );
+        let settings = Settings {
+            heat_presets: ok,
+            ..Settings::default()
+        };
+        let back = Settings::from_entries(&settings.entries()).expect("roundtrip");
+        assert_eq!(back, settings);
     }
 }

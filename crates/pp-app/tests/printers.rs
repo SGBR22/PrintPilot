@@ -237,8 +237,14 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .await
         .expect("default workspace");
     let widgets = default["widgets"].as_array().expect("widgets");
-    assert_eq!(widgets.len(), 10);
-    assert_eq!(default["version"], 3);
+    assert_eq!(
+        widgets.len(),
+        pp_domain::printer_workspace::PrinterWidgetKind::ALL.len()
+    );
+    assert_eq!(
+        default["version"],
+        pp_domain::printer_workspace::PRINTER_WORKSPACE_VERSION
+    );
     assert!(widgets.iter().any(|widget| widget["kind"] == "fans"));
     assert!(widgets.iter().any(|widget| widget["kind"] == "lights"));
 
@@ -257,7 +263,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
-    let custom = json!({"version": 3, "widgets": [
+    let custom = json!({"version": pp_domain::printer_workspace::PRINTER_WORKSPACE_VERSION, "widgets": [
         {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 6, "height": 3},
         {"id": "b", "kind": "camera", "column": 6, "row": 0, "width": 6, "height": 4}
     ]});
@@ -288,7 +294,10 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .json()
         .await
         .expect("reset body");
-    assert_eq!(reset["widgets"].as_array().expect("widgets").len(), 10);
+    assert_eq!(
+        reset["widgets"].as_array().expect("widgets").len(),
+        pp_domain::printer_workspace::PrinterWidgetKind::ALL.len()
+    );
 
     // Компоновка прошлой версии дополняется вентиляторами и подсветкой.
     let legacy = json!({"version": 1, "widgets": [
@@ -311,14 +320,18 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         .json()
         .await
         .expect("upgraded body");
-    assert_eq!(upgraded["version"], 3);
+    assert_eq!(
+        upgraded["version"],
+        pp_domain::printer_workspace::PRINTER_WORKSPACE_VERSION
+    );
     let kinds: Vec<_> = upgraded["widgets"]
         .as_array()
         .expect("widgets")
         .iter()
         .filter_map(|widget| widget["kind"].as_str())
         .collect();
-    assert_eq!(kinds.len(), 4);
+    assert_eq!(kinds.len(), 5);
+    assert!(kinds.contains(&"presets"));
     assert!(kinds.contains(&"fans"));
     assert!(kinds.contains(&"lights"));
 
