@@ -501,21 +501,27 @@ impl PrinterService {
             _ => {}
         }
 
-        let secret = self.secret(&row, None).await?;
-        let _gate = self.commands.lock().await;
         match &row.printer.connection {
             PrinterConnection::Local {
                 protocol: PrinterProtocol::Klipper,
                 ..
             } => {
+                let secret = self.secret(&row, None).await?;
+                let _gate = self.commands.lock().await;
                 let profile = self.klipper_profile(&row, secret.as_deref()).await?;
                 klipper::command(&self.http, &row, secret.as_deref(), &profile, &command).await
             }
             _ => {
+                // Живой MQTT-канал уже авторизован: без похода в хранилище ключей
+                // и без общей очереди — публикация QoS 0 занимает миллисекунды.
                 if let Some(link) = self.link(id) {
                     return bambu::command_via(&link, &command).await;
                 }
-                let secret = secret.ok_or(PrinterError::Authentication)?;
+                let secret = self
+                    .secret(&row, None)
+                    .await?
+                    .ok_or(PrinterError::Authentication)?;
+                let _gate = self.commands.lock().await;
                 bambu::command(&row, secret, &command).await
             }
         }

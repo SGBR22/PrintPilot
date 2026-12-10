@@ -267,10 +267,30 @@ export const ROW_HEIGHT = 80;
 /** Меньше колонок не делаем: иначе широкие виджеты пришлось бы сжимать. */
 export const MIN_VISIBLE_COLUMNS = 4;
 
+/**
+ * Ширина ячейки «дышит» в узком диапазоне: все 12 колонок и редактирование
+ * доступны уже в обычном окне ноутбука, а виджет не растягивается в полный экран.
+ */
+export const CELL_MIN_WIDTH = 80;
+export const CELL_MAX_WIDTH = 112;
+
 /** Сколько колонок фиксированной ширины помещается в доступную ширину. */
 export function columnsForWidth(width: number, gap: number, maxColumns = GRID_COLUMNS): number {
+  return gridMetrics(width, gap, maxColumns).columns;
+}
+
+/** Колонки и ширина ячейки для доступной ширины. */
+export function gridMetrics(
+  width: number,
+  gap: number,
+  maxColumns = GRID_COLUMNS,
+): { columns: number; cell: number } {
+  const full = (width - gap * (maxColumns - 1)) / maxColumns;
+  if (full >= CELL_MIN_WIDTH) {
+    return { columns: maxColumns, cell: Math.floor(Math.min(CELL_MAX_WIDTH, full)) };
+  }
   const fit = Math.floor((width + gap) / (CELL_WIDTH + gap));
-  return Math.round(clamp(fit, MIN_VISIBLE_COLUMNS, maxColumns));
+  return { columns: Math.round(clamp(fit, MIN_VISIBLE_COLUMNS, maxColumns)), cell: CELL_WIDTH };
 }
 
 /**

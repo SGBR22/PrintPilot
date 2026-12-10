@@ -439,7 +439,19 @@ pub(crate) fn merge_with_model(
         telemetry.chamber_celsius = None;
     }
 
-    if let Some(fans) = fan_states(report) {
+    if let Some(update) = fan_states(report) {
+        // Отчёт бывает частичным (только изменившийся вентилятор): обновляем
+        // пришедшие, остальные оставляем.
+        let mut fans = std::mem::take(&mut telemetry.fans);
+        for fan in update {
+            match fans.iter_mut().find(|known| known.id == fan.id) {
+                Some(known) => *known = fan,
+                None => fans.push(fan),
+            }
+        }
+        if report.get("aux_part_fan").and_then(Value::as_bool) == Some(false) {
+            fans.retain(|fan| fan.id != "auxiliary");
+        }
         telemetry.part_fan_level = fans
             .iter()
             .find(|fan| fan.id == "part")
@@ -456,8 +468,18 @@ pub(crate) fn merge_with_model(
         seen = true;
     }
 
-    if let Some(lights) = light_states(report) {
-        telemetry.lights = lights;
+    if let Some(update) = light_states(report) {
+        // Как и вентиляторы: частичный отчёт не стирает остальные узлы.
+        for light in update {
+            match telemetry
+                .lights
+                .iter_mut()
+                .find(|known| known.node == light.node)
+            {
+                Some(known) => *known = light,
+                None => telemetry.lights.push(light),
+            }
+        }
         seen = true;
     }
 
@@ -559,13 +581,6 @@ fn fan_states(report: &Value) -> Option<Vec<FanState>> {
     push("heatbreak_fan_speed", "heatbreak", None, false);
     if fans.is_empty() {
         return None;
-    }
-    if report
-        .get("aux_part_fan")
-        .and_then(Value::as_bool)
-        .is_some_and(|present| !present)
-    {
-        fans.retain(|fan| fan.id != "auxiliary");
     }
     Some(fans)
 }
@@ -1379,6 +1394,41 @@ mod tests {
         corrupted[last] ^= 0x01;
         assert!(verify_signature(message, &cert, &dss(corrupted)).is_err());
         assert!(verify_signature(b"other transcript", &cert, &dss(signed(message).1)).is_err());
+    }
+
+    #[test]
+    fn partial_fan_and_light_reports_keep_other_entries() {
+        let mut telemetry = Telemetry::default();
+        merge(
+            &mut telemetry,
+            &json!({"cooling_fan_speed": "15", "big_fan1_speed": "0", "big_fan2_speed": "0",
+                    "heatbreak_fan_speed": "15",
+                    "lights_report": [{"node": "chamber_light", "mode": "on"}, {"node": "work_light", "mode": "off"}]}),
+        );
+        assert_eq!(telemetry.fans.len(), 4);
+        merge(&mut telemetry, &json!({"cooling_fan_speed": "6"}));
+        assert_eq!(telemetry.fans.len(), 4, "partial report must not drop fans");
+        let part = telemetry
+            .fans
+            .iter()
+            .find(|fan| fan.id == "part")
+            .expect("part");
+        assert_eq!(part.percent, Some(40));
+        merge(
+            &mut telemetry,
+            &json!({"lights_report": [{"node": "chamber_light", "mode": "off"}]}),
+        );
+        assert_eq!(
+            telemetry.lights.len(),
+            2,
+            "partial report must not drop lights"
+        );
+        assert_eq!(telemetry.lights[0].mode, "off");
+        merge(
+            &mut telemetry,
+            &json!({"aux_part_fan": false, "cooling_fan_speed": "6"}),
+        );
+        assert!(telemetry.fans.iter().all(|fan| fan.id != "auxiliary"));
     }
 
     #[test]
