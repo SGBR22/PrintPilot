@@ -33,7 +33,7 @@ describe('ams', () => {
 
   it('команды подачи адресуют юнит и слот', () => {
     const bay = bays(unit)[2]!;
-    expect(changeCommand(bay, 'load')).toEqual({ command: 'ams_load', unit: 1, slot: 2 });
+    expect(changeCommand(bay, 'load')).toEqual({ command: 'ams_load', unit: 1, slot: 2, celsius: 220 });
     expect(changeCommand(bay, 'unload')).toEqual({ command: 'ams_unload' });
   });
 
