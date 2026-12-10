@@ -198,6 +198,11 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
     )
     .await?;
     state.printers = Some(printers.clone());
+    spawn_ams_usage(
+        printers.subscribe(),
+        state.ams_sync.clone(),
+        cancel.child_token(),
+    );
     state.cloud_login = Some(std::sync::Arc::new(cloud_login));
     let app = pp_api::router(state);
 
@@ -306,6 +311,57 @@ fn generate_session_token() -> String {
 /// Каталог данных по умолчанию (для диагностики и тестов).
 pub fn default_data_dir() -> Result<PathBuf, InitError> {
     Ok(AppPaths::resolve()?.data_dir)
+}
+
+/// Автосписание катушек склада по AMS.
+///
+/// Следит за снимками принтеров и, когда меняется процент остатка в лотках
+/// AMS, списывает привязанные катушки. Без изменений база не трогается.
+fn spawn_ams_usage(
+    mut snapshots: tokio::sync::watch::Receiver<
+        std::collections::BTreeMap<String, pp_domain::printers::PrinterSnapshot>,
+    >,
+    ams_sync: pp_service::AmsSyncService,
+    cancel: CancellationToken,
+) {
+    tokio::spawn(async move {
+        let mut seen: std::collections::HashMap<String, Vec<(u8, u8, Option<u8>)>> =
+            std::collections::HashMap::new();
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                changed = snapshots.changed() => if changed.is_err() { break },
+            }
+            let current: Vec<(String, pp_domain::printers::AmsState)> = snapshots
+                .borrow_and_update()
+                .iter()
+                .filter_map(|(id, snapshot)| Some((id.clone(), snapshot.telemetry.ams.clone()?)))
+                .collect();
+            for (printer_id, ams) in current {
+                let key: Vec<(u8, u8, Option<u8>)> = ams
+                    .units
+                    .iter()
+                    .flat_map(|unit| {
+                        unit.trays
+                            .iter()
+                            .map(move |tray| (unit.index, tray.slot, tray.remaining_percent))
+                    })
+                    .collect();
+                if seen.get(&printer_id) == Some(&key) {
+                    continue;
+                }
+                match ams_sync.refresh_weights(&printer_id, &ams).await {
+                    Ok(count) => {
+                        if count > 0 {
+                            tracing::info!(printer = %printer_id, count, "ams usage recorded");
+                        }
+                        seen.insert(printer_id, key);
+                    }
+                    Err(error) => tracing::warn!(%error, "ams usage refresh failed"),
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

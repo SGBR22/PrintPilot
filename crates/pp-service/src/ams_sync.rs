@@ -65,17 +65,9 @@ impl AmsSyncService {
         printer_id: &str,
         ams: &AmsState,
     ) -> Result<AmsImportView, ServiceError> {
+        let refreshed = self.refresh_weights(printer_id, ams).await?;
         let links = ams_links::list_for_printer(&self.pool, printer_id).await?;
-        let mut all_spools = spools::list(&self.pool).await?;
-
-        let updates = linked_weight_updates(ams, &links, &all_spools);
-        let refreshed = updates.len();
-        for (spool_id, remaining) in updates {
-            ams_links::update_remaining(&self.pool, &spool_id, remaining, &now_rfc3339()).await?;
-        }
-        if refreshed > 0 {
-            all_spools = spools::list(&self.pool).await?;
-        }
+        let all_spools = spools::list(&self.pool).await?;
 
         let trays = plan_ams_import(ams, &all_spools, &links);
         Ok(AmsImportView {
@@ -83,6 +75,53 @@ impl AmsSyncService {
             trays,
             refreshed_weights: refreshed,
         })
+    }
+
+    /// Списывает остаток привязанных катушек по телеметрии AMS.
+    ///
+    /// Привязку пользователь уже подтвердил, поэтому списание идёт само —
+    /// при каждом изменении процента остатка в AMS. Остаток только уменьшается;
+    /// каждое списание попадает в журнал.
+    pub async fn refresh_weights(
+        &self,
+        printer_id: &str,
+        ams: &AmsState,
+    ) -> Result<usize, ServiceError> {
+        let links = ams_links::list_for_printer(&self.pool, printer_id).await?;
+        if links.is_empty() {
+            return Ok(0);
+        }
+        let all_spools = spools::list(&self.pool).await?;
+        let updates = linked_weight_updates(ams, &links, &all_spools);
+        for (spool_id, remaining) in &updates {
+            ams_links::update_remaining(&self.pool, spool_id, *remaining, &now_rfc3339()).await?;
+            let before = all_spools
+                .iter()
+                .find(|spool| &spool.id == spool_id)
+                .map_or(0, |spool| spool.remaining_weight_g);
+            let payload = json!({
+                "printer_id": printer_id,
+                "spool_id": spool_id,
+                "remaining_g": remaining,
+                "spent_g": before - remaining,
+            });
+            // Журнал — диагностика: его сбой не отменяет уже сохранённое списание.
+            if let Err(error) = events::record(
+                &self.pool,
+                pp_domain::EventLevel::Info,
+                "ams_usage",
+                &format!(
+                    "списано по AMS: {} г, осталось {remaining} г",
+                    before - remaining
+                ),
+                Some(&payload),
+            )
+            .await
+            {
+                tracing::warn!(%error, "ams usage event was not recorded");
+            }
+        }
+        Ok(updates.len())
     }
 
     /// Применяет решения пользователя по предложенным треям.

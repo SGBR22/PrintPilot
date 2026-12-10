@@ -10,6 +10,8 @@
 
 import type { AmsTray, AmsUnit, PrinterCommand } from '$lib/api/printers';
 
+import { amsChangeCelsius } from './presets';
+
 /** Сколько слотов в юните AMS: виджет всегда рисует четыре отсека. */
 export const AMS_SLOTS = 4;
 
@@ -61,7 +63,7 @@ export function catalogFor(_bay: AmsBay): CatalogCard {
 export function changeCommand(bay: AmsBay, action: 'load' | 'unload'): PrinterCommand {
   return action === 'unload'
     ? { command: 'ams_unload' }
-    : { command: 'ams_load', unit: bay.unit, slot: bay.slot };
+    : { command: 'ams_load', unit: bay.unit, slot: bay.slot, celsius: amsChangeCelsius(bay.tray?.material) };
 }
 
 /** Безопасный цвет катушки для заливки. */

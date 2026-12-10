@@ -952,29 +952,32 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
         // Пользовательские макросы есть только у Klipper.
         PrinterCommand::RunMacro { .. } => return Err(PrinterError::Unsupported),
         // Глобальный номер лотка: юнит × 4 + слот; 255 — выгрузить в AMS.
-        PrinterCommand::AmsLoad { unit, slot } => {
-            ams_change(u16::from(*unit) * 4 + u16::from(*slot))
-        }
-        PrinterCommand::AmsUnload => ams_change(AMS_UNLOAD_TARGET),
+        PrinterCommand::AmsLoad {
+            unit,
+            slot,
+            celsius,
+        } => ams_change(
+            u16::from(*unit) * 4 + u16::from(*slot),
+            celsius.unwrap_or(AMS_CHANGE_CELSIUS),
+        ),
+        PrinterCommand::AmsUnload => ams_change(AMS_UNLOAD_TARGET, AMS_CHANGE_CELSIUS),
     })
 }
 
 /// Цель `ams_change_filament`, означающая выгрузку материала обратно в AMS.
 const AMS_UNLOAD_TARGET: u16 = 255;
 
-/// Температура сопла для смены материала.
-///
-/// shortcut: одна температура для всех материалов (подходит PLA/PETG); для
-/// ABS/PA/PC брать температуру из профиля катушки, когда склад свяжется с AMS.
-const AMS_CHANGE_CELSIUS: u32 = 240;
+/// Температура сопла для смены, если интерфейс не передал свою (PLA/PETG).
+/// Для ABS/PA/PC интерфейс передаёт температуру материала лотка.
+const AMS_CHANGE_CELSIUS: u16 = 240;
 
-fn ams_change(target: u16) -> Value {
+fn ams_change(target: u16, celsius: u16) -> Value {
     json!({"print": {
         "sequence_id": "0",
         "command": "ams_change_filament",
         "target": target,
-        "curr_temp": AMS_CHANGE_CELSIUS,
-        "tar_temp": AMS_CHANGE_CELSIUS
+        "curr_temp": celsius,
+        "tar_temp": celsius
     }})
 }
 

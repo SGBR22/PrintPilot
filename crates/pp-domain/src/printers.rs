@@ -378,6 +378,11 @@ pub fn home_axes_gcode(axes: &[Axis]) -> String {
 /// Сколько юнитов AMS может быть подключено к одному принтеру.
 pub const AMS_UNITS_MAX: u8 = 4;
 
+/// Границы температуры сопла при смене материала в AMS, °C.
+pub const AMS_CHANGE_MIN_CELSIUS: u16 = 180;
+/// Верхняя граница: выше не нужно ни одному материалу, который подаёт AMS.
+pub const AMS_CHANGE_MAX_CELSIUS: u16 = 300;
+
 /// Сколько слотов в одном юните AMS.
 pub const AMS_SLOTS_PER_UNIT: u8 = 4;
 
@@ -435,6 +440,9 @@ pub enum PrinterCommand {
         unit: u8,
         /// Номер слота внутри юнита, с нуля.
         slot: u8,
+        /// Температура сопла для смены, °C; по умолчанию — универсальная.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        celsius: Option<u16>,
     },
     /// Выгрузить текущий материал из экструдера обратно в AMS.
     AmsUnload,
@@ -512,7 +520,18 @@ impl PrinterCommand {
             }
             Self::SetLight { node, .. } => validate_identifier("command.node", node),
             Self::RunMacro { name } => validate_macro(name),
-            Self::AmsLoad { unit, slot }
+            Self::AmsLoad {
+                celsius: Some(celsius),
+                ..
+            } if !(AMS_CHANGE_MIN_CELSIUS..=AMS_CHANGE_MAX_CELSIUS).contains(celsius) => {
+                Err(invalid(
+                    "command.celsius",
+                    format!(
+                        "AMS: температура смены {AMS_CHANGE_MIN_CELSIUS}–{AMS_CHANGE_MAX_CELSIUS} °C"
+                    ),
+                ))
+            }
+            Self::AmsLoad { unit, slot, .. }
                 if *unit >= AMS_UNITS_MAX || *slot >= AMS_SLOTS_PER_UNIT =>
             {
                 Err(invalid(
@@ -791,19 +810,58 @@ mod tests {
 
     #[test]
     fn ams_commands_check_slot_bounds_and_need_idle() {
-        let load = PrinterCommand::AmsLoad { unit: 0, slot: 3 };
+        let load = PrinterCommand::AmsLoad {
+            unit: 0,
+            slot: 3,
+            celsius: None,
+        };
+        assert!(
+            PrinterCommand::AmsLoad {
+                unit: 0,
+                slot: 0,
+                celsius: Some(260)
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            PrinterCommand::AmsLoad {
+                unit: 0,
+                slot: 0,
+                celsius: Some(400)
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PrinterCommand::AmsLoad {
+                unit: 0,
+                slot: 0,
+                celsius: Some(20)
+            }
+            .validate()
+            .is_err()
+        );
         assert!(load.validate().is_ok());
         assert!(load.needs_idle());
         assert!(PrinterCommand::AmsUnload.needs_idle());
         assert!(
-            PrinterCommand::AmsLoad { unit: 0, slot: 4 }
-                .validate()
-                .is_err()
+            PrinterCommand::AmsLoad {
+                unit: 0,
+                slot: 4,
+                celsius: None
+            }
+            .validate()
+            .is_err()
         );
         assert!(
-            PrinterCommand::AmsLoad { unit: 4, slot: 0 }
-                .validate()
-                .is_err()
+            PrinterCommand::AmsLoad {
+                unit: 4,
+                slot: 0,
+                celsius: None
+            }
+            .validate()
+            .is_err()
         );
         let json = serde_json::to_value(&load).expect("json");
         assert_eq!(json["command"], "ams_load");
