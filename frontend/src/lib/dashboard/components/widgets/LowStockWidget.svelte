@@ -32,7 +32,27 @@
   const threshold = $derived(widget.settings.threshold ?? DEFAULT_LOW_STOCK_THRESHOLD);
   const offline = $derived(spoolsState.status === 'error');
   const items = $derived(lowStockSpools(spoolsState.items, threshold));
-  const visibleCount = $derived(density === 'compact' ? 3 : density === 'wide' ? 5 : 4);
+  // Сколько строк реально влезает в высоту списка: скролла нет, остальное — «ещё K».
+  let list = $state<HTMLElement | null>(null);
+  // До первого замера показываем одну строку: потом ResizeObserver уточнит.
+  let fit = $state(1);
+  const visibleCount = $derived(fit);
+
+  $effect(() => {
+    const node = list;
+    if (!node) return undefined;
+    const measure = () => {
+      const row = node.querySelector('li');
+      if (!row) return;
+      const gap = Number.parseFloat(getComputedStyle(node).rowGap) || 0;
+      const step = row.getBoundingClientRect().height + gap;
+      if (step > 0) fit = Math.max(1, Math.floor((node.clientHeight + gap) / step));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  });
   const shown = $derived(items.slice(0, visibleCount));
   const hidden = $derived(items.length - shown.length);
 
@@ -88,7 +108,7 @@
       </button>
     </div>
   {:else}
-    <ul class="low__list">
+    <ul class="low__list" bind:this={list}>
       {#each shown as spool, index (spool.id)}
         <li style="--i: {index}">
           <span class="pp-swatch" style="--swatch: {spool.color_hex}" aria-hidden="true"></span>
@@ -176,6 +196,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
   }

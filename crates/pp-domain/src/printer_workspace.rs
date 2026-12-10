@@ -97,17 +97,17 @@ impl PrinterWidgetKind {
     #[must_use]
     pub const fn limits(self) -> PrinterWidgetLimits {
         match self {
-            Self::Job => limits(4, 2, 12, 6, 7, 3),
-            Self::Temperatures => limits(3, 2, 8, 5, 4, 3),
+            Self::Job => limits(4, 3, 12, 6, 7, 3),
+            Self::Temperatures => limits(3, 4, 8, 6, 4, 4),
             // Размер AMS закреплён: виджет повторяет корпус юнита и не растягивается.
             Self::Ams => limits(5, 3, 5, 3, 5, 3),
             Self::Camera => limits(3, 2, 8, 7, 6, 4),
             Self::Chart => limits(4, 3, 12, 7, 6, 4),
             Self::Controls => limits(3, 6, 8, 7, 5, 6),
-            Self::Fans => limits(3, 2, 8, 6, 4, 3),
+            Self::Fans => limits(3, 3, 8, 6, 4, 3),
             Self::Lights => limits(3, 2, 6, 4, 4, 2),
             Self::Macros => limits(3, 2, 8, 6, 4, 3),
-            Self::Info => limits(3, 2, 8, 6, 3, 3),
+            Self::Info => limits(3, 4, 8, 6, 3, 4),
         }
     }
 
@@ -360,7 +360,7 @@ impl PrinterWorkspace {
                 PrinterWidget::new(PrinterWidgetKind::Temperatures, 0, 10),
                 PrinterWidget::new(PrinterWidgetKind::Ams, 4, 10),
                 PrinterWidget::new(PrinterWidgetKind::Info, 9, 10),
-                PrinterWidget::new(PrinterWidgetKind::Fans, 0, 13),
+                PrinterWidget::new(PrinterWidgetKind::Fans, 0, 14),
                 PrinterWidget::new(PrinterWidgetKind::Lights, 4, 13),
                 macros,
             ],
