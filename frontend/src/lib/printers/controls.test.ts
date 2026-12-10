@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { activeSpeedPreset, homeCommand, jogCommand, normalizeStep } from './controls';
 import type { PrinterSnapshot } from '$lib/api/printers';
-import { commandsRejected } from './format';
+import { bambuModelName, commandsRejected } from './format';
 
 describe('controls commands', () => {
   it('jogs the labelled axis in the labelled direction by the selected step', () => {
@@ -44,5 +44,13 @@ describe('commandsRejected', () => {
     expect(commandsRejected(snap(0x0500400e))).toBe(false);
     expect(commandsRejected(snap(null))).toBe(false);
     expect(commandsRejected(undefined)).toBe(false);
+  });
+});
+
+describe('bambuModelName', () => {
+  it('maps SSDP model codes and keeps unknown ones', () => {
+    expect(bambuModelName('C12')).toBe('P1S');
+    expect(bambuModelName('bl-p001')).toBe('X1 Carbon');
+    expect(bambuModelName('Z99')).toBe('Z99');
   });
 });

@@ -1125,8 +1125,132 @@ fn is_rtsp_model(model: &str) -> bool {
         || model.starts_with("P2")
 }
 
-pub(crate) async fn fingerprint(address: std::net::IpAddr) -> Result<String, PrinterError> {
-    fingerprint_at(address, 8883).await
+pub(crate) async fn fingerprint(
+    address: std::net::IpAddr,
+) -> Result<pp_domain::printers::PrinterCertificate, PrinterError> {
+    let der = certificate_at(address, 8883).await?;
+    Ok(pp_domain::printers::PrinterCertificate {
+        fingerprint: format!("{:x}", Sha256::digest(&der)),
+        serial: serial_from_certificate(&der),
+    })
+}
+
+/// Серийный номер из CN сертификата: Bambu Lab выписывает сертификат MQTT на
+/// серийный номер устройства. Значение, не похожее на серийный номер, отбрасывается.
+fn serial_from_certificate(der: &[u8]) -> Option<String> {
+    let (_, parsed) = x509_parser::parse_x509_certificate(der).ok()?;
+    let common_name = parsed.subject().iter_common_name().next()?.as_str().ok()?;
+    valid_serial(common_name)
+}
+
+fn valid_serial(value: &str) -> Option<String> {
+    let value = value.trim().to_ascii_uppercase();
+    (value.len() >= 8
+        && value.len() <= 32
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    .then_some(value)
+}
+
+/// Порт, на который принтеры Bambu Lab шлют SSDP-объявления.
+const SSDP_PORT: u16 = 2021;
+
+/// Ищет принтеры Bambu Lab в локальной сети.
+///
+/// Принтеры периодически рассылают SSDP NOTIFY на порт 2021 и отвечают на
+/// M-SEARCH. Сокет слушает порт с SO_REUSEADDR, чтобы не мешать запущенной
+/// Bambu Studio, и собирает ответы в течение `window`.
+pub(crate) async fn discover_lan(
+    window: Duration,
+) -> Result<Vec<pp_domain::printers::DiscoveredPrinter>, PrinterError> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
+        .map_err(|_| PrinterError::Network)?;
+    socket
+        .set_reuse_address(true)
+        .map_err(|_| PrinterError::Network)?;
+    socket
+        .set_broadcast(true)
+        .map_err(|_| PrinterError::Network)?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|_| PrinterError::Network)?;
+    let bind: std::net::SocketAddr = (std::net::Ipv4Addr::UNSPECIFIED, SSDP_PORT).into();
+    socket
+        .bind(&bind.into())
+        .map_err(|_| PrinterError::Network)?;
+    let socket =
+        tokio::net::UdpSocket::from_std(socket.into()).map_err(|_| PrinterError::Network)?;
+
+    let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n";
+    for target in [
+        std::net::SocketAddr::from((std::net::Ipv4Addr::BROADCAST, SSDP_PORT)),
+        std::net::SocketAddr::from((std::net::Ipv4Addr::new(239, 255, 255, 250), 1990)),
+    ] {
+        // Принтеры объявляют себя и без запроса, поэтому сбой отправки не критичен.
+        let _ = socket.send_to(search.as_bytes(), target).await;
+    }
+
+    let mut found: Vec<pp_domain::printers::DiscoveredPrinter> = Vec::new();
+    let deadline = tokio::time::Instant::now() + window;
+    let mut buffer = [0_u8; 2048];
+    while let Ok(Ok((length, from))) =
+        tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await
+    {
+        let Ok(text) = std::str::from_utf8(&buffer[..length]) else {
+            continue;
+        };
+        if let Some(printer) = parse_ssdp(text, from.ip()) {
+            if !found.iter().any(|known| known.serial == printer.serial) {
+                found.push(printer);
+            }
+        }
+    }
+    found.sort_by_key(|printer| printer.address);
+    Ok(found)
+}
+
+/// Разбирает SSDP-сообщение Bambu Lab; чужие устройства пропускаются.
+fn parse_ssdp(
+    text: &str,
+    from: std::net::IpAddr,
+) -> Option<pp_domain::printers::DiscoveredPrinter> {
+    let mut headers = std::collections::HashMap::new();
+    for line in text.lines().skip(1) {
+        if let Some((key, value)) = line.split_once(':') {
+            headers.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+        }
+    }
+    let bambu = headers.keys().any(|key| key.ends_with(".bambu.com"))
+        || headers
+            .get("nt")
+            .or(headers.get("st"))
+            .is_some_and(|value| value.contains("bambulab"));
+    if !bambu {
+        return None;
+    }
+    let serial = valid_serial(headers.get("usn")?)?;
+    let address = headers
+        .get("location")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(from);
+    let text_header = |key: &str| {
+        headers
+            .get(key)
+            .map(|value| {
+                value
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(64)
+                    .collect::<String>()
+            })
+            .filter(|value| !value.is_empty())
+    };
+    Some(pp_domain::printers::DiscoveredPrinter {
+        address,
+        serial,
+        model: text_header("devmodel.bambu.com"),
+        name: text_header("devname.bambu.com"),
+    })
 }
 
 /// Отпечаток TLS-сертификата камеры (порт 6000) для подтверждения пользователем.
@@ -1135,6 +1259,12 @@ pub(crate) async fn camera_fingerprint(address: std::net::IpAddr) -> Result<Stri
 }
 
 async fn fingerprint_at(address: std::net::IpAddr, port: u16) -> Result<String, PrinterError> {
+    let der = certificate_at(address, port).await?;
+    Ok(format!("{:x}", Sha256::digest(&der)))
+}
+
+/// DER первого сертификата, который предъявил принтер.
+async fn certificate_at(address: std::net::IpAddr, port: u16) -> Result<Vec<u8>, PrinterError> {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     // Discovery sends no MQTT credentials. Only a confirmed fingerprint can be used for MQTT.
@@ -1161,7 +1291,7 @@ async fn fingerprint_at(address: std::net::IpAddr, port: u16) -> Result<String, 
         .peer_certificates()
         .and_then(|chain| chain.first())
         .ok_or(PrinterError::Tls)?;
-    Ok(format!("{:x}", Sha256::digest(cert.as_ref())))
+    Ok(cert.as_ref().to_vec())
 }
 
 #[cfg(test)]
@@ -1170,6 +1300,44 @@ mod tests {
     use pp_domain::printers::Printer;
     use serde_json::json;
     use tokio::time::timeout;
+
+    #[test]
+    fn serial_is_read_from_certificate_common_name() {
+        let key = rcgen::KeyPair::generate().expect("key");
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "01p00a123456789");
+        let cert = params.self_signed(&key).expect("certificate");
+        assert_eq!(
+            serial_from_certificate(cert.der()),
+            Some("01P00A123456789".to_owned())
+        );
+
+        let mut other = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+        other
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "BBL CA / not a serial");
+        let other = other.self_signed(&key).expect("certificate");
+        assert_eq!(serial_from_certificate(other.der()), None);
+    }
+
+    #[test]
+    fn ssdp_notify_from_bambu_printer_is_parsed() {
+        let text = "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nServer: Buildroot/2018.02-rc3 UPnP/1.0 ssdpd/1.8\r\nLocation: 192.168.0.206\r\nNT: urn:bambulab-com:device:3dprinter:1\r\nUSN: 01P00A123456789\r\nCache-Control: max-age=1800\r\nDevModel.bambu.com: C11\r\nDevName.bambu.com: bambu\r\nDevSignal.bambu.com: -40\r\n\r\n";
+        let from: std::net::IpAddr = "192.168.0.10".parse().unwrap();
+        let printer = parse_ssdp(text, from).expect("bambu printer");
+        assert_eq!(printer.address.to_string(), "192.168.0.206");
+        assert_eq!(printer.serial, "01P00A123456789");
+        assert_eq!(printer.model.as_deref(), Some("C11"));
+        assert_eq!(printer.name.as_deref(), Some("bambu"));
+    }
+
+    #[test]
+    fn foreign_ssdp_devices_are_ignored() {
+        let text = "NOTIFY * HTTP/1.1\r\nNT: upnp:rootdevice\r\nUSN: uuid:1234\r\nLocation: http://192.168.0.1/desc.xml\r\n\r\n";
+        assert!(parse_ssdp(text, "192.168.0.1".parse().unwrap()).is_none());
+    }
 
     /// Самоподписанный P-256 сертификат и подпись `message` его ключом.
     fn signed(message: &[u8]) -> (CertificateDer<'static>, Vec<u8>) {

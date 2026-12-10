@@ -117,10 +117,16 @@ pub(crate) async fn check(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub(crate) async fn discover(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<pp_domain::printers::DiscoveredPrinter>>, ApiError> {
+    service(&state)?.discover().await.map(Json).map_err(error)
+}
+
 pub(crate) async fn certificate(
     State(state): State<ApiState>,
     Path(address): Path<IpAddr>,
-) -> Result<Json<String>, ApiError> {
+) -> Result<Json<pp_domain::printers::PrinterCertificate>, ApiError> {
     service(&state)?
         .certificate(address)
         .await

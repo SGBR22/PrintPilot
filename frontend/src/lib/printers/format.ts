@@ -179,3 +179,22 @@ export function printerAddress(snapshot: PrinterSnapshot): string {
   if (connection.type === 'cloud') return connection.account_id.split(':')[1] ?? '—';
   return connection.port ? `${connection.address}:${connection.port}` : connection.address;
 }
+
+/** Коды моделей из SSDP-объявлений Bambu Lab → названия. */
+const BAMBU_MODELS: Record<string, string> = {
+  'BL-P001': 'X1 Carbon',
+  'BL-P002': 'X1',
+  C13: 'X1E',
+  C11: 'P1P',
+  C12: 'P1S',
+  N7: 'P2S',
+  N1: 'A1 mini',
+  N2S: 'A1',
+  O1D: 'H2D',
+  O1S: 'H2S',
+};
+
+/** Название модели по коду; неизвестный код возвращается как есть. */
+export function bambuModelName(code: string): string {
+  return BAMBU_MODELS[code.trim().toUpperCase()] ?? code;
+}

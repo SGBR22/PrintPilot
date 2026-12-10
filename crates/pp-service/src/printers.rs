@@ -217,8 +217,19 @@ impl PrinterService {
             .ok_or(PrinterError::NotFound)
     }
 
-    /// Получает отпечаток сертификата без передачи учётных данных.
-    pub async fn certificate(&self, address: IpAddr) -> Result<String, PrinterError> {
+    /// Ищет принтеры Bambu Lab в локальной сети (SSDP, около 11 секунд): принтер
+    /// рассылает NOTIFY примерно раз в 10 секунд и на M-SEARCH не отвечает (P1S).
+    pub async fn discover(
+        &self,
+    ) -> Result<Vec<pp_domain::printers::DiscoveredPrinter>, PrinterError> {
+        bambu::discover_lan(Duration::from_secs(11)).await
+    }
+
+    /// Получает отпечаток и серийный номер из сертификата без передачи учётных данных.
+    pub async fn certificate(
+        &self,
+        address: IpAddr,
+    ) -> Result<pp_domain::printers::PrinterCertificate, PrinterError> {
         if address.is_unspecified() || address.is_multicast() {
             return Err(PrinterError::Invalid);
         }

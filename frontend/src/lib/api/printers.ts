@@ -130,6 +130,20 @@ export interface PrinterCapabilities {
   macros: string[];
 }
 
+/** Сертификат принтера: отпечаток и серийный номер из CN, если есть. */
+export interface PrinterCertificate {
+  fingerprint: string;
+  serial: string | null;
+}
+
+/** Принтер Bambu Lab, найденный в локальной сети. */
+export interface DiscoveredPrinter {
+  address: string;
+  serial: string;
+  model: string | null;
+  name: string | null;
+}
+
 export interface PrinterSnapshot {
   printer: Printer;
   connection: 'connecting' | 'connected' | 'disconnected' | 'authentication_required';

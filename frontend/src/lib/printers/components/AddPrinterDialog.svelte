@@ -1,16 +1,25 @@
 <script lang="ts">
   import { untrack } from 'svelte';
 
-  import { checkPrinter, getPrinterCertificate, loginPrinterCloud, savePrinter } from '$lib/api/client';
+  import {
+    checkPrinter,
+    discoverPrinters,
+    getPrinterCertificate,
+    loginPrinterCloud,
+    savePrinter,
+  } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type {
     CloudResult,
+    DiscoveredPrinter,
     Printer,
     PrinterInput,
     PrinterProtocol,
     PrinterSnapshot,
   } from '$lib/api/printers';
   import { t, type TranslationKey } from '$lib/i18n';
+
+  import { bambuModelName } from '../format';
 
   let {
     editing,
@@ -67,8 +76,26 @@
   let cloud = $state<CloudResult>();
   let accountId = $state(initial.accountId);
   let busy = $state(false);
-  let phase = $state<'' | 'checking' | 'saving' | 'signing_in'>('');
+  let phase = $state<'' | 'checking' | 'saving' | 'signing_in' | 'discovering'>('');
   let error = $state('');
+  let found = $state<DiscoveredPrinter[] | null>(null);
+
+  async function discover() {
+    found = null;
+    await operation('discovering', async () => {
+      found = await discoverPrinters();
+    });
+  }
+
+  function pick(device: DiscoveredPrinter) {
+    address = device.address;
+    serial = device.serial;
+    if (device.model) model = bambuModelName(device.model);
+    if (!name.trim() && device.name) name = device.name;
+    pin = '';
+    trusted = false;
+    found = null;
+  }
 
   const PROTOCOLS: { mode: Mode; labelKey: TranslationKey; hintKey: TranslationKey }[] = [
     { mode: 'bambu', labelKey: 'printers.connection_bambu_lan', hintKey: 'printers.protocol_hint_bambu' },
@@ -145,7 +172,10 @@
     if (needsPin && !trusted) {
       if (!pin) {
         await operation('checking', async () => {
-          pin = await getPrinterCertificate(address);
+          const certificate = await getPrinterCertificate(address);
+          pin = certificate.fingerprint;
+          // Серийный номер Bambu записан в CN сертификата: подставляем, если поле пустое.
+          if (!serial.trim() && certificate.serial) serial = certificate.serial;
         });
         return;
       }
@@ -194,10 +224,6 @@
             <span class="protocol__hint">{t(option.hintKey)}</span>
           </button>
         {/each}
-        <span class="protocol is-disabled" aria-disabled="true">
-          <span class="protocol__label">{t('printers.soon')}</span>
-          <span class="protocol__hint">{t('printers.soon_hint')}</span>
-        </span>
       </div>
     {/if}
 
@@ -235,6 +261,27 @@
         </div>
       {/if}
     {:else}
+      {#if isBambuLan && !editing}
+        <div class="discover">
+          <button type="button" class="ghost" disabled={busy} onclick={discover}>{t('printers.discover')}</button>
+          <span class="muted">{t('printers.discover_hint')}</span>
+        </div>
+        {#if found}
+          {#if found.length === 0}
+            <p class="muted">{t('printers.discover_empty')}</p>
+          {:else}
+            <ul class="devices">
+              {#each found as device (device.serial)}
+                <li>
+                  <button type="button" class="ghost" onclick={() => pick(device)}>
+                    {device.name ?? 'Bambu Lab'}{device.model ? ` (${bambuModelName(device.model)})` : ''} · {device.address}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      {/if}
       <div class="fields">
         <label>{t('printers.name')}<input bind:value={name} maxlength="128" required /></label>
         {#if mode !== 'cloud'}
@@ -243,7 +290,13 @@
             <label>{t('printers.port')}<input type="number" min="1" max="65535" bind:value={port} /></label>
             <label>{t('printers.api_key')}<input type="password" autocomplete="off" bind:value={apiKey} /></label>
           {/if}
-          <label>{t('printers.serial')}<input bind:value={serial} maxlength="64" placeholder={mode === 'klipper' ? t('printers.serial_hint') : ''} /></label>
+          <label>{t('printers.serial')}<input
+              bind:value={serial}
+              maxlength="64"
+              required={isBambuLan}
+              pattern="[A-Za-z0-9]+"
+              placeholder={mode === 'klipper' ? t('printers.serial_hint') : t('printers.serial_auto')}
+            /></label>
         {:else}
           <label>{t('printers.serial')}<input bind:value={serial} maxlength="64" readonly /></label>
         {/if}
@@ -300,6 +353,13 @@
     background: var(--pp-surface);
     border: 1px solid var(--pp-line-strong);
     border-radius: var(--pp-radius-lg);
+  }
+
+  .discover {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-2);
+    flex-wrap: wrap;
   }
 
   .wizard__head {
@@ -360,11 +420,6 @@
   .protocol.is-active {
     border-color: var(--pp-accent);
     background: var(--pp-accent-soft);
-  }
-
-  .protocol.is-disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .protocol__label {

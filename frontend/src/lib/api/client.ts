@@ -12,7 +12,9 @@ import type {
   AmsImportView,
   CloudInput,
   CloudResult,
+  DiscoveredPrinter,
   Printer,
+  PrinterCertificate,
   PrinterCommand,
   PrinterInput,
   PrinterSnapshot,
@@ -185,8 +187,13 @@ export function deletePrinter(id: string): Promise<void> {
   return request(`/printers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export function getPrinterCertificate(address: string): Promise<string> {
+export function getPrinterCertificate(address: string): Promise<PrinterCertificate> {
   return request(`/printers/certificate/${encodeURIComponent(address)}`);
+}
+
+/** Ищет принтеры Bambu Lab в локальной сети (около 11 секунд). */
+export function discoverPrinters(): Promise<DiscoveredPrinter[]> {
+  return request('/printers/discover', { timeoutMs: 14_000 });
 }
 
 export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
