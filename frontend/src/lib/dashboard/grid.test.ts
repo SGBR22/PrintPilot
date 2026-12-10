@@ -4,6 +4,7 @@ import { DEFAULT_KIND_LIMITS } from '$lib/api/types';
 import type { WidgetInstance, WidgetKind } from '$lib/api/types';
 import {
   columnsForWidth,
+  gridMetrics,
   reflowForColumns,
   applyRect,
   boardRowCount,
@@ -270,5 +271,13 @@ describe('reflowForColumns', () => {
     expect(columnsForWidth(12 * 96 + 11 * 12, 12)).toBe(12);
     expect(columnsForWidth(5000, 12)).toBe(12);
     expect(columnsForWidth(300, 12)).toBe(4);
+  });
+
+  it('keeps 12 columns in a laptop window with a breathing cell', () => {
+    // Область 1100 px — типичное окно ноутбука за вычетом боковой панели.
+    expect(gridMetrics(1100, 12)).toEqual({ columns: 12, cell: 80 });
+    expect(gridMetrics(1400, 12)).toEqual({ columns: 12, cell: 105 });
+    expect(gridMetrics(3000, 12)).toEqual({ columns: 12, cell: 112 });
+    expect(gridMetrics(1000, 12)).toEqual({ columns: 9, cell: 96 });
   });
 });

@@ -15,7 +15,7 @@
   import {
     CELL_WIDTH,
     clampRect,
-    columnsForWidth,
+    gridMetrics,
     contentDensity,
     reflowForColumns,
     ROW_HEIGHT,
@@ -80,8 +80,9 @@
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
     // Размер ячейки фиксирован: окно меняет только число колонок.
-    columns = columnsForWidth(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
-    metrics = { cell: CELL_WIDTH, row: ROW_HEIGHT, gap: safeGap };
+    const fit = gridMetrics(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    columns = fit.columns;
+    metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
   }
 
   onMount(() => {
@@ -228,9 +229,9 @@
   const boardStyle = $derived(
     [
       `min-height: ${displayRows * (metrics.row + metrics.gap) - metrics.gap}px`,
-      `grid-template-columns: repeat(${columns}, ${CELL_WIDTH}px)`,
+      `grid-template-columns: repeat(${columns}, ${metrics.cell}px)`,
       `grid-auto-rows: ${ROW_HEIGHT}px`,
-      `--cell-width: ${CELL_WIDTH}px`,
+      `--cell-width: ${metrics.cell}px`,
       `--row-height: ${ROW_HEIGHT}px`,
       `--gap: ${metrics.gap}px`,
     ].join('; '),

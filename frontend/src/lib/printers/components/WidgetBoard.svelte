@@ -4,7 +4,7 @@
   import type { PrinterWidget, PrinterWorkspace } from '$lib/api/printers';
   import {
     CELL_WIDTH,
-    columnsForWidth,
+    gridMetrics,
     reflowForColumns,
     ROW_HEIGHT,
   } from '$lib/dashboard/grid';
@@ -65,8 +65,9 @@
     if (!board) return;
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-    columns = columnsForWidth(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
-    metrics = { cell: CELL_WIDTH, row: ROW_HEIGHT, gap: safeGap };
+    const fit = gridMetrics(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    columns = fit.columns;
+    metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
   }
 
   onMount(() => {
@@ -212,7 +213,7 @@
   class="printer-board"
   class:is-editing={editing && !narrow}
   bind:this={board}
-  style="grid-template-columns: repeat({columns}, {CELL_WIDTH}px); grid-auto-rows: {ROW_HEIGHT}px; --enter-rows: {rows}"
+  style="grid-template-columns: repeat({columns}, {metrics.cell}px); grid-auto-rows: {ROW_HEIGHT}px; --enter-rows: {rows}"
 >
   {#each visible as widget, position (widget.id)}
     {@const definition = definitionFor(widget.kind)}

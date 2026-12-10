@@ -4,25 +4,49 @@
   import { errorMessage } from '$lib/api/errors';
   import { t } from '$lib/i18n';
 
+  import { FAN_PENDING_MS } from '../fans';
   import { canControl, lightLabel } from '../format';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
 
   const lights = $derived(snapshot.telemetry.lights ?? []);
   const enabled = $derived(canControl(snapshot));
-  let busy = $state<string | null>(null);
+  let busy = $state<Record<string, boolean>>({});
   let error = $state('');
+  /** Переключение видно сразу; принтер подтверждает в следующем отчёте. */
+  let pending = $state<Record<string, { on: boolean; since: number }>>({});
+  let now = $state(Date.now());
+
+  $effect(() => {
+    if (Object.keys(pending).length === 0) return;
+    const timer = setInterval(() => (now = Date.now()), 500);
+    return () => clearInterval(timer);
+  });
+
+  // Подтверждённое принтером или просроченное ожидание снимается.
+  $effect(() => {
+    for (const light of lights) {
+      const entry = pending[light.node];
+      if (entry && ((light.mode === 'on') === entry.on || now - entry.since >= FAN_PENDING_MS)) {
+        delete pending[light.node];
+      }
+    }
+  });
+
+  const isOn = (node: string, mode: string) => pending[node]?.on ?? mode === 'on';
 
   async function toggle(node: string, on: boolean) {
     if (!enabled) return;
-    busy = node;
+    pending[node] = { on, since: Date.now() };
+    busy[node] = true;
     error = '';
     try {
       await sendPrinterCommand(snapshot.printer.id, { command: 'set_light', node, on });
     } catch (cause) {
+      delete pending[node];
       error = errorMessage(cause);
     } finally {
-      busy = null;
+      delete busy[node];
     }
   }
 </script>
@@ -32,17 +56,17 @@
 {:else}
   <ul class="lights">
     {#each lights as light (light.node)}
-      {@const on = light.mode === 'on'}
+      {@const on = isOn(light.node, light.mode)}
       <li>
         <button
           type="button"
           class="tile"
           class:is-on={on}
-          class:is-busy={busy === light.node}
+          class:is-busy={busy[light.node] === true}
           role="switch"
           aria-checked={on}
           aria-label={lightLabel(light.node)}
-          disabled={busy !== null || !enabled}
+          disabled={busy[light.node] === true || !enabled}
           onclick={() => toggle(light.node, !on)}
         >
           <span class="tile__icon" aria-hidden="true">
