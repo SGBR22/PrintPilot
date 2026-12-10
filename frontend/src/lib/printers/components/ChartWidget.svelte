@@ -456,7 +456,9 @@
   /* Подписи стоят под своими отметками; «сейчас» прижато к правому краю. */
   .chart__times {
     position: relative;
-    height: 14px;
+    flex: none;
+    height: 16px;
+    line-height: 16px;
     margin-inline-start: 34px;
     font-family: var(--pp-font-data);
     font-size: 11px;
