@@ -2,6 +2,12 @@
   import { onMount, type Snippet } from 'svelte';
 
   import type { PrinterWidget, PrinterWorkspace } from '$lib/api/printers';
+  import {
+    CELL_WIDTH,
+    columnsForWidth,
+    reflowForColumns,
+    ROW_HEIGHT,
+  } from '$lib/dashboard/grid';
   import { t } from '$lib/i18n';
 
   import {
@@ -38,31 +44,37 @@
   }
 
   let board = $state<HTMLElement | null>(null);
-  let metrics = $state({ cell: 72, row: 72, gap: 12 });
+  let metrics = $state({ cell: CELL_WIDTH, row: ROW_HEIGHT, gap: 12 });
+  let columns = $state(12);
   let drag = $state<DragState | null>(null);
   let ghost = $state<WidgetRect | null>(null);
 
   const elements = new Map<string, HTMLElement>();
-  const visible = $derived(visibleWidgets(workspace));
+  // В узком окне — временная перекладка, сохранённые координаты не трогаем.
+  const visible = $derived(
+    reflowForColumns(
+      visibleWidgets(workspace).map((widget) => ({ ...widget, hidden: false })),
+      columns,
+    ),
+  );
+  const narrow = $derived(columns < 12);
   const rows = $derived(
     Math.max(8, ...visible.map((widget) => widget.row + widget.height)) + (editing ? 2 : 0),
   );
 
   function measure(): void {
     if (!board) return;
-    const style = getComputedStyle(board);
-    const gap = Number.parseFloat(style.rowGap);
-    const firstColumn = Number.parseFloat(style.gridTemplateColumns.split(' ')[0] ?? '');
+    const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-    const cell = Number.isFinite(firstColumn) ? firstColumn : 72;
-    metrics = { cell, row: 72, gap: safeGap };
+    columns = columnsForWidth(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    metrics = { cell: CELL_WIDTH, row: ROW_HEIGHT, gap: safeGap };
   }
 
   onMount(() => {
     measure();
     if (!board) return undefined;
     const observer = new ResizeObserver(measure);
-    observer.observe(board);
+    if (board.parentElement) observer.observe(board.parentElement);
     return () => {
       observer.disconnect();
       stopListening();
@@ -79,10 +91,17 @@
     window.removeEventListener('pointermove', handleMove);
     window.removeEventListener('pointerup', handleEnd);
     window.removeEventListener('pointercancel', handleEnd);
+    window.removeEventListener('keydown', handleKey);
+  }
+
+  function handleKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape') return;
+    ghost = null;
+    handleEnd();
   }
 
   function begin(event: PointerEvent, widget: PrinterWidget, mode: 'move' | 'resize'): void {
-    if (!editing || event.button !== 0) return;
+    if (!editing || narrow || event.button !== 0) return;
     event.preventDefault();
     measure();
     drag = {
@@ -102,6 +121,7 @@
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleEnd);
     window.addEventListener('pointercancel', handleEnd);
+    window.addEventListener('keydown', handleKey);
   }
 
   function handleMove(event: PointerEvent): void {
@@ -185,11 +205,15 @@
   );
 </script>
 
+{#if editing && narrow}
+  <p class="printer-board__hint" role="status">{t('dashboard.editNarrow')}</p>
+{/if}
+
 <div
   class="printer-board"
-  class:is-editing={editing}
+  class:is-editing={editing && !narrow}
   bind:this={board}
-  style="grid-auto-rows: {metrics.row}px; --enter-rows: {rows}"
+  style="grid-template-columns: repeat({columns}, {CELL_WIDTH}px); grid-auto-rows: {ROW_HEIGHT}px; --enter-rows: {rows}"
 >
   {#each visible as widget, position (widget.id)}
     {@const definition = definitionFor(widget.kind)}
@@ -204,7 +228,7 @@
         index={definition.index}
         code={definition.code}
         title={t(definition.titleKey)}
-        {editing}
+        editing={editing && !narrow}
         onremove={() => onremove(widget.id)}
         ondragstart={(event) => begin(event, widget, 'move')}
         onresizestart={isFixedSize(definition.limits)
@@ -225,8 +249,10 @@
   .printer-board {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 12px;
+    /* Фиксированные ячейки: борд по ширине колонок, по центру. */
+    width: max-content;
+    margin-inline: auto;
     align-items: stretch;
   }
 
@@ -236,6 +262,12 @@
       linear-gradient(90deg, var(--pp-bg-grid) 1px, transparent 1px);
     background-size: 24px 24px;
     border-radius: var(--pp-radius);
+  }
+
+  .printer-board__hint {
+    margin: 0 0 var(--pp-space-2);
+    color: var(--pp-ink-muted);
+    font-size: var(--pp-text-small);
   }
 
   .printer-board__cell {

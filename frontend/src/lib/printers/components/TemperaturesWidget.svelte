@@ -165,7 +165,7 @@
     gap: var(--pp-space-3);
     height: 100%;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
   }
 
   .dials {

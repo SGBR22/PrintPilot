@@ -187,8 +187,7 @@
     flex: 1;
     min-height: 0;
     padding: var(--pp-space-3);
-    overflow: auto;
-    scrollbar-width: thin;
+    overflow: hidden;
   }
 
   .widget__resize {

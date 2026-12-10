@@ -46,7 +46,7 @@
   .macros {
     display: grid;
     gap: 2px;
-    overflow: auto;
+    overflow: hidden;
     height: 100%;
     align-content: start;
   }

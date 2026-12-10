@@ -13,8 +13,12 @@
 
   import type { WidgetInstance } from '$lib/api/types';
   import {
+    CELL_WIDTH,
     clampRect,
+    columnsForWidth,
     contentDensity,
+    reflowForColumns,
+    ROW_HEIGHT,
     type ContentDensity,
     type GridRect,
   } from '$lib/dashboard/grid';
@@ -56,46 +60,34 @@
   }
 
   let board = $state<HTMLElement | null>(null);
-  let metrics = $state({ cell: 72, row: 72, gap: 12 });
-  let rowHeight = $state(72);
+  let metrics = $state({ cell: CELL_WIDTH, row: ROW_HEIGHT, gap: 12 });
+  let columns = $state(12);
   let drag = $state<DragState | null>(null);
   let ghost = $state<GridRect | null>(null);
 
   const elements = new Map<string, HTMLElement>();
-  const visible = $derived(widgets.filter((widget) => !widget.hidden));
+  // В узком окне показываем перекладку, сохранённая раскладка не меняется.
+  const visible = $derived(
+    reflowForColumns(widgets, columns).filter((widget) => !widget.hidden),
+  );
+  const narrow = $derived(columns < 12);
+  const displayRows = $derived(
+    Math.max(rows, ...visible.map((widget) => widget.row + widget.height)),
+  );
 
   function measure(): void {
     if (!board || typeof window === 'undefined') return;
-    const style = getComputedStyle(board);
-    const gap = Number.parseFloat(style.rowGap);
-    const firstColumn = Number.parseFloat(style.gridTemplateColumns.split(' ')[0] ?? '');
-    const cell = Number.isFinite(firstColumn) ? firstColumn : 72;
+    const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-
-    // Высота строки подстраивается под окно: на большом мониторе модули
-    // получают больше воздуха, в узком окне остаётся компактная сетка.
-    const parent = board.parentElement;
-    const parentHeight = parent?.clientHeight ?? window.innerHeight;
-    const offset = parent
-      ? board.getBoundingClientRect().top - parent.getBoundingClientRect().top
-      : 0;
-    const count = Math.max(1, rows);
-    const available = parentHeight - offset - 16;
-    const fitted = Math.floor((available - (count - 1) * safeGap) / count);
-    const nextRow = Math.min(112, Math.max(72, Number.isFinite(fitted) ? fitted : 72));
-
-    rowHeight = nextRow;
-    metrics = { cell, row: nextRow, gap: safeGap };
-    board.style.setProperty('--cell-width', `${cell}px`);
-    board.style.setProperty('--row-height', `${nextRow}px`);
-    board.style.setProperty('--gap', `${safeGap}px`);
+    // Размер ячейки фиксирован: окно меняет только число колонок.
+    columns = columnsForWidth(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    metrics = { cell: CELL_WIDTH, row: ROW_HEIGHT, gap: safeGap };
   }
 
   onMount(() => {
     measure();
     if (!board) return;
     const observer = new ResizeObserver(measure);
-    observer.observe(board);
     if (board.parentElement) observer.observe(board.parentElement);
     return () => {
       observer.disconnect();
@@ -106,7 +98,6 @@
   // Число строк и полоса редактирования меняют доступную высоту: пересчитываем,
   // когда они появляются или исчезают.
   $effect(() => {
-    void rows;
     void editing;
     queueMicrotask(measure);
   });
@@ -115,10 +106,18 @@
     window.removeEventListener('pointermove', handleMove);
     window.removeEventListener('pointerup', handleEnd);
     window.removeEventListener('pointercancel', handleEnd);
+    window.removeEventListener('keydown', handleKey);
+  }
+
+  function handleKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape') return;
+    // Отмена: возвращаем виджет на место и ничего не сохраняем.
+    ghost = null;
+    handleEnd();
   }
 
   function begin(event: PointerEvent, widget: WidgetInstance, mode: 'move' | 'resize'): void {
-    if (!editing || event.button !== 0) return;
+    if (!editing || narrow || event.button !== 0) return;
 
     event.preventDefault();
     measure();
@@ -139,6 +138,7 @@
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleEnd);
     window.addEventListener('pointercancel', handleEnd);
+    window.addEventListener('keydown', handleKey);
   }
 
   function handleMove(event: PointerEvent): void {
@@ -227,14 +227,22 @@
 
   const boardStyle = $derived(
     [
-      `min-height: ${rows * (rowHeight + metrics.gap) - metrics.gap}px`,
-      `grid-auto-rows: ${rowHeight}px`,
+      `min-height: ${displayRows * (metrics.row + metrics.gap) - metrics.gap}px`,
+      `grid-template-columns: repeat(${columns}, ${CELL_WIDTH}px)`,
+      `grid-auto-rows: ${ROW_HEIGHT}px`,
+      `--cell-width: ${CELL_WIDTH}px`,
+      `--row-height: ${ROW_HEIGHT}px`,
+      `--gap: ${metrics.gap}px`,
     ].join('; '),
   );
 </script>
 
-<div class="pp-board" class:is-editing={editing} bind:this={board} style={boardStyle}>
-  {#if editing}
+{#if editing && narrow}
+  <p class="pp-board__hint" role="status">{t('dashboard.editNarrow')}</p>
+{/if}
+
+<div class="pp-board" class:is-editing={editing && !narrow} bind:this={board} style={boardStyle}>
+  {#if editing && !narrow}
     <div class="pp-board__guide" aria-hidden="true"></div>
   {/if}
 
@@ -251,7 +259,7 @@
         index={definition.index}
         code={definition.code}
         title={t(definition.titleKey)}
-        {editing}
+        editing={editing && !narrow}
         {density}
         onsettings={() => onsettings(widget.id)}
         onhide={() => onhide(widget.id)}

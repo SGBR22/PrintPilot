@@ -260,3 +260,52 @@ export function contentDensity(width: number, height: number): ContentDensity {
   if (width <= 3 || height <= 2) return 'compact';
   return 'regular';
 }
+
+/** Фиксированный размер ячейки в px: виджет не растягивается вместе с окном. */
+export const CELL_WIDTH = 96;
+export const ROW_HEIGHT = 80;
+/** Меньше колонок не делаем: иначе широкие виджеты пришлось бы сжимать. */
+export const MIN_VISIBLE_COLUMNS = 4;
+
+/** Сколько колонок фиксированной ширины помещается в доступную ширину. */
+export function columnsForWidth(width: number, gap: number, maxColumns = GRID_COLUMNS): number {
+  const fit = Math.floor((width + gap) / (CELL_WIDTH + gap));
+  return Math.round(clamp(fit, MIN_VISIBLE_COLUMNS, maxColumns));
+}
+
+/**
+ * Раскладка только для отображения в узком окне.
+ *
+ * Виджеты сохраняют размер и порядок чтения (сверху вниз, слева направо) и
+ * встают в первое свободное место сетки из `columns` колонок. Результат не
+ * сохраняется: при возврате к полной ширине видны исходные координаты.
+ */
+export function reflowForColumns<T extends GridRect & { id: string; hidden: boolean }>(
+  widgets: readonly T[],
+  columns: number,
+  maxColumns = GRID_COLUMNS,
+): T[] {
+  if (columns >= maxColumns) return widgets.map((widget) => ({ ...widget }));
+  const placed: PlacedWidget[] = [];
+  const result = new Map<string, T>();
+  for (const widget of sortByPosition(widgets as readonly PlacedWidget[]) as unknown as T[]) {
+    if (widget.hidden) {
+      result.set(widget.id, { ...widget });
+      continue;
+    }
+    const width = Math.min(widget.width, columns);
+    let slot = { column: 0, row: 0 };
+    // Ищем без верхней границы: в узком окне страница просто становится длиннее.
+    search: for (let row = 0; ; row += 1) {
+      for (let column = 0; column <= columns - width; column += 1) {
+        if (isFree({ column, row, width, height: widget.height }, placed)) {
+          slot = { column, row };
+          break search;
+        }
+      }
+    }
+    placed.push({ id: widget.id, hidden: false, ...slot, width, height: widget.height });
+    result.set(widget.id, { ...widget, ...slot, width });
+  }
+  return widgets.map((widget) => result.get(widget.id) as T);
+}
