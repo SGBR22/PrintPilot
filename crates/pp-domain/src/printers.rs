@@ -123,6 +123,26 @@ pub enum PrinterProtocol {
     Klipper,
 }
 
+/// Сертификат принтера Bambu Lab: отпечаток для подтверждения и серийный
+/// номер из поля CN, если принтер его туда записал.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrinterCertificate {
+    pub fingerprint: String,
+    #[serde(default)]
+    pub serial: Option<String>,
+}
+
+/// Принтер Bambu Lab, найденный в локальной сети по SSDP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredPrinter {
+    pub address: std::net::IpAddr,
+    pub serial: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 /// Параметры зарегистрированного принтера без учётных данных.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Printer {

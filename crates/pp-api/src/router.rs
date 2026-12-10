@@ -104,6 +104,7 @@ pub fn router(state: ApiState) -> Router {
             "/printers/certificate/{address}",
             get(routes::printers::certificate),
         )
+        .route("/printers/discover", get(routes::printers::discover))
         .route("/printers/cloud/login", post(routes::printers::cloud))
         .route("/app/shutdown", post(routes::app::shutdown))
         .route_layer(middleware::from_fn_with_state(
