@@ -5,6 +5,7 @@
   import { t } from '$lib/i18n';
 
   import { canControl, isPrinting, sensorLabel, temperature } from '../format';
+  import { arcLength, celsiusAt, DIAL_STEP, keyStep, parseTarget, pointAt, sanitizeTarget } from '../dial';
   import { COOLDOWN_COMMANDS, heatCommands, MATERIAL_PRESETS, presetFor, type MaterialPreset } from '../presets';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
@@ -13,57 +14,117 @@
   const limits = $derived(snapshot.capabilities.limits);
   const enabled = $derived(canControl(snapshot));
 
-  let nozzleInput = $state('');
-  let bedInput = $state('');
-  let nozzleError = $state('');
-  let bedError = $state('');
+  let inputs = $state<Record<Heater, string>>({ nozzle: '', bed: '' });
+  let errors = $state<Record<Heater, string>>({ nozzle: '', bed: '' });
+  let fields = $state<Record<Heater, HTMLInputElement | null>>({ nozzle: null, bed: null });
   let busy = $state<Heater | null>(null);
-  let nozzleEl = $state<HTMLInputElement | null>(null);
-  let bedEl = $state<HTMLInputElement | null>(null);
+  /** Цель, выбранная на кольце, но ещё не отправленная на принтер. */
+  let draft = $state<{ heater: Heater; value: number } | null>(null);
+  let dragging = $state(false);
 
-  // Значение в поле обновляется из отчёта, только пока пользователь его не правит.
+  const targetOf = (heater: Heater) =>
+    heater === 'nozzle' ? telemetry.nozzle_target_celsius : telemetry.bed_target_celsius;
+  const maxOf = (heater: Heater) => (heater === 'nozzle' ? limits.nozzle_max : limits.bed_max);
+  const shown = (target: number | null) => (target !== null && target > 0 ? String(Math.round(target)) : '');
+
+  // Поле обновляется из отчёта, только пока пользователь его не правит.
   $effect(() => {
-    if (nozzleEl && document.activeElement !== nozzleEl) {
-      nozzleInput = telemetry.nozzle_target_celsius?.toString() ?? '';
+    for (const heater of ['nozzle', 'bed'] as const) {
+      const target = targetOf(heater);
+      if (fields[heater] && document.activeElement !== fields[heater]) inputs[heater] = shown(target);
     }
   });
-  $effect(() => {
-    if (bedEl && document.activeElement !== bedEl) {
-      bedInput = telemetry.bed_target_celsius?.toString() ?? '';
-    }
-  });
 
-  const circumference = 2 * Math.PI * 34;
-  const needle = (actual: number | null, max: number) => {
-    const fraction = actual === null ? 0 : Math.min(1, Math.max(0, actual / max));
-    return (circumference * fraction).toFixed(1);
-  };
+  const RADIUS = 34;
+  const circumference = 2 * Math.PI * RADIUS;
 
-  async function apply(heater: Heater, raw: string) {
-    const max = heater === 'nozzle' ? limits.nozzle_max : limits.bed_max;
-    const parsed = Number.parseFloat(raw.replace(',', '.'));
-    const error = (message: string) => (heater === 'nozzle' ? (nozzleError = message) : (bedError = message));
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      error(t('printers.temperature_invalid'));
-      return;
-    }
-    if (parsed > max) {
-      error(t('printers.temperature_range', { max }));
-      return;
-    }
-    error('');
+  async function send(heater: Heater, celsius: number) {
+    errors[heater] = '';
     busy = heater;
     try {
-      await sendPrinterCommand(snapshot.printer.id, {
-        command: 'set_temperature',
-        heater,
-        celsius: Math.round(parsed),
-      });
+      await sendPrinterCommand(snapshot.printer.id, { command: 'set_temperature', heater, celsius });
+      inputs[heater] = celsius > 0 ? String(celsius) : '';
     } catch (cause) {
-      error(errorMessage(cause));
+      errors[heater] = errorMessage(cause);
     } finally {
       busy = null;
+      if (draft?.heater === heater) draft = null;
     }
+  }
+
+  function apply(heater: Heater) {
+    const parsed = parseTarget(inputs[heater], maxOf(heater));
+    if (!parsed.ok) {
+      errors[heater] =
+        parsed.reason === 'range'
+          ? t('printers.temperature_range', { max: maxOf(heater) })
+          : t('printers.temperature_invalid');
+      return;
+    }
+    void send(heater, parsed.value);
+  }
+
+  /** Значение под курсором относительно центра кольца. */
+  function valueAt(event: PointerEvent, heater: Heater): number {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    return celsiusAt(
+      event.clientX - (box.left + box.width / 2),
+      event.clientY - (box.top + box.height / 2),
+      maxOf(heater),
+      event.shiftKey ? 1 : DIAL_STEP,
+      draft?.heater === heater ? draft.value : null,
+    );
+  }
+
+  function ringDown(event: PointerEvent, heater: Heater) {
+    if (busy !== null || !enabled || event.button !== 0) return;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    (event.currentTarget as HTMLElement).focus();
+    dragging = true;
+    draft = { heater, value: valueAt(event, heater) };
+  }
+
+  function ringMove(event: PointerEvent, heater: Heater) {
+    if (dragging && draft?.heater === heater) draft = { heater, value: valueAt(event, heater) };
+  }
+
+  function ringUp(heater: Heater) {
+    if (!dragging || draft?.heater !== heater) return;
+    dragging = false;
+    void send(heater, draft.value);
+  }
+
+  function ringKey(event: KeyboardEvent, heater: Heater) {
+    if (busy !== null || !enabled) return;
+    if (event.key === 'Escape') {
+      dragging = false;
+      draft = null;
+      return;
+    }
+    if (event.key === 'Enter' && draft?.heater === heater) {
+      event.preventDefault();
+      void send(heater, draft.value);
+      return;
+    }
+    const base = draft?.heater === heater ? draft.value : Math.round(targetOf(heater) ?? 0);
+    const next = keyStep(event.key, base, maxOf(heater), event.shiftKey);
+    if (next === null) return;
+    event.preventDefault();
+    draft = { heater, value: next };
+  }
+
+  function fieldKey(event: KeyboardEvent, heater: Heater) {
+    if (event.key === 'Escape') {
+      inputs[heater] = shown(targetOf(heater));
+      errors[heater] = '';
+      (event.currentTarget as HTMLInputElement).blur();
+      return;
+    }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const current = Number(inputs[heater] || '0');
+    const next = keyStep(event.key, Number.isFinite(current) ? current : 0, maxOf(heater), event.shiftKey);
+    if (next !== null) inputs[heater] = next > 0 ? String(next) : '';
   }
 
   /** Пресеты — вне печати: смена температур посреди задания портит деталь. */
@@ -95,71 +156,111 @@
   );
 </script>
 
-{#snippet dial(heater: Heater, label: string, actual: number | null, target: number | null, max: number, error: string)}
+{#snippet dial(heater: Heater, label: string, actual: number | null, target: number | null, max: number)}
+  {@const pending = draft?.heater === heater ? draft.value : null}
+  {@const goal = pending ?? (target !== null && target > 0 ? target : null)}
+  {@const handle = pointAt(goal ?? 0, max, RADIUS)}
   <div class="dial">
     <span class="pp-label">{label}</span>
-    <span class="dial__ring" class:is-heating={target !== null && target > 0}>
+    <span
+      class="dial__ring"
+      class:is-heating={target !== null && target > 0}
+      class:is-pending={pending !== null}
+      class:is-dragging={dragging && pending !== null}
+      class:is-locked={busy !== null || !enabled}
+      role="slider"
+      tabindex={enabled ? 0 : -1}
+      aria-label={t('printers.temperature_target', { heater: label })}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={Math.round(goal ?? 0)}
+      aria-valuetext={goal === null ? t('printers.temperature_off') : `${Math.round(goal)} °C`}
+      aria-disabled={busy !== null || !enabled}
+      onpointerdown={(event) => ringDown(event, heater)}
+      onpointermove={(event) => ringMove(event, heater)}
+      onpointerup={() => ringUp(heater)}
+      onpointercancel={() => (dragging = false)}
+      onkeydown={(event) => ringKey(event, heater)}
+      onblur={() => {
+        if (!dragging && draft?.heater === heater) draft = null;
+      }}
+    >
       <svg viewBox="0 0 84 84" aria-hidden="true">
-        <circle class="dial__track" cx="42" cy="42" r="34" />
-        {#if target !== null && target > 0}
+        <g transform="rotate(-90 42 42)">
+          <circle class="dial__track" cx="42" cy="42" r={RADIUS} />
+          {#if goal !== null}
+            <circle
+              class="dial__goalarc"
+              cx="42"
+              cy="42"
+              r={RADIUS}
+              style="stroke-dasharray: {arcLength(goal, max, circumference).toFixed(1)} {circumference.toFixed(1)}"
+            />
+          {/if}
           <circle
-            class="dial__target"
+            class="dial__value"
             cx="42"
             cy="42"
-            r="34"
-            style="stroke-dasharray: 1.5 {circumference}; stroke-dashoffset: {-Number(needle(target, max))}"
+            r={RADIUS}
+            style="stroke-dasharray: {arcLength(actual, max, circumference).toFixed(1)} {circumference.toFixed(1)}"
           />
-        {/if}
-        <circle
-          class="dial__value"
-          cx="42"
-          cy="42"
-          r="34"
-          style="stroke-dasharray: {needle(actual, max)} {circumference}"
-        />
+        </g>
+        <circle class="dial__handle" cx={handle.x} cy={handle.y} r="4.2" />
       </svg>
       <span class="dial__center">
-        <span class="dial__actual">{actual === null ? '—' : Math.round(actual)}<small>°C</small></span>
-        <span class="dial__goal">{target !== null && target > 0 ? `→ ${Math.round(target)}°` : t('printers.temperature_off')}</span>
+        {#if pending !== null}
+          <span class="dial__actual dial__actual--pending">{pending}<small>°C</small></span>
+          <span class="dial__goal">{pending === 0 ? t('printers.temperature_off') : t('printers.temperature_pending')}</span>
+        {:else}
+          <span class="dial__actual">{actual === null ? '—' : Math.round(actual)}<small>°C</small></span>
+          <span class="dial__goal">{goal !== null ? `→ ${Math.round(goal)}°` : t('printers.temperature_off')}</span>
+        {/if}
       </span>
     </span>
     <form
       class="dial__set"
       onsubmit={(event) => {
         event.preventDefault();
-        void apply(heater, heater === 'nozzle' ? nozzleInput : bedInput);
+        apply(heater);
       }}
     >
       <span>{t('printers.temperature_goal')}</span>
-      {#if heater === 'nozzle'}
-        <input
-          bind:this={nozzleEl}
-          bind:value={nozzleInput}
-          type="text"
-          inputmode="decimal"
-          disabled={busy !== null || !enabled}
-          aria-label={t('printers.temperature_target', { heater: label })}
-        />
-      {:else}
-        <input
-          bind:this={bedEl}
-          bind:value={bedInput}
-          type="text"
-          inputmode="decimal"
-          disabled={busy !== null || !enabled}
-          aria-label={t('printers.temperature_target', { heater: label })}
-        />
-      {/if}
+      <input
+        bind:this={fields[heater]}
+        value={inputs[heater]}
+        oninput={(event) => {
+          const clean = sanitizeTarget(event.currentTarget.value);
+          event.currentTarget.value = clean;
+          inputs[heater] = clean;
+          errors[heater] = '';
+        }}
+        onfocus={(event) => event.currentTarget.select()}
+        onkeydown={(event) => fieldKey(event, heater)}
+        type="text"
+        inputmode="numeric"
+        maxlength="3"
+        placeholder={t('printers.temperature_off')}
+        disabled={busy !== null || !enabled}
+        aria-label={t('printers.temperature_target', { heater: label })}
+      />
       <button type="submit" disabled={busy !== null || !enabled} title={t('printers.control_apply')} aria-label={t('printers.control_apply')}>✓</button>
+      <button
+        type="button"
+        class="dial__off"
+        disabled={busy !== null || !enabled || !(target !== null && target > 0)}
+        title={t('printers.temperature_reset', { heater: label })}
+        aria-label={t('printers.temperature_reset', { heater: label })}
+        onclick={() => send(heater, 0)}
+      >⏻</button>
     </form>
-    {#if error}<span class="dial__error" role="alert">{error}</span>{/if}
+    {#if errors[heater]}<span class="dial__error" role="alert">{errors[heater]}</span>{/if}
   </div>
 {/snippet}
 
 <div class="temps">
   <div class="dials">
-    {@render dial('nozzle', t('printers.nozzle'), telemetry.nozzle_celsius, telemetry.nozzle_target_celsius, limits.nozzle_max, nozzleError)}
-    {@render dial('bed', t('printers.bed'), telemetry.bed_celsius, telemetry.bed_target_celsius, limits.bed_max, bedError)}
+    {@render dial('nozzle', t('printers.nozzle'), telemetry.nozzle_celsius, telemetry.nozzle_target_celsius, limits.nozzle_max)}
+    {@render dial('bed', t('printers.bed'), telemetry.bed_celsius, telemetry.bed_target_celsius, limits.bed_max)}
   </div>
 
   <div class="presets" role="group" aria-label={t('printers.presets_title')}>
@@ -239,21 +340,52 @@
     aspect-ratio: 1;
   }
 
+  .dial__ring {
+    cursor: grab;
+    touch-action: none;
+    border-radius: 50%;
+    outline: none;
+  }
+
+  .dial__ring:focus-visible {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--pp-accent) 55%, transparent);
+  }
+
+  .dial__ring.is-dragging {
+    cursor: grabbing;
+  }
+
+  .dial__ring.is-locked {
+    cursor: default;
+  }
+
   .dial__ring svg {
     width: 100%;
     height: 100%;
-    transform: rotate(-90deg);
+    overflow: visible;
   }
 
   .dial__track,
   .dial__value,
-  .dial__target {
+  .dial__goalarc {
     fill: none;
     stroke-width: 5;
   }
 
   .dial__track {
     stroke: var(--pp-line);
+  }
+
+  /* Цель — тонкая подложка под фактической температурой. */
+  .dial__goalarc {
+    stroke: color-mix(in srgb, var(--pp-accent) 28%, transparent);
+    stroke-width: 7;
+    stroke-linecap: round;
+  }
+
+  .is-pending .dial__goalarc {
+    stroke: color-mix(in srgb, var(--pp-accent) 45%, transparent);
+    stroke-dashoffset: 0;
   }
 
   .dial__value {
@@ -266,9 +398,33 @@
     stroke: var(--pp-accent);
   }
 
-  .dial__target {
-    stroke: var(--pp-ink);
-    stroke-width: 9;
+  .dial__handle {
+    fill: var(--pp-ink);
+    stroke: var(--pp-surface-1, #1c1a18);
+    stroke-width: 2;
+    opacity: 0;
+    transition:
+      opacity var(--pp-motion-fast) var(--pp-ease),
+      r var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  .dial__ring:not(.is-locked):hover .dial__handle,
+  .dial__ring:focus-visible .dial__handle,
+  .is-heating .dial__handle,
+  .is-pending .dial__handle {
+    opacity: 1;
+  }
+
+  .is-pending .dial__handle {
+    fill: var(--pp-accent);
+  }
+
+  .is-dragging .dial__handle {
+    r: 5.5;
+  }
+
+  .dial__actual--pending {
+    color: var(--pp-accent);
   }
 
   .dial__center {
@@ -341,6 +497,17 @@
     background: var(--pp-ink);
     color: var(--pp-ink-inverse);
     font-size: 11px;
+  }
+
+  .dial__set .dial__off {
+    background: transparent;
+    color: var(--pp-ink-muted);
+    box-shadow: inset 0 0 0 1px var(--pp-line-strong);
+  }
+
+  .dial__set .dial__off:hover:not(:disabled) {
+    color: var(--pp-danger, #e5484d);
+    box-shadow: inset 0 0 0 1px currentColor;
   }
 
   .dial__set button:disabled,

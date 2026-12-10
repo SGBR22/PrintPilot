@@ -363,6 +363,8 @@
     "printers.preset_ams_title": "Heat for the active AMS tray material ({material})",
     "printers.preset_cooldown": "Cool down",
     "printers.preset_cooldown_title": "Turn off nozzle and bed heating",
+    "printers.temperature_pending": "Enter to apply",
+    "printers.temperature_reset": "Turn off heating: {heater}",
     "printers.control_apply": "Apply",
     "printers.control_idle_required": "Available when the printer is idle",
     "printers.macros_empty": "No macros in firmware",
