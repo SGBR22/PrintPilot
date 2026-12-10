@@ -3291,7 +3291,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "pp-api"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "axum",
  "chrono",
@@ -3314,7 +3314,7 @@ dependencies = [
 
 [[package]]
 name = "pp-app"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "axum",
  "chrono",
@@ -3341,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "pp-domain"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "serde",
@@ -3352,7 +3352,7 @@ dependencies = [
 
 [[package]]
 name = "pp-service"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3383,7 +3383,7 @@ dependencies = [
 
 [[package]]
 name = "pp-store"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "pp-domain",
@@ -3414,7 +3414,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "printpilot-studio"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "pp-app",
  "serde",
