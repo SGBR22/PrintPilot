@@ -404,9 +404,9 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   printer_controls: {
     kind: 'printer_controls',
     min_width: 3,
-    min_height: 2,
+    min_height: 6,
     max_width: 8,
-    max_height: 6,
+    max_height: 7,
     default_width: 5,
     default_height: 6,
   },

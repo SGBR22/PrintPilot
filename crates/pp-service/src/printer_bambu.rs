@@ -925,12 +925,11 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             Heater::Bed => format!("M140 S{celsius}"),
         }),
         PrinterCommand::Home => gcode("G28".to_owned()),
+        PrinterCommand::HomeAxes { axes } => gcode(pp_domain::printers::home_axes_gcode(axes)),
+        // Прошивка Bambu понимает M18 (как и M84) для отключения моторов.
+        PrinterCommand::MotorsOff => gcode("M18".to_owned()),
         PrinterCommand::Jog { axis, distance_mm } => {
-            let axis = match axis {
-                pp_domain::printers::Axis::X => "X",
-                pp_domain::printers::Axis::Y => "Y",
-                pp_domain::printers::Axis::Z => "Z",
-            };
+            let axis = axis.letter();
             gcode(format!("G91\nG1 {axis}{distance_mm} F1200\nG90"))
         }
         PrinterCommand::SetFan { percent } => gcode(format!("M106 P1 S{}", percent * 255 / 100)),
@@ -1408,6 +1407,14 @@ mod tests {
                 .expect("param")
                 .contains("G91")
         );
+
+        let home_z = payload(&PrinterCommand::HomeAxes {
+            axes: vec![pp_domain::printers::Axis::Z],
+        })
+        .expect("home z");
+        assert_eq!(home_z["print"]["param"], json!("G28 Z\n"));
+        let motors = payload(&PrinterCommand::MotorsOff).expect("motors off");
+        assert_eq!(motors["print"]["param"], json!("M18\n"));
 
         let nozzle = payload(&PrinterCommand::SetTemperature {
             heater: Heater::Nozzle,

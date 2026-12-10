@@ -162,6 +162,8 @@ export type PrinterCommand =
   | { command: 'set_speed'; percent: number }
   | { command: 'set_temperature'; heater: Heater; celsius: number }
   | { command: 'home' }
+  | { command: 'home_axes'; axes: Axis[] }
+  | { command: 'motors_off' }
   | { command: 'jog'; axis: Axis; distance_mm: number }
   | { command: 'set_fan'; percent: number }
   | { command: 'set_fan_speed'; fan: string; percent: number }

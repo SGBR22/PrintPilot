@@ -216,7 +216,7 @@ impl WidgetKind {
             Self::PrinterAms => WidgetLimits::new(5, 3, 5, 3, 5, 3),
             Self::PrinterCamera => WidgetLimits::new(3, 2, 8, 7, 6, 4),
             Self::PrinterChart => WidgetLimits::new(4, 3, 12, 7, 6, 4),
-            Self::PrinterControls => WidgetLimits::new(3, 2, 8, 6, 5, 6),
+            Self::PrinterControls => WidgetLimits::new(3, 6, 8, 7, 5, 6),
             Self::PrinterFans => WidgetLimits::new(3, 2, 8, 6, 4, 3),
             Self::PrinterLights => WidgetLimits::new(3, 2, 6, 4, 4, 2),
             Self::PrinterMacros => WidgetLimits::new(3, 2, 8, 6, 4, 3),

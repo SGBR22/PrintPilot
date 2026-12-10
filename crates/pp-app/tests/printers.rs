@@ -293,7 +293,7 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
     // Компоновка прошлой версии дополняется вентиляторами и подсветкой.
     let legacy = json!({"version": 1, "widgets": [
         {"id": "a", "kind": "job", "column": 0, "row": 0, "width": 7, "height": 3},
-        {"id": "b", "kind": "controls", "column": 7, "row": 0, "width": 5, "height": 3}
+        {"id": "b", "kind": "controls", "column": 7, "row": 0, "width": 5, "height": 6}
     ]});
     assert_eq!(
         request(&client, &core, Method::PUT, "/workspace")
