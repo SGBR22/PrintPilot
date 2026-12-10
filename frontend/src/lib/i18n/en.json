@@ -21,6 +21,7 @@
     "theme.short.system": "SYS",
     "theme.short.light": "LGT",
     "theme.short.dark": "DRK",
+    "dashboard.editNarrow": "Widen the window to edit the layout: in a narrow window widgets are temporarily rearranged.",
     "kicker.edit": "Editing",
     "kicker.workshop": "Overview",
     "kicker.empty": "Empty",

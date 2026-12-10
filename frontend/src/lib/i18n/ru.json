@@ -21,6 +21,7 @@
     "theme.short.system": "СИС",
     "theme.short.light": "СВТ",
     "theme.short.dark": "ТМН",
+    "dashboard.editNarrow": "Расширьте окно, чтобы редактировать раскладку: в узком окне виджеты временно переставлены.",
     "kicker.edit": "Редактирование",
     "kicker.workshop": "Обзор",
     "kicker.empty": "Пусто",

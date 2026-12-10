@@ -82,7 +82,7 @@
     flex-direction: column;
     gap: var(--pp-space-2);
     height: 100%;
-    overflow: auto;
+    overflow: hidden;
   }
 
   .fan {

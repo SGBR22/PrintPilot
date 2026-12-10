@@ -330,7 +330,7 @@
     flex-direction: column;
     gap: 8px;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
   }
 
   .panel__head {

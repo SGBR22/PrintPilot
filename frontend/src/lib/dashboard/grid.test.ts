@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_KIND_LIMITS } from '$lib/api/types';
 import type { WidgetInstance, WidgetKind } from '$lib/api/types';
 import {
+  columnsForWidth,
+  reflowForColumns,
   applyRect,
   boardRowCount,
   clampRect,
@@ -241,5 +243,32 @@ describe('contentDensity', () => {
     expect(contentDensity(4, 3)).toBe('regular');
     expect(contentDensity(6, 3)).toBe('wide');
     expect(contentDensity(8, 5)).toBe('wide');
+  });
+});
+
+describe('reflowForColumns', () => {
+  const w = (id: string, column: number, row: number, width: number, height: number) => ({
+    id, column, row, width, height, hidden: false,
+  });
+  const layout = [w('a', 0, 0, 6, 2), w('b', 6, 0, 6, 2), w('c', 0, 2, 4, 3), w('d', 4, 2, 8, 1)];
+
+  it('returns the stored layout at full width', () => {
+    expect(reflowForColumns(layout, 12)).toEqual(layout);
+  });
+
+  it('keeps heights, avoids overlaps and preserves reading order', () => {
+    const out = reflowForColumns(layout, 8);
+    out.forEach((x, i) => expect(x.height).toBe(layout[i]!.height));
+    for (const x of out) for (const y of out) if (x !== y) expect(rectsIntersect(x, y)).toBe(false);
+    out.forEach((x) => expect(x.column + x.width).toBeLessThanOrEqual(8));
+    const order = [...out].sort((p, q) => p.row - q.row || p.column - q.column).map((x) => x.id);
+    expect(order[0]).toBe('a');
+    expect(order.indexOf('a')).toBeLessThan(order.indexOf('b'));
+  });
+
+  it('computes columns from width with fixed cells', () => {
+    expect(columnsForWidth(12 * 96 + 11 * 12, 12)).toBe(12);
+    expect(columnsForWidth(5000, 12)).toBe(12);
+    expect(columnsForWidth(300, 12)).toBe(4);
   });
 });
