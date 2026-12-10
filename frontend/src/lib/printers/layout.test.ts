@@ -60,9 +60,20 @@ describe('printer layout', () => {
     expect(next.widgets).toHaveLength(4);
   });
 
-  it('не двигает виджет на занятое место', () => {
-    const initial = workspace();
-    const moved = moveWidget(initial, 'camera', { column: 0, row: 0, width: 6, height: 4 });
+  it('сдвигает соседей вниз, когда виджет ставят на занятое место', () => {
+    const moved = moveWidget(workspace(), 'camera', { column: 0, row: 0, width: 6, height: 4 });
+    const at = (id: string) => moved.widgets.find((widget) => widget.id === id)!;
+    expect(at('camera')).toMatchObject({ column: 0, row: 0 });
+    expect(at('job')).toMatchObject({ column: 0, row: 4 });
+    expect(at('macros')).toMatchObject({ row: 3, hidden: true });
+  });
+
+  it('не меняет раскладку, если сдвиг выходит за пределы сетки', () => {
+    const base = workspace();
+    const initial: PrinterWorkspace = {
+      widgets: base.widgets.map((widget) => (widget.id === 'job' ? { ...widget, row: 36 } : widget)),
+    };
+    const moved = moveWidget(initial, 'camera', { column: 0, row: 35, width: 6, height: 4 });
     expect(moved).toBe(initial);
   });
 

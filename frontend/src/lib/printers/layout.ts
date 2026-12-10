@@ -238,7 +238,10 @@ export function showWidget(workspace: PrinterWorkspace, widget: PrinterWidget): 
   };
 }
 
-/** Меняет положение и размер экземпляра, если новое место свободно. */
+/**
+ * Ставит экземпляр на новое место; соседи, которые оказались под ним, сдвигаются
+ * вниз (как на обзоре). Если раскладка не помещается в сетку — без изменений.
+ */
 export function moveWidget(
   workspace: PrinterWorkspace,
   id: string,
@@ -247,10 +250,23 @@ export function moveWidget(
   const widget = workspace.widgets.find((entry) => entry.id === id);
   if (!widget) return workspace;
   const candidate = clampRect(rect, definitionFor(widget.kind).limits);
-  if (!fits(workspace, id, candidate)) return workspace;
+  const placed: PrinterWidget[] = [{ ...widget, ...candidate }];
+  const others = workspace.widgets
+    .filter((entry) => entry.id !== id && !entry.hidden)
+    .sort((left, right) => left.row - right.row || left.column - right.column);
+  for (const entry of others) {
+    let row = entry.row;
+    for (;;) {
+      const blockers = placed.filter((other) => overlaps({ ...entry, row }, other));
+      if (blockers.length === 0) break;
+      row = Math.max(...blockers.map((other) => other.row + other.height));
+    }
+    if (row + entry.height > PRINTER_GRID_MAX_ROWS) return workspace;
+    placed.push({ ...entry, row });
+  }
   return {
-    widgets: workspace.widgets.map((entry) =>
-      entry.id === id ? { ...entry, ...candidate } : entry,
+    widgets: workspace.widgets.map(
+      (entry) => placed.find((item) => item.id === entry.id) ?? entry,
     ),
   };
 }

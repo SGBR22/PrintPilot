@@ -6,10 +6,11 @@
     axisBounds,
     axisTicks,
     CHART_MAX_POINTS,
+    CHART_WINDOWS_MIN,
     downsample,
+    realtimeTicks,
     seriesPath,
     seriesValues,
-    timeLabels,
     type HistorySample,
   } from '../history';
   import {
@@ -35,8 +36,21 @@
 
   let pickerOpen = $state(false);
   let hidden = $state<Set<string>>(new Set());
+  let windowMin = $state(5);
+  // Ось реального времени: «сейчас» справа, график сдвигается каждую секунду.
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 1_000);
+    return () => clearInterval(timer);
+  });
+  const range = $derived({ from: now - windowMin * 60_000, to: now });
 
-  const thinned = $derived(downsample(points, CHART_MAX_POINTS));
+  const thinned = $derived(
+    downsample(
+      points.filter((point) => point.at >= range.from),
+      CHART_MAX_POINTS,
+    ),
+  );
   const catalog = $derived(seriesCatalog(snapshot.telemetry));
   const explicit = $derived(settings.series ?? []);
   const selectedKeys = $derived(
@@ -66,7 +80,7 @@
       .filter((entry) => entry.series.length > 0);
   });
 
-  const xTicks = $derived(timeLabels(thinned, 4));
+  const xTicks = $derived(realtimeTicks(range.from, range.to).filter((tick) => tick.x > 0.06 && tick.x < 0.9));
   // Цвета серий берутся из палитры темы (`--pp-data-*`).
   const palette = [
     'var(--pp-data-2)',
@@ -115,7 +129,7 @@
   }
 
   function panelPath(series: SeriesDescriptor, bounds: { min: number; max: number }): string {
-    return seriesPath(thinned, series.key, 300, 100, bounds);
+    return seriesPath(thinned, series.key, 300, 100, bounds, range);
   }
 
   function formatTick(value: number, unit: SeriesUnit): string {
@@ -135,7 +149,18 @@
       {t('printers.chart_series')}
       <span>{selected.length}</span>
     </button>
-    <span class="chart__window">{t('printers.chart_window')}</span>
+    <div class="chart__windows" role="radiogroup" aria-label={t('printers.chart_window_label')}>
+      <span class="chart__live" aria-hidden="true"></span>
+      {#each CHART_WINDOWS_MIN as minutes (minutes)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={windowMin === minutes}
+          class:is-active={windowMin === minutes}
+          onclick={() => (windowMin = minutes)}
+        >{minutes < 60 ? t('printers.chart_minutes', { count: minutes }) : t('printers.chart_hour')}</button>
+      {/each}
+    </div>
   </div>
 
   {#if pickerOpen}
@@ -202,6 +227,9 @@
                   {@const y = 100 - ((tick - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100}
                   <line class="chart__grid" x1="0" y1={y} x2="300" y2={y} />
                 {/each}
+                {#each xTicks as tick (tick.at)}
+                  <line class="chart__grid" x1={tick.x * 300} y1="0" x2={tick.x * 300} y2="100" />
+                {/each}
                 {#each panel.series as series (series.key)}
                   {#if !hidden.has(series.key)}
                     <path
@@ -217,11 +245,10 @@
         </section>
       {/each}
       <div class="chart__times">
-        {#each xTicks as tick, index (tick.at)}
-          <span class:is-first={index === 0} class:is-last={index === xTicks.length - 1}>
-            {tick.label}
-          </span>
+        {#each xTicks as tick (tick.at)}
+          <span style="left: {tick.x * 100}%">{tick.label}</span>
         {/each}
+        <span class="is-now">{t('printers.chart_now')}</span>
       </div>
     </div>
   {/if}
@@ -265,11 +292,6 @@
     font-size: 11px;
   }
 
-  .chart__window {
-    font-family: var(--pp-font-data);
-    font-size: 11px;
-    color: var(--pp-ink-muted);
-  }
 
   .picker {
     border: 1px solid var(--pp-line);
@@ -329,8 +351,18 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* Панели делят высоту виджета поровну: график заполняет всю область. */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 0;
+    min-height: 56px;
   }
 
   .panel__head {
@@ -379,6 +411,8 @@
     grid-template-columns: 30px minmax(0, 1fr);
     gap: 4px;
     align-items: stretch;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .panel__y {
@@ -394,7 +428,7 @@
   }
 
   .panel__plot {
-    height: 92px;
+    min-height: 0;
     border-left: 1px solid var(--pp-line);
     border-bottom: 1px solid var(--pp-line);
   }
@@ -419,17 +453,59 @@
     stroke-linejoin: round;
   }
 
+  /* Подписи стоят под своими отметками; «сейчас» прижато к правому краю. */
   .chart__times {
-    display: flex;
-    justify-content: space-between;
-    padding-inline-start: 34px;
+    position: relative;
+    height: 14px;
+    margin-inline-start: 34px;
     font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
-  .chart__times span.is-last {
-    text-align: end;
+  .chart__times span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .chart__times span.is-now {
+    right: 0;
+    transform: none;
+    color: var(--pp-ink);
+  }
+
+  .chart__windows {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .chart__windows button {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
+    color: var(--pp-ink-muted);
+  }
+
+  .chart__windows button.is-active {
+    background: var(--pp-ink);
+    color: var(--pp-ink-inverse);
+  }
+
+  .chart__live {
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 4px;
+    border-radius: 50%;
+    background: var(--pp-success, #3fb37f);
+    animation: live 2s ease-in-out infinite;
+  }
+
+  @keyframes live {
+    50% { opacity: 0.35; }
   }
 
   .chart__empty {
@@ -440,6 +516,10 @@
   @media (prefers-reduced-motion: reduce) {
     .chart__line {
       transition: none;
+    }
+
+    .chart__live {
+      animation: none;
     }
   }
 </style>

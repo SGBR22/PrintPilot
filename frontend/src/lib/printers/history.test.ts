@@ -8,6 +8,7 @@ import {
   downsample,
   HISTORY_WINDOW_MS,
   sample,
+  realtimeTicks,
   seriesPath,
   seriesValues,
   timeLabels,
@@ -160,5 +161,27 @@ describe('printer history', () => {
     expect(axisBounds([215, 60], 'celsius')).toEqual({ min: 50, max: 250, step: 50 });
     expect(axisBounds([], 'celsius')).toEqual({ min: 0, max: 100, step: 20 });
     expect(axisBounds([10, 90], 'percent')).toEqual({ min: 0, max: 100, step: 20 });
+  });
+});
+
+describe('realtime axis', () => {
+  it('places 3–6 ticks on round marks inside the window', () => {
+    const to = Date.UTC(2026, 0, 1, 12, 7, 30);
+    const from = to - 5 * 60_000;
+    const ticks = realtimeTicks(from, to);
+    expect(ticks.length).toBeGreaterThanOrEqual(3);
+    expect(ticks.length).toBeLessThanOrEqual(6);
+    for (const tick of ticks) {
+      expect(tick.at % 60_000).toBe(0);
+      expect(tick.x).toBeGreaterThanOrEqual(0);
+      expect(tick.x).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('draws only points inside the window, measured from its edges', () => {
+    const at = (ms: number, v: number) => ({ at: ms, values: { k: v } });
+    const path = seriesPath([at(0, 1), at(1_000, 1), at(2_000, 2)], 'k', 100, 10, { min: 0, max: 2 }, { from: 1_000, to: 3_000 });
+    expect(path.startsWith('M0.0')).toBe(true);
+    expect(path).toContain('L50.0 0.0');
   });
 });

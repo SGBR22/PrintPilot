@@ -70,88 +70,80 @@
   );
 </script>
 
-<div class="temps">
-  <div class="dials">
-    <label class="dial">
-      <span class="pp-label">{t('printers.nozzle')}</span>
-      <span class="dial__ring">
-        <svg viewBox="0 0 84 84" aria-hidden="true">
-          <circle class="dial__track" cx="42" cy="42" r="34" />
+{#snippet dial(heater: Heater, label: string, actual: number | null, target: number | null, max: number, error: string)}
+  <div class="dial">
+    <span class="pp-label">{label}</span>
+    <span class="dial__ring" class:is-heating={target !== null && target > 0}>
+      <svg viewBox="0 0 84 84" aria-hidden="true">
+        <circle class="dial__track" cx="42" cy="42" r="34" />
+        {#if target !== null && target > 0}
           <circle
-            class="dial__value"
+            class="dial__target"
             cx="42"
             cy="42"
             r="34"
-            style="stroke-dasharray: {needle(telemetry.nozzle_celsius, limits.nozzle_max)} {circumference}"
+            style="stroke-dasharray: 1.5 {circumference}; stroke-dashoffset: {-Number(needle(target, max))}"
           />
-        </svg>
+        {/if}
+        <circle
+          class="dial__value"
+          cx="42"
+          cy="42"
+          r="34"
+          style="stroke-dasharray: {needle(actual, max)} {circumference}"
+        />
+      </svg>
+      <span class="dial__center">
+        <span class="dial__actual">{actual === null ? '—' : Math.round(actual)}<small>°C</small></span>
+        <span class="dial__goal">{target !== null && target > 0 ? `→ ${Math.round(target)}°` : t('printers.temperature_off')}</span>
+      </span>
+    </span>
+    <form
+      class="dial__set"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void apply(heater, heater === 'nozzle' ? nozzleInput : bedInput);
+      }}
+    >
+      <span>{t('printers.temperature_goal')}</span>
+      {#if heater === 'nozzle'}
         <input
           bind:this={nozzleEl}
           bind:value={nozzleInput}
           type="text"
           inputmode="decimal"
-          min="0"
-          max={limits.nozzle_max}
-          step="1"
           disabled={busy !== null || !enabled}
-          aria-label={t('printers.temperature_target', { heater: t('printers.nozzle') })}
-          onkeydown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              void apply('nozzle', nozzleInput);
-            }
-          }}
+          aria-label={t('printers.temperature_target', { heater: label })}
         />
-      </span>
-      <span class="dial__actual">{temperature(telemetry.nozzle_celsius)}</span>
-      <span class="dial__hint">{t('printers.temperature_enter')}</span>
-      {#if nozzleError}<span class="dial__error" role="alert">{nozzleError}</span>{/if}
-    </label>
-
-    <label class="dial">
-      <span class="pp-label">{t('printers.bed')}</span>
-      <span class="dial__ring">
-        <svg viewBox="0 0 84 84" aria-hidden="true">
-          <circle class="dial__track" cx="42" cy="42" r="34" />
-          <circle
-            class="dial__value"
-            cx="42"
-            cy="42"
-            r="34"
-            style="stroke-dasharray: {needle(telemetry.bed_celsius, limits.bed_max)} {circumference}"
-          />
-        </svg>
+      {:else}
         <input
           bind:this={bedEl}
           bind:value={bedInput}
           type="text"
           inputmode="decimal"
-          min="0"
-          max={limits.bed_max}
-          step="1"
           disabled={busy !== null || !enabled}
-          aria-label={t('printers.temperature_target', { heater: t('printers.bed') })}
-          onkeydown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              void apply('bed', bedInput);
-            }
-          }}
+          aria-label={t('printers.temperature_target', { heater: label })}
         />
-      </span>
-      <span class="dial__actual">{temperature(telemetry.bed_celsius)}</span>
-      <span class="dial__hint">{t('printers.temperature_enter')}</span>
-      {#if bedError}<span class="dial__error" role="alert">{bedError}</span>{/if}
-    </label>
+      {/if}
+      <button type="submit" disabled={busy !== null || !enabled} title={t('printers.control_apply')} aria-label={t('printers.control_apply')}>✓</button>
+    </form>
+    {#if error}<span class="dial__error" role="alert">{error}</span>{/if}
+  </div>
+{/snippet}
+
+<div class="temps">
+  <div class="dials">
+    {@render dial('nozzle', t('printers.nozzle'), telemetry.nozzle_celsius, telemetry.nozzle_target_celsius, limits.nozzle_max, nozzleError)}
+    {@render dial('bed', t('printers.bed'), telemetry.bed_celsius, telemetry.bed_target_celsius, limits.bed_max, bedError)}
   </div>
 
   {#if extra.length > 0}
     <ul class="extra">
       {#each extra as sensor (sensor.id)}
         <li>
-          <span>{sensorLabel(sensor)}</span>
-          <span>{temperature(sensor.actual)}</span>
-          <span class="extra__target">{sensor.target === null ? '' : `→ ${temperature(sensor.target)}`}</span>
+          <span class="extra__name">{sensorLabel(sensor)}</span>
+          <span class="extra__value">{temperature(sensor.actual)}</span>
+          {#if sensor.target !== null}<span class="extra__target">→ {temperature(sensor.target)}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -162,30 +154,35 @@
   .temps {
     display: flex;
     flex-direction: column;
-    gap: var(--pp-space-3);
+    gap: var(--pp-space-2);
     height: 100%;
     min-height: 0;
     overflow: hidden;
   }
 
+  /* Кольца растут вместе с виджетом: размер берётся от контейнера. */
   .dials {
+    flex: 1 1 auto;
+    min-height: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--pp-space-3);
+    container-type: size;
   }
 
   .dial {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    cursor: default;
+    justify-content: center;
+    gap: 6px;
+    min-height: 0;
   }
 
   .dial__ring {
     position: relative;
-    width: 108px;
-    height: 108px;
+    width: clamp(84px, min(44cqw, 62cqh), 200px);
+    aspect-ratio: 1;
   }
 
   .dial__ring svg {
@@ -195,7 +192,8 @@
   }
 
   .dial__track,
-  .dial__value {
+  .dial__value,
+  .dial__target {
     fill: none;
     stroke-width: 5;
   }
@@ -205,49 +203,96 @@
   }
 
   .dial__value {
-    stroke: var(--pp-accent);
+    stroke: var(--pp-ink-muted);
     stroke-linecap: round;
     transition: stroke-dasharray var(--pp-motion-base) var(--pp-ease);
   }
 
-  .dial input {
+  .is-heating .dial__value {
+    stroke: var(--pp-accent);
+  }
+
+  .dial__target {
+    stroke: var(--pp-ink);
+    stroke-width: 9;
+  }
+
+  .dial__center {
     position: absolute;
-    inset: 24px;
-    width: 60px;
-    height: 60px;
-    border: 0;
-    background: transparent;
-    color: var(--pp-ink);
-    text-align: center;
-    font-family: var(--pp-font-display);
-    font-size: 22px;
-    font-variant-numeric: tabular-nums;
-    appearance: textfield;
-    -moz-appearance: textfield;
-  }
-
-  .dial input::-webkit-outer-spin-button,
-  .dial input::-webkit-inner-spin-button {
-    appearance: none;
-    margin: 0;
-  }
-
-  .dial input:focus-visible {
-    outline: 1px solid var(--pp-accent);
-    border-radius: 999px;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 2px;
   }
 
   .dial__actual {
+    font-family: var(--pp-font-display);
+    font-size: clamp(20px, 11cqh, 36px);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--pp-ink);
+  }
+
+  .dial__actual small {
+    font-size: 0.45em;
+    margin-inline-start: 2px;
+    color: var(--pp-ink-muted);
+  }
+
+  .dial__goal {
     font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
-  .dial__hint {
+  .is-heating .dial__goal {
+    color: var(--pp-accent);
+  }
+
+  .dial__set {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 2px 2px 8px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: 999px;
     font-family: var(--pp-font-data);
     font-size: 11px;
-    letter-spacing: 0.1em;
     color: var(--pp-ink-muted);
+  }
+
+  .dial__set input {
+    width: 4ch;
+    border: 0;
+    background: transparent;
+    color: var(--pp-ink);
+    text-align: end;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dial__set input:focus-visible {
+    outline: none;
+  }
+
+  .dial__set:focus-within {
+    border-color: var(--pp-accent);
+  }
+
+  .dial__set button {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--pp-ink);
+    color: var(--pp-ink-inverse);
+    font-size: 11px;
+  }
+
+  .dial__set button:disabled,
+  .dial__set input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .dial__error {
@@ -256,26 +301,28 @@
     text-align: center;
   }
 
+  /* Дополнительные датчики — компактные плашки. */
   .extra {
-    display: grid;
-    gap: 2px;
-    border-top: 1px solid var(--pp-line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     padding-block-start: var(--pp-space-2);
+    border-top: 1px solid var(--pp-line);
   }
 
   .extra li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: var(--pp-space-2);
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--pp-surface-2);
     font-family: var(--pp-font-data);
     font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
-  .extra li span:first-child {
+  .extra__value {
     color: var(--pp-ink);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>
