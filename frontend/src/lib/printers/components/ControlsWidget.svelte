@@ -98,15 +98,21 @@
   $effect(() => stopRepeat);
 
   type JogTitleKey = 'printers.jog.y_plus' | 'printers.jog.y_minus' | 'printers.jog.x_plus' | 'printers.jog.x_minus';
-  const xyKeys: { label: string; axis: Axis; direction: -1 | 1; area: string; titleKey: JogTitleKey }[] = [
-    { label: 'Y+', axis: 'y', direction: 1, area: 'up', titleKey: 'printers.jog.y_plus' },
-    { label: 'X−', axis: 'x', direction: -1, area: 'left', titleKey: 'printers.jog.x_minus' },
-    { label: 'X+', axis: 'x', direction: 1, area: 'right', titleKey: 'printers.jog.x_plus' },
-    { label: 'Y−', axis: 'y', direction: -1, area: 'down', titleKey: 'printers.jog.y_minus' },
+  const xyKeys: { label: string; axis: Axis; direction: -1 | 1; area: string; rotate: number; titleKey: JogTitleKey }[] = [
+    { label: 'Y+', axis: 'y', direction: 1, area: 'up', rotate: 0, titleKey: 'printers.jog.y_plus' },
+    { label: 'X−', axis: 'x', direction: -1, area: 'left', rotate: -90, titleKey: 'printers.jog.x_minus' },
+    { label: 'X+', axis: 'x', direction: 1, area: 'right', rotate: 90, titleKey: 'printers.jog.x_plus' },
+    { label: 'Y−', axis: 'y', direction: -1, area: 'down', rotate: 180, titleKey: 'printers.jog.y_minus' },
   ];
 </script>
 
-{#snippet arrow(label: string, axis: Axis, direction: -1 | 1, title: string, extra: string)}
+{#snippet chevron(rotate: number)}
+  <svg viewBox="0 0 16 16" aria-hidden="true" style="transform: rotate({rotate}deg)">
+    <path d="M4 10l4-4 4 4" />
+  </svg>
+{/snippet}
+
+{#snippet arrow(label: string, axis: Axis, direction: -1 | 1, title: string, extra: string, rotate: number)}
   <button
     type="button"
     class="key {extra}"
@@ -118,7 +124,10 @@
     onpointerleave={stopRepeat}
     onpointercancel={stopRepeat}
     onclick={(event) => keyClick(event, axis, direction)}
-  >{label}</button>
+  >
+    {@render chevron(rotate)}
+    <span class="key__label">{label}</span>
+  </button>
 {/snippet}
 
 <div class="ctl">
@@ -126,7 +135,7 @@
     {#if printing}
       <button
         type="button"
-        class="btn"
+        class="pill"
         disabled={busy || !connected}
         onclick={() => send({ command: paused ? 'resume' : 'pause' })}
       >
@@ -135,10 +144,10 @@
     {/if}
     <span class="ctl__spacer"></span>
     {#if confirming}
-      <button type="button" class="btn" onclick={() => (confirming = false)}>{t('printers.cancel')}</button>
+      <button type="button" class="pill" onclick={() => (confirming = false)}>{t('printers.cancel')}</button>
       <button
         type="button"
-        class="btn btn--danger is-armed"
+        class="pill pill--danger is-armed"
         disabled={busy}
         onclick={() => {
           confirming = false;
@@ -150,11 +159,12 @@
     {:else}
       <button
         type="button"
-        class="btn btn--danger"
+        class="pill pill--danger"
         disabled={busy || !connected}
         onclick={() => (confirming = true)}
       >
-        <span aria-hidden="true">!</span> {t('printers.control_emergency')}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 1.5h5l4 4v5l-4 4h-5l-4-4v-5z M8 4.5v4.5 M8 11.2v.3" /></svg>
+        {t('printers.control_emergency')}
       </button>
     {/if}
   </div>
@@ -162,8 +172,8 @@
     <p class="ctl__warning" role="alert">{t('printers.control_emergency_hint')}</p>
   {/if}
 
-  <section class="ctl__section" aria-label={t('printers.control_jog')}>
-    <span class="pp-label" id="ctl-step">{t('printers.control_step_title')}</span>
+  <section class="ctl__section" aria-labelledby="ctl-step">
+    <span class="ctl__caption" id="ctl-step">{t('printers.control_step_title')}</span>
     <div class="seg" role="radiogroup" aria-labelledby="ctl-step">
       {#each JOG_STEPS_MM as value (value)}
         <button
@@ -174,53 +184,61 @@
           class:is-active={step === value}
           disabled={motionDisabled}
           onclick={() => chooseStep(value)}
-        >{value} {t('printers.jog.mm')}</button>
+        >{value}<small>{t('printers.jog.mm')}</small></button>
       {/each}
     </div>
-
-    <div class="pad">
-      <div class="pad__xy" role="group" aria-label={t('printers.jog.title')}>
-        {#each xyKeys as key (key.label)}
-          {@render arrow(key.label, key.axis, key.direction, t(key.titleKey, { step }), `key--${key.area}`)}
-        {/each}
-        <button
-          type="button"
-          class="key key--home"
-          disabled={motionDisabled}
-          title={t('printers.jog.home_xy')}
-          aria-label={t('printers.jog.home_xy')}
-          onclick={() => send(homeCommand(['x', 'y']))}
-        >{t('printers.jog.home_short')}</button>
-      </div>
-
-      <div class="pad__z" role="group" aria-label={t('printers.jog.bed')}>
-        {@render arrow('Z+', 'z', 1, t('printers.jog.z_plus', { step }), '')}
-        <button
-          type="button"
-          class="key key--home"
-          disabled={motionDisabled}
-          title={t('printers.jog.home_z')}
-          aria-label={t('printers.jog.home_z')}
-          onclick={() => send(homeCommand(['z']))}
-        >{t('printers.jog.home_z_short')}</button>
-        {@render arrow('Z−', 'z', -1, t('printers.jog.z_minus', { step }), '')}
-      </div>
-    </div>
-
-    <div class="ctl__aux">
-      <button type="button" class="btn" disabled={motionDisabled} onclick={() => send(homeCommand())}>
-        <span aria-hidden="true">⌂</span> {t('printers.control_home_all')}
-      </button>
-      <button type="button" class="btn" disabled={motionDisabled} onclick={() => send({ command: 'motors_off' })}>
-        <span aria-hidden="true">⊘</span> {t('printers.control_motors_off')}
-      </button>
-    </div>
-    {#if !jogAllowed && connected}<p class="hint">{t('printers.control_idle_required')}</p>{/if}
   </section>
+
+  <div class="pad">
+    <div class="pad__xy" role="group" aria-label={t('printers.jog.title')}>
+      {#each xyKeys as key (key.label)}
+        {@render arrow(key.label, key.axis, key.direction, t(key.titleKey, { step }), `key--${key.area}`, key.rotate)}
+      {/each}
+      <button
+        type="button"
+        class="pad__home"
+        disabled={motionDisabled}
+        title={t('printers.jog.home_xy')}
+        aria-label={t('printers.jog.home_xy')}
+        onclick={() => send(homeCommand(['x', 'y']))}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.5 10 4l6.5 5.5V16h-4v-4h-5v4h-4z" /></svg>
+        <span>XY</span>
+      </button>
+    </div>
+
+    <div class="pad__z" role="group" aria-label={t('printers.jog.bed')}>
+      {@render arrow('Z+', 'z', 1, t('printers.jog.z_plus', { step }), 'key--zup', 0)}
+      <button
+        type="button"
+        class="pad__zhome"
+        disabled={motionDisabled}
+        title={t('printers.jog.home_z')}
+        aria-label={t('printers.jog.home_z')}
+        onclick={() => send(homeCommand(['z']))}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.5 10 4l6.5 5.5V16h-4v-4h-5v4h-4z" /></svg>
+        <span>Z</span>
+      </button>
+      {@render arrow('Z−', 'z', -1, t('printers.jog.z_minus', { step }), 'key--zdown', 180)}
+    </div>
+  </div>
+
+  <div class="ctl__aux">
+    <button type="button" class="soft" disabled={motionDisabled} onclick={() => send(homeCommand())}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 9.5 10 4l6.5 5.5V16h-4v-4h-5v4h-4z" /></svg>
+      {t('printers.control_home_all')}
+    </button>
+    <button type="button" class="soft" disabled={motionDisabled} onclick={() => send({ command: 'motors_off' })}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M5.5 14.5l9-9" /></svg>
+      {t('printers.control_motors_off')}
+    </button>
+  </div>
+  {#if !jogAllowed && connected}<p class="hint">{t('printers.control_idle_required')}</p>{/if}
 
   <section class="ctl__section ctl__speed" aria-labelledby="ctl-speed">
     <div class="ctl__row">
-      <span class="pp-label" id="ctl-speed">{t('printers.control_speed_title')}</span>
+      <span class="ctl__caption" id="ctl-speed">{t('printers.control_speed_title')}</span>
       <span class="ctl__value">{speedLabel}</span>
     </div>
     <div class="seg" role="radiogroup" aria-labelledby="ctl-speed">
@@ -233,7 +251,7 @@
           class:is-active={speed === preset}
           disabled={busy || !connected}
           onclick={() => chooseSpeed(preset)}
-        >{preset} %</button>
+        >{preset}<small>%</small></button>
       {/each}
     </div>
   </section>
@@ -248,6 +266,7 @@
     flex-direction: column;
     gap: var(--pp-space-3);
     height: 100%;
+    min-height: 0;
     font-size: var(--pp-text-small);
   }
 
@@ -263,163 +282,264 @@
     flex: 1;
   }
 
-  .ctl__head {
-    padding-bottom: var(--pp-space-2);
-    border-bottom: 1px solid var(--pp-line);
-  }
-
   .ctl__row {
     justify-content: space-between;
   }
 
+  .ctl__caption {
+    font-size: 11px;
+    color: var(--pp-ink-muted);
+  }
+
   .ctl__value {
-    font-family: var(--pp-font-data);
+    font-family: var(--pp-font-display);
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
   }
 
   .ctl__section {
     display: flex;
     flex-direction: column;
-    gap: var(--pp-space-2);
+    gap: 6px;
   }
 
-  .ctl__speed {
-    margin-top: auto;
-    padding-top: var(--pp-space-2);
-    border-top: 1px solid var(--pp-line);
+  /* Пилюли шапки; экстренная остановка — красная, отдельно справа. */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--pp-surface-2);
+    color: var(--pp-ink);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
-  /* В узком виджете кнопки встают друг под другом, а не обрезаются. */
-  .ctl__aux {
-    flex-wrap: wrap;
+  .pill svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
-  .ctl__aux > .btn {
-    flex: 1 1 auto;
+  .pill--danger {
+    background: color-mix(in srgb, var(--pp-danger) 14%, transparent);
+    color: var(--pp-danger);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pp-danger) 45%, transparent);
   }
 
-  /* Сегментированный переключатель на всю ширину. */
+  .pill--danger:hover:not(:disabled),
+  .pill--danger.is-armed {
+    background: var(--pp-danger);
+    color: #fff;
+  }
+
+  /* Сегментированный переключатель: мягкая подложка, активный — «таблетка». */
   .seg {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    border: 1px solid var(--pp-line-strong);
-    border-radius: var(--pp-radius-sm);
-    overflow: hidden;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--pp-surface-2);
   }
 
   .seg__item {
-    padding: 6px 4px;
-    border: 0;
-    border-inline-start: 1px solid var(--pp-line);
-    background: transparent;
-    color: var(--pp-ink);
+    padding: 5px 2px;
+    border-radius: 999px;
+    color: var(--pp-ink-muted);
     font-family: var(--pp-font-data);
-    font-size: 11px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    transition: background var(--pp-motion-fast) var(--pp-ease), color var(--pp-motion-fast) var(--pp-ease);
   }
 
-  .seg__item:first-child {
-    border-inline-start: 0;
-  }
-
-  .seg__item.is-active {
-    background: var(--pp-ink);
-    color: var(--pp-ink-inverse);
+  .seg__item small {
+    margin-inline-start: 2px;
+    font-size: 0.8em;
+    opacity: 0.7;
   }
 
   .seg__item:hover:not(:disabled):not(.is-active) {
-    color: var(--pp-accent);
+    color: var(--pp-ink);
   }
 
-  /* XY-крестовина и Z-столбец в одной плоскости. */
+  .seg__item.is-active {
+    background: var(--pp-surface);
+    color: var(--pp-ink);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  /* Пульт растягивается на свободную высоту виджета. */
   .pad {
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
-    justify-content: center;
     align-items: center;
-    gap: 20px;
+    justify-content: center;
+    gap: clamp(12px, 6cqw, 32px);
+    container-type: size;
   }
 
   .pad__xy {
-    display: grid;
-    grid-template-columns: repeat(3, 44px);
-    grid-template-rows: repeat(3, 36px);
-    grid-template-areas:
-      '. up .'
-      'left home right'
-      '. down .';
-    gap: 4px;
+    --size: clamp(120px, min(92cqh, 58cqw), 220px);
+    position: relative;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 50%, transparent 31%, var(--pp-line) 31.5%, transparent 32%),
+      var(--pp-surface-2);
+    box-shadow: inset 0 0 0 1px var(--pp-line);
   }
 
   .pad__z {
     display: grid;
-    grid-template-rows: repeat(3, 36px);
-    grid-template-columns: 52px;
-    gap: 4px;
-  }
-
-  .pad__xy :global(.key--up) { grid-area: up; }
-  .pad__xy :global(.key--down) { grid-area: down; }
-  .pad__xy :global(.key--left) { grid-area: left; }
-  .pad__xy :global(.key--right) { grid-area: right; }
-  .pad__xy .key--home { grid-area: home; }
-
-  .key,
-  .btn {
-    border: 1px solid var(--pp-line-strong);
-    background: transparent;
-    color: var(--pp-ink);
-    border-radius: var(--pp-radius-sm);
-    transition: border-color var(--pp-transition), color var(--pp-transition), background var(--pp-transition);
+    grid-template-rows: 1fr auto 1fr;
+    width: calc(clamp(120px, min(92cqh, 58cqw), 220px) * 0.3);
+    min-width: 48px;
+    height: clamp(120px, min(92cqh, 58cqw), 220px);
+    border-radius: 999px;
+    background: var(--pp-surface-2);
+    box-shadow: inset 0 0 0 1px var(--pp-line);
+    overflow: hidden;
   }
 
   .key {
-    font-family: var(--pp-font-data);
-    font-size: 12px;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0;
+    color: var(--pp-ink);
     touch-action: none;
     user-select: none;
+    transition: background var(--pp-motion-fast) var(--pp-ease), color var(--pp-motion-fast) var(--pp-ease);
   }
 
-  .key--home {
-    font-family: var(--pp-label-font);
+  .key svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .key__label {
+    font-family: var(--pp-font-data);
     font-size: 10px;
-    letter-spacing: var(--pp-label-tracking);
-    text-transform: var(--pp-label-transform);
+    color: var(--pp-ink-muted);
   }
 
-  .btn {
-    padding: 6px 10px;
-    font-family: var(--pp-label-font);
-    font-size: var(--pp-label-size);
-    letter-spacing: var(--pp-label-tracking);
-    text-transform: var(--pp-label-transform);
-    white-space: nowrap;
+  /* Сектора круглого пульта: каждая стрелка занимает свою треть радиуса. */
+  .pad__xy .key {
+    position: absolute;
+    width: 34%;
+    height: 34%;
+    border-radius: 50%;
   }
 
-  .key:hover:not(:disabled),
-  .btn:hover:not(:disabled) {
-    border-color: var(--pp-accent);
+  .pad__xy :global(.key--up) { top: 0; left: 33%; }
+  .pad__xy :global(.key--down) { bottom: 0; left: 33%; }
+  .pad__xy :global(.key--left) { left: 0; top: 33%; }
+  .pad__xy :global(.key--right) { right: 0; top: 33%; }
+
+  .key:hover:not(:disabled) {
     color: var(--pp-accent);
   }
 
   .key:active:not(:disabled) {
-    background: var(--pp-accent-soft);
+    background: color-mix(in srgb, var(--pp-accent) 18%, transparent);
   }
 
-  .btn--danger {
-    border-color: var(--pp-danger);
-    color: var(--pp-danger);
+  .pad__home,
+  .pad__zhome {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    color: var(--pp-ink);
+    font-family: var(--pp-font-data);
+    font-size: 10px;
   }
 
-  .btn--danger:hover:not(:disabled),
-  .btn--danger.is-armed {
-    background: var(--pp-danger);
-    border-color: var(--pp-danger);
-    color: var(--pp-ink-inverse);
+  .pad__home {
+    position: absolute;
+    inset: 34%;
+    border-radius: 50%;
+    background: var(--pp-surface);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+  }
+
+  .pad__zhome {
+    padding: 8px 0;
+    border-block: 1px solid var(--pp-line);
+    background: var(--pp-surface);
+  }
+
+  .pad__home svg,
+  .pad__zhome svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  .pad__home:hover:not(:disabled),
+  .pad__zhome:hover:not(:disabled) {
+    color: var(--pp-accent);
+  }
+
+  /* Вспомогательные команды — мягкие кнопки с иконками. */
+  .ctl__aux {
+    flex-wrap: wrap;
+  }
+
+  .soft {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: var(--pp-radius-sm);
+    background: var(--pp-surface-2);
+    color: var(--pp-ink);
+    font-size: 12px;
+    white-space: nowrap;
+    transition: background var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  .soft svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .soft:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--pp-accent) 14%, var(--pp-surface-2));
+  }
+
+  .ctl__speed {
+    padding-top: var(--pp-space-2);
+    border-top: 1px solid var(--pp-line);
   }
 
   :disabled {
-    opacity: 0.45;
+    opacity: 0.4;
     cursor: not-allowed;
   }
 
@@ -436,5 +556,13 @@
   .error {
     color: var(--pp-danger);
     font-size: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .key,
+    .seg__item,
+    .soft {
+      transition: none;
+    }
   }
 </style>

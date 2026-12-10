@@ -140,6 +140,7 @@
 
 <style>
   .camera {
+    position: relative;
     display: grid;
     place-items: center;
     height: 100%;
@@ -151,12 +152,16 @@
   }
 
   .camera.has-frame {
-    background: var(--pp-surface-inverse);
+    background: #000;
     border-color: var(--pp-line-strong);
     border-style: solid;
   }
 
+  /* Кадр вписывается целиком: абсолютное позиционирование не даёт картинке
+     растянуть ячейку grid по своей натуральной высоте и обрезаться. */
   img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;

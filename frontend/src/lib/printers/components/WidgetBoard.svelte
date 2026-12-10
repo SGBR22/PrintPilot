@@ -13,7 +13,6 @@
   import {
     clampRect,
     definitionFor,
-    fits,
     isFixedSize,
     visibleWidgets,
     type WidgetRect,
@@ -180,8 +179,8 @@
       target.row !== current.origin.row ||
       target.width !== current.origin.width ||
       target.height !== current.origin.height;
-    // Пересечение проверяется до сохранения: невалидная раскладка не уйдёт в ядро.
-    if (changed && fits(workspace, current.id, target)) onmove(current.id, target);
+    // Соседи под новым местом сдвигаются вниз в moveWidget; раскладка вне сетки не сохраняется.
+    if (changed) onmove(current.id, target);
   }
 
   function register(node: HTMLElement, id: string) {

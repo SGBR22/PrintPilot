@@ -87,15 +87,18 @@ export function seriesPath(
   width: number,
   height: number,
   bounds?: { min: number; max: number },
+  range?: { from: number; to: number },
 ): string {
   if (width <= 0 || height <= 0) return '';
+  // С окном реального времени точки вне окна не рисуются, а x считается от его краёв.
+  if (range) points = points.filter((point) => point.at >= range.from && point.at <= range.to);
   const values = seriesValues(points, key);
   if (values.length < 2) return '';
   const min = bounds?.min ?? Math.min(...values);
   const max = bounds?.max ?? Math.max(...values);
   const span = max - min || 1;
-  const first = points[0]?.at ?? 0;
-  const last = points.at(-1)?.at ?? first;
+  const first = range?.from ?? points[0]?.at ?? 0;
+  const last = range?.to ?? points.at(-1)?.at ?? first;
   const duration = Math.max(1, last - first);
   const stride = Math.max(1, Math.floor(points.length / 240));
   const path: string[] = [];
@@ -181,6 +184,36 @@ export function axisTicks(bounds: { min: number; max: number; step: number }): n
   for (let value = bounds.min; value <= bounds.max + step / 2; value += step) {
     ticks.push(Number(value.toFixed(6)));
     if (ticks.length > 40) break;
+  }
+  return ticks;
+}
+
+/** Окна графика реального времени, минуты. */
+export const CHART_WINDOWS_MIN: readonly number[] = [5, 15, 60];
+
+const TICK_STEPS_MS = [10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000];
+
+/**
+ * Метки оси реального времени на «ровных» отметках часов внутри окна.
+ *
+ * `x` — доля ширины от левого края окна (0…1). Шаг выбирается так, чтобы меток
+ * было 3–6; секунды показываются только при шаге меньше минуты.
+ */
+export function realtimeTicks(from: number, to: number): { at: number; x: number; label: string }[] {
+  const span = to - from;
+  if (span <= 0) return [];
+  const step = TICK_STEPS_MS.find((candidate) => span / candidate <= 6) ?? TICK_STEPS_MS.at(-1)!;
+  const ticks: { at: number; x: number; label: string }[] = [];
+  for (let at = Math.ceil(from / step) * step; at <= to; at += step) {
+    ticks.push({
+      at,
+      x: (at - from) / span,
+      label: new Date(at).toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(step < 60_000 ? { second: '2-digit' as const } : {}),
+      }),
+    });
   }
   return ticks;
 }

@@ -36,25 +36,23 @@
       <li>
         <button
           type="button"
-          class="torch"
+          class="tile"
           class:is-on={on}
-          aria-pressed={on}
-          aria-label={`${lightLabel(light.node)}: ${on ? t('unit.on') : t('unit.off')}`}
+          class:is-busy={busy === light.node}
+          role="switch"
+          aria-checked={on}
+          aria-label={lightLabel(light.node)}
           disabled={busy !== null || !enabled}
           onclick={() => toggle(light.node, !on)}
         >
-          <span class="torch__scene" aria-hidden="true">
-            <svg class="torch__icon" viewBox="0 0 32 32">
-              <path class="torch__body" d="M7 10h9v12H7zM16 8l6 3v10l-6 3z" />
-              <path class="torch__lens" d="M22 12h3v8h-3z" />
-              <path class="torch__beam" d="M27 10h4M27 16h6M27 22h4" />
+          <span class="tile__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z" />
             </svg>
           </span>
-          <span class="torch__copy">
-            <span class="torch__name">{lightLabel(light.node)}</span>
-            <span class="torch__mode">{on ? t('unit.on') : t('unit.off')}</span>
-          </span>
-          <span class="torch__switch" aria-hidden="true"><span></span></span>
+          <span class="tile__switch" aria-hidden="true"><span></span></span>
+          <span class="tile__name">{lightLabel(light.node)}</span>
+          <span class="tile__mode">{on ? t('unit.on') : t('unit.off')}</span>
         </button>
       </li>
     {/each}
@@ -64,145 +62,161 @@
 
 <style>
   .lights {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: var(--pp-space-2);
+    height: 100%;
   }
 
-  .torch {
+  /* Плитка-переключатель: иконка и тумблер сверху, подпись снизу. */
+  .tile {
+    position: relative;
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'icon . switch'
+      'name name name'
+      'mode mode mode';
     align-items: center;
-    gap: var(--pp-space-2);
+    row-gap: 2px;
     width: 100%;
-    padding: 6px 8px;
+    height: 100%;
+    min-height: 0;
+    padding: 8px 10px;
     border: 1px solid var(--pp-line);
-    background: var(--pp-bg);
+    border-radius: var(--pp-radius);
+    background: var(--pp-surface-2);
+    color: var(--pp-ink);
     text-align: start;
+    overflow: hidden;
     transition:
       border-color var(--pp-motion-fast) var(--pp-ease),
-      background-color var(--pp-motion-fast) var(--pp-ease);
+      background var(--pp-motion-base) var(--pp-ease),
+      transform var(--pp-motion-fast) var(--pp-ease);
   }
 
-  .torch:hover:not(:disabled),
-  .torch:focus-visible {
+  .tile:hover:not(:disabled) {
     border-color: var(--pp-line-strong);
   }
 
-  .torch.is-on {
-    border-color: var(--pp-accent);
-    background: color-mix(in srgb, var(--pp-accent) 5%, transparent);
+  .tile:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
-  .torch__scene {
+  .tile.is-on {
+    border-color: color-mix(in srgb, #ffb547 55%, var(--pp-line));
+    background:
+      radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, #ffb547 28%, transparent), transparent 70%),
+      var(--pp-surface-2);
+  }
+
+  .tile__icon {
+    grid-area: icon;
     display: grid;
     place-items: center;
-    width: 40px;
+    width: 34px;
     height: 34px;
+    border-radius: 50%;
+    background: var(--pp-bg);
+    transition: background var(--pp-motion-base) var(--pp-ease), box-shadow var(--pp-motion-base) var(--pp-ease);
   }
 
-  .torch__icon {
-    width: 32px;
-    height: 30px;
-    overflow: visible;
-  }
-
-  .torch__body {
+  .tile__icon svg {
+    width: 18px;
+    height: 18px;
     fill: none;
-    stroke: var(--pp-ink);
-    stroke-width: 1.4;
-  }
-
-  .torch__lens {
-    fill: var(--pp-line-strong);
-    transition: fill var(--pp-motion-fast) var(--pp-ease);
-  }
-
-  .torch__beam {
-    stroke: var(--pp-accent);
+    stroke: var(--pp-ink-muted);
     stroke-width: 1.6;
     stroke-linecap: round;
-    opacity: 0;
-    transition: opacity var(--pp-motion-fast) var(--pp-ease);
+    stroke-linejoin: round;
   }
 
-  .torch.is-on .torch__lens {
-    fill: var(--pp-accent);
+  .is-on .tile__icon {
+    background: #ffb547;
+    box-shadow: 0 0 18px 2px color-mix(in srgb, #ffb547 55%, transparent);
   }
 
-  .torch.is-on .torch__beam {
-    opacity: 1;
-    animation: beam 1.8s ease-in-out infinite;
+  .is-on .tile__icon svg {
+    stroke: #3a2200;
   }
 
-  .torch__copy {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-  }
-
-  .torch__name {
+  .tile__name {
+    grid-area: name;
+    margin-top: 6px;
+    font-weight: 600;
     font-size: var(--pp-text-small);
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .torch__mode {
-    font-family: var(--pp-label-font);
-    font-size: var(--pp-label-size);
-    letter-spacing: var(--pp-label-tracking);
-    text-transform: var(--pp-label-transform);
+  .tile__mode {
+    grid-area: mode;
+    font-family: var(--pp-font-data);
+    font-size: 11px;
     color: var(--pp-ink-muted);
   }
 
-  .torch__switch {
-    width: 30px;
-    height: 16px;
-    border: 1px solid var(--pp-line-strong);
+  .is-on .tile__mode {
+    color: color-mix(in srgb, #ffb547 80%, var(--pp-ink));
+  }
+
+  .tile__switch {
+    grid-area: switch;
+    position: relative;
+    width: 34px;
+    height: 20px;
     border-radius: 999px;
-    padding: 2px;
-    display: flex;
-  }
-
-  .torch__switch span {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
     background: var(--pp-line-strong);
-    transition: transform var(--pp-motion-fast) var(--pp-ease), background-color var(--pp-motion-fast) var(--pp-ease);
+    transition: background var(--pp-motion-fast) var(--pp-ease);
   }
 
-  .torch.is-on .torch__switch span {
+  .tile__switch span {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--pp-surface);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    transition: transform var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  .is-on .tile__switch {
+    background: #ffb547;
+  }
+
+  .is-on .tile__switch span {
     transform: translateX(14px);
-    background: var(--pp-accent);
   }
 
-  @keyframes beam {
-    0%, 100% { opacity: 0.55; }
-    50% { opacity: 1; }
+  .is-busy .tile__switch {
+    opacity: 0.6;
   }
 
-  .empty {
+  .tile:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .empty,
+  .error {
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
   }
 
   .error {
     color: var(--pp-danger);
-    font-size: 12px;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .torch,
-    .torch__lens,
-    .torch__beam,
-    .torch__switch span {
+    .tile,
+    .tile__icon,
+    .tile__switch,
+    .tile__switch span {
       transition: none;
-    }
-    .torch.is-on .torch__beam {
-      animation: none;
     }
   }
 </style>
