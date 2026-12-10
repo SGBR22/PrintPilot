@@ -2,7 +2,7 @@
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { getLocale, t } from '$lib/i18n';
 
-  import { connectionLabel, printerAddress, stateLabel } from '../format';
+  import { COMMAND_VERIFICATION_FAILED, connectionLabel, printerAddress, stateLabel } from '../format';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
   const printer = $derived(snapshot.printer);
@@ -16,7 +16,11 @@
   const errors = $derived(
     [snapshot.telemetry.print_error, ...(snapshot.telemetry.hms_codes ?? [])]
       .filter((value): value is number => typeof value === 'number' && value !== 0)
-      .map((value) => `0x${value.toString(16)}`)
+      .map((value) =>
+        value === COMMAND_VERIFICATION_FAILED
+          ? `0x${value.toString(16)} (${t('printers.error_command_verification')})`
+          : `0x${value.toString(16)}`,
+      )
       .join(', '),
   );
 </script>

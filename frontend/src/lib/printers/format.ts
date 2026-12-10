@@ -117,6 +117,22 @@ export function canJog(snapshot: PrinterSnapshot | undefined): boolean {
   return !isPrinting(snapshot) && snapshot.connection === 'connected';
 }
 
+/** Код Bambu «MQTT command verification failed» (HMS 0500-0500-0001-0007). */
+export const COMMAND_VERIFICATION_FAILED = 0x10007;
+
+/**
+ * Принтер отклонил управляющую команду: прошивка Bambu с проверкой подписи
+ * принимает команды сторонних программ только в режиме LAN + Developer Mode.
+ */
+export function commandsRejected(snapshot: PrinterSnapshot | undefined): boolean {
+  const telemetry = snapshot?.telemetry;
+  if (!telemetry) return false;
+  return (
+    telemetry.print_error === COMMAND_VERIFICATION_FAILED ||
+    (telemetry.hms_codes ?? []).includes(COMMAND_VERIFICATION_FAILED)
+  );
+}
+
 /** Есть ли данные для управления печатью. */
 export function canControl(snapshot: PrinterSnapshot | undefined): boolean {
   return Boolean(snapshot?.capabilities.controls) && snapshot?.connection === 'connected';

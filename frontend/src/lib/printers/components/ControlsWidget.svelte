@@ -15,7 +15,7 @@
   import { untrack } from 'svelte';
 
   import { activeSpeedPreset, homeCommand, jogCommand, normalizeStep, SPEED_PRESETS } from '../controls';
-  import { canControl, canJog, isPrinting } from '../format';
+  import { canControl, canJog, commandsRejected, isPrinting } from '../format';
 
   let {
     snapshot,
@@ -170,6 +170,12 @@
   </div>
   {#if confirming}
     <p class="ctl__warning" role="alert">{t('printers.control_emergency_hint')}</p>
+  {/if}
+  {#if commandsRejected(snapshot)}
+    <div class="ctl__rejected" role="alert">
+      <strong>{t('printers.commands_rejected_title')}</strong>
+      <span>{t('printers.commands_rejected_hint')}</span>
+    </div>
   {/if}
 
   <section class="ctl__section" aria-labelledby="ctl-step">
@@ -541,6 +547,23 @@
   :disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+
+  .ctl__rejected {
+    display: grid;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--pp-radius-sm);
+    background: color-mix(in srgb, var(--pp-danger) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pp-danger) 40%, transparent);
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--pp-ink-muted);
+  }
+
+  .ctl__rejected strong {
+    color: var(--pp-danger);
+    font-size: 12px;
   }
 
   .ctl__warning {
