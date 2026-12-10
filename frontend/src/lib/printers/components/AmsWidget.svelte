@@ -1,14 +1,19 @@
 <script lang="ts">
   import { amsImportHref } from '$app/router';
-  import { sendPrinterCommand } from '$lib/api/client';
+  import { untrack } from 'svelte';
+
+  import { getAmsImportPlan, sendPrinterCommand } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
+  import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
 
   import {
     bays,
     catalogFor,
     changeCommand,
+    changeFinished,
+    dryness,
     isLoaded,
     trayColor,
     type AmsBay,
@@ -30,6 +35,45 @@
   let error = $state('');
 
   const focused = $derived(list.find((bay) => bay.key === openKey) ?? null);
+  const dry = $derived(dryness(unit?.humidity ?? null));
+
+  // Привязки слотов к складу: читаются один раз на принтер, а не на каждый отчёт.
+  const printerId = $derived(snapshot.printer.id);
+  let links = $state(new Map<string, string>());
+  $effect(() => {
+    const id = printerId;
+    untrack(() => {
+      if (!spoolsState.loaded) void loadSpools();
+    });
+    getAmsImportPlan(id)
+      .then((plan) => {
+        links = new Map(
+          plan.trays.flatMap((tray) =>
+            tray.linked_spool_id ? [[`${tray.ams_unit}-${tray.slot}`, tray.linked_spool_id] as const] : [],
+          ),
+        );
+      })
+      .catch(() => undefined);
+  });
+  const cardFor = (bay: AmsBay) => catalogFor(bay, links, spoolsState.items);
+
+  /** Идущая загрузка или выгрузка: окно слота остаётся открытым до подтверждения принтером. */
+  const CHANGE_TIMEOUT_MS = 3 * 60_000;
+  let changing = $state<{ bay: AmsBay; action: 'load' | 'unload'; since: number } | null>(null);
+  $effect(() => {
+    const current = changing;
+    if (!current) return;
+    if (changeFinished(current.action, current.bay, units)) {
+      changing = null;
+      close();
+      return;
+    }
+    const timer = setTimeout(() => {
+      changing = null;
+      error = t('printers.ams_change_timeout');
+    }, CHANGE_TIMEOUT_MS - (Date.now() - current.since));
+    return () => clearTimeout(timer);
+  });
 
   function open(bay: AmsBay): void {
     openKey = bay.key;
@@ -37,6 +81,7 @@
   }
 
   function close(): void {
+    if (changing) return;
     openKey = null;
     error = '';
   }
@@ -47,7 +92,7 @@
     error = '';
     try {
       await sendPrinterCommand(snapshot.printer.id, changeCommand(bay, action));
-      close();
+      changing = { bay, action, since: Date.now() };
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -114,8 +159,19 @@
         <span class="pp-label">AMS {unit.index + 1}</span>
       {/if}
       <span class="ams__meta">
-        {t('printers.ams_humidity')} {unit.humidity === null ? '—' : `${unit.humidity} %`}
-        · {unit.temperature === null ? '—' : `${unit.temperature.toFixed(1)} °C`}
+        {#if dry}
+          <span
+            class="dry dry--{dry.tone}"
+            role="img"
+            aria-label={t('printers.ams_dryness', { level: dry.level })}
+            title={t('printers.ams_dryness', { level: dry.level })}
+          >
+            {#each [1, 2, 3, 4, 5] as step (step)}<i class:is-on={step <= dry.level}></i>{/each}
+          </span>
+        {:else}
+          {t('printers.ams_humidity')} —
+        {/if}
+        <span>{unit.temperature === null ? '—' : `${unit.temperature.toFixed(1)} °C`}</span>
       </span>
       <a class="ams__import" href={amsImportHref(snapshot.printer.id)}>
         {t('printers.ams_import')}
@@ -127,6 +183,7 @@
       <ul class="ams__bays">
         {#each list as bay (bay.key)}
           {@const active = bay.tray?.active === true}
+          {@const linked = cardFor(bay)}
           <li class="bay" class:is-active={active} class:is-empty={!isLoaded(bay)}>
             <button
               type="button"
@@ -140,9 +197,13 @@
               {@render reel(bay, false)}
             </button>
             <span class="bay__label">
-              <span class="bay__material">{bay.tray?.material ?? '—'}</span>
+              <span class="bay__material">{isLoaded(bay) ? (bay.tray?.material ?? '?') : t('printers.ams_slot_empty')}</span>
               <span class="bay__remain">
-                {bay.tray?.remaining_percent == null ? '—' : percent(bay.tray.remaining_percent)}
+                {#if linked.status === 'linked' && linked.remainingGrams !== null}
+                  {linked.remainingGrams} {t('unit.grams')}
+                {:else}
+                  {bay.tray?.remaining_percent == null ? '—' : percent(bay.tray.remaining_percent)}
+                {/if}
               </span>
             </span>
             <span class="bay__port" aria-hidden="true"></span>
@@ -152,7 +213,7 @@
       <span class="ams__rail" aria-hidden="true"></span>
 
       {#if focused}
-        {@const card = catalogFor(focused)}
+        {@const card = cardFor(focused)}
         {@const active = focused.tray?.active === true}
         <div class="detail" role="dialog" aria-label="{t('printers.ams_slot')} {focused.slot + 1}">
           <div class="detail__reel">{@render reel(focused, true)}</div>
@@ -176,7 +237,15 @@
             {#if card.status === 'pending'}
               <p class="detail__stub">{t('printers.ams_catalog_pending')}</p>
             {:else}
-              <p class="detail__catalog">{card.manufacturer} · {card.name}</p>
+              <p class="detail__catalog">
+                {card.manufacturer} · {card.name}
+                {#if card.remainingGrams !== null}<span> · {card.remainingGrams} {t('unit.grams')}</span>{/if}
+              </p>
+            {/if}
+            {#if changing}
+              <p class="detail__progress" role="status">
+                {t(changing.action === 'load' ? 'printers.ams_loading' : 'printers.ams_unloading')}
+              </p>
             {/if}
 
             <div class="detail__actions">
@@ -184,18 +253,18 @@
                   <button
                     type="button"
                     class="action"
-                    disabled={!canChange || busy}
+                    disabled={!canChange || busy || changing !== null}
                     onclick={() => change(focused, 'unload')}>{t('printers.ams_unload')}</button
                   >
                 {:else}
                   <button
                     type="button"
                     class="action action--primary"
-                    disabled={!canChange || busy || !isLoaded(focused)}
+                    disabled={!canChange || busy || changing !== null || !isLoaded(focused)}
                     onclick={() => change(focused, 'load')}>{t('printers.ams_load')}</button
                   >
                 {/if}
-                <button type="button" class="action" onclick={close}>
+                <button type="button" class="action" disabled={changing !== null} onclick={close}>
                   {t('printers.ams_close')}
                 </button>
               </div>
@@ -234,6 +303,50 @@
     letter-spacing: 0.04em;
     color: var(--pp-ink-muted);
     font-variant-numeric: tabular-nums;
+  }
+
+  .ams__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Шкала сухости: пять делений, цвет — смысловой (сухо / норма / влажно). */
+  .dry {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .dry i {
+    width: 5px;
+    height: 10px;
+    border-radius: 1px;
+    background: var(--pp-line-strong);
+  }
+
+  .dry--dry i.is-on {
+    background: var(--pp-success);
+  }
+
+  .dry--ok i.is-on {
+    background: var(--pp-warning);
+  }
+
+  .dry--wet i.is-on {
+    background: var(--pp-danger);
+  }
+
+  .detail__progress {
+    margin: 0;
+    font-size: 13px;
+    color: var(--pp-accent);
+    animation: ams-pulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes ams-pulse {
+    50% {
+      opacity: 0.45;
+    }
   }
 
   .ams__import {

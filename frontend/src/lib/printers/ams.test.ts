@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AmsUnit } from '$lib/api/printers';
 
-import { bays, catalogFor, changeCommand, isLoaded, trayColor } from './ams';
+import { bays, catalogFor, changeCommand, changeFinished, dryness, isLoaded, trayColor } from './ams';
+import type { Spool } from '$lib/api/types';
 
 const unit: AmsUnit = {
   index: 1,
@@ -38,6 +39,30 @@ describe('ams', () => {
   });
 
   it('карточка склада пока в разработке', () => {
-    expect(catalogFor(bays(unit)[0]!)).toEqual({ status: 'pending' });
+    const spool = { id: 's1', manufacturer: 'Bambu', name: 'PLA Basic', remaining_weight_g: 640, note: null } as Spool;
+    expect(catalogFor(bays(unit)[0]!, new Map(), [spool])).toEqual({ status: 'pending' });
+    expect(catalogFor(bays(unit)[0]!, new Map([[bays(unit)[0]!.key, 's1']]), [spool])).toMatchObject({
+      status: 'linked',
+      name: 'PLA Basic',
+      remainingGrams: 640,
+    });
+  });
+
+  it('maps the humidity level to a dryness scale', () => {
+    expect(dryness(5)).toEqual({ level: 5, tone: 'dry' });
+    expect(dryness(3)?.tone).toBe('ok');
+    expect(dryness(1)?.tone).toBe('wet');
+    expect(dryness(null)).toBeNull();
+    expect(dryness(0)).toBeNull();
+  });
+
+  it('knows when load and unload have finished', () => {
+    const bay = bays(unit)[2]!;
+    const loaded = [{ ...unit, trays: unit.trays.map((tray) => ({ ...tray, active: tray.slot === 2 })) }];
+    const idle = [{ ...unit, trays: unit.trays.map((tray) => ({ ...tray, active: false })) }];
+    expect(changeFinished('load', bay, loaded)).toBe(true);
+    expect(changeFinished('load', bay, idle)).toBe(false);
+    expect(changeFinished('unload', bay, idle)).toBe(true);
+    expect(changeFinished('unload', bay, loaded)).toBe(false);
   });
 });

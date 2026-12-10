@@ -8,6 +8,7 @@
  * достаточно заменить `catalogFor`: разметка виджета от этого не меняется.
  */
 
+import type { Spool } from '$lib/api/types';
 import type { AmsTray, AmsUnit, PrinterCommand } from '$lib/api/printers';
 
 import { amsChangeCelsius } from './presets';
@@ -49,14 +50,40 @@ export function isLoaded(bay: AmsBay): boolean {
   return bay.tray !== null && (bay.tray.material !== null || bay.tray.color !== null);
 }
 
+/** Карточка склада для отсека по привязкам слот → катушка (`unit-slot` → id). */
+export function catalogFor(
+  bay: AmsBay,
+  links: ReadonlyMap<string, string>,
+  spools: readonly Spool[],
+): CatalogCard {
+  const id = links.get(bay.key);
+  const spool = id ? spools.find((entry) => entry.id === id) : undefined;
+  if (!spool) return { status: 'pending' };
+  return {
+    status: 'linked',
+    manufacturer: spool.manufacturer,
+    name: spool.name,
+    remainingGrams: spool.remaining_weight_g,
+    note: spool.note,
+  };
+}
+
 /**
- * Карточка склада для отсека.
+ * Уровень влажности AMS (1–5) как шкала сухости.
  *
- * shortcut: связи слота AMS с катушкой склада ещё нет — всегда `pending`;
- * заменить запросом к складу, когда появится привязка.
+ * shortcut: по сообщениям сообщества, больше — суше (5 — сухо); официально
+ * не задокументировано — сверить на реальном AMS и при необходимости развернуть.
  */
-export function catalogFor(_bay: AmsBay): CatalogCard {
-  return { status: 'pending' };
+export function dryness(level: number | null): { level: number; tone: 'dry' | 'ok' | 'wet' } | null {
+  if (level === null || level < 1 || level > 5) return null;
+  return { level, tone: level >= 4 ? 'dry' : level === 3 ? 'ok' : 'wet' };
+}
+
+/** Закончилась ли загрузка или выгрузка: по флагу активного трея в телеметрии. */
+export function changeFinished(action: 'load' | 'unload', bay: AmsBay, units: readonly AmsUnit[]): boolean {
+  const trays = units.flatMap((unit) => unit.trays.map((tray) => ({ unit: unit.index, tray })));
+  if (action === 'unload') return !trays.some(({ tray }) => tray.active);
+  return trays.some(({ unit, tray }) => unit === bay.unit && tray.slot === bay.slot && tray.active);
 }
 
 /** Команда подачи или выгрузки материала для отсека. */
