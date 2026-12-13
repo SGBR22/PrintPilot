@@ -109,7 +109,10 @@ pub(crate) async fn discover(
         for item in items {
             let Some(name) = item.as_str() else { continue };
             if let Some(macro_name) = name.strip_prefix("gcode_macro ") {
-                profile.macros.push(macro_name.trim().to_owned());
+                // Klipper регистрирует команду макроса заглавными буквами, даже
+                // если секция в конфигурации написана строчными:
+                // https://github.com/Klipper3d/klipper/blob/master/klippy/extras/gcode_macro.py
+                profile.macros.push(macro_name.trim().to_ascii_uppercase());
             } else if let Some(sensor) = name.strip_prefix("temperature_sensor ") {
                 let sensor = sensor.trim();
                 if sensor.to_ascii_lowercase().contains("chamber")
@@ -194,10 +197,9 @@ pub(crate) async fn discover(
             .pointer("/result/webcams")
             .and_then(Value::as_array)
             .and_then(|webcams| {
-                webcams.iter().find_map(|webcam| {
-                    let url = webcam.get("snapshot_url")?.as_str()?;
-                    same_host(url, row).then(|| url.to_owned())
-                })
+                webcams
+                    .iter()
+                    .find_map(|webcam| camera_url(webcam.get("snapshot_url")?.as_str()?, row))
             });
     }
     Ok(profile)
@@ -472,7 +474,16 @@ pub(crate) async fn command(
     if let Some(key) = api_key {
         request = request.header("X-Api-Key", key);
     }
-    let response = request.send().await.map_err(http_error)?;
+    let response = match request.send().await {
+        Ok(response) => response,
+        // Moonraker отвечает только после выполнения скрипта: парковка и макросы
+        // дольше таймаута. Если сервер на связи, команда принята и ещё идёт.
+        Err(error) if error.is_timeout() => {
+            get_json(client, &format!("{base}/server/info"), api_key).await?;
+            return Ok(());
+        }
+        Err(error) => return Err(http_error(error)),
+    };
     match response.status() {
         status if status.is_success() => Ok(()),
         StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => Err(PrinterError::Invalid),
@@ -602,6 +613,23 @@ fn http_error(error: reqwest::Error) -> PrinterError {
     } else {
         PrinterError::Network
     }
+}
+
+/// Полный адрес снимка камеры, если он ведёт на сам принтер.
+///
+/// Moonraker разрешает и путь относительно хоста (`/webcam/?action=snapshot`):
+/// его раздаёт веб-сервер принтера на порту 80, а не порт API.
+/// <https://github.com/Arksine/moonraker/blob/master/docs/external_api/webcams.md>
+fn camera_url(url: &str, row: &Registration) -> Option<String> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let address = row.printer.connection.address()?;
+    let mut root = Url::parse("http://localhost/").ok()?;
+    root.set_ip_host(address).ok()?;
+    let full = root.join(url).ok()?.to_string();
+    same_host(&full, row).then_some(full)
 }
 
 /// Совпадает ли хост URL с адресом зарегистрированного принтера.
@@ -775,6 +803,88 @@ mod tests {
         assert!(!same_host("http://user@192.168.1.30/snapshot", &row));
         assert!(!same_host("rtsp://192.168.1.30/stream", &row));
         assert!(!same_host("not a url", &row));
+    }
+
+    #[test]
+    fn relative_camera_url_points_to_the_printer() {
+        let row = registration(PrinterProtocol::Klipper);
+        assert_eq!(
+            camera_url("/webcam/?action=snapshot", &row).as_deref(),
+            Some("http://192.168.1.30/webcam/?action=snapshot")
+        );
+        assert_eq!(
+            camera_url("http://192.168.1.30:8080/?action=snapshot", &row).as_deref(),
+            Some("http://192.168.1.30:8080/?action=snapshot")
+        );
+        assert_eq!(camera_url("", &row), None);
+        assert_eq!(camera_url("//192.168.1.31/snapshot", &row), None);
+    }
+
+    async fn moonraker(router: axum::Router) -> Registration {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let endpoint = listener.local_addr().expect("address");
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let mut row = registration(PrinterProtocol::Klipper);
+        row.printer.connection = PrinterConnection::Local {
+            address: endpoint.ip(),
+            protocol: PrinterProtocol::Klipper,
+            port: Some(endpoint.port()),
+        };
+        row
+    }
+
+    #[tokio::test]
+    async fn lowercase_macros_are_listed_by_their_command_name() {
+        use axum::{Json, routing::get};
+        let router = axum::Router::new()
+            .route("/server/info", get(|| async { Json(json!({})) }))
+            .route(
+                "/printer/objects/list",
+                get(|| async { Json(json!({"result": {"objects": ["gcode_macro print_start"]}})) }),
+            );
+        let row = moonraker(router).await;
+        let profile = discover(&client().expect("client"), &row, None)
+            .await
+            .expect("profile");
+        assert_eq!(profile.macros, ["PRINT_START"]);
+    }
+
+    #[tokio::test]
+    async fn long_script_is_accepted_only_while_moonraker_responds() {
+        use axum::{
+            Json,
+            routing::{get, post},
+        };
+        let slow = || {
+            post(|| async {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            })
+        };
+        let client = Client::builder()
+            .timeout(Duration::from_millis(300))
+            .no_proxy()
+            .build()
+            .expect("client");
+        let profile = Profile::default();
+
+        let alive = axum::Router::new()
+            .route("/printer/gcode/script", slow())
+            .route("/server/info", get(|| async { Json(json!({})) }));
+        let row = moonraker(alive).await;
+        command(&client, &row, None, &profile, &PrinterCommand::Home)
+            .await
+            .expect("still running");
+
+        let silent = axum::Router::new()
+            .route("/printer/gcode/script", slow())
+            .route("/server/info", get(std::future::pending::<()>));
+        let row = moonraker(silent).await;
+        assert!(matches!(
+            command(&client, &row, None, &profile, &PrinterCommand::Home).await,
+            Err(PrinterError::Timeout)
+        ));
     }
 
     #[test]

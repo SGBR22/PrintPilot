@@ -13,7 +13,7 @@
 use std::process::ExitCode;
 use std::sync::Mutex;
 
-use pp_app::{Core, CoreConfig, bootstrap};
+use pp_app::{AppPaths, Core, CoreConfig, bootstrap};
 use serde::Serialize;
 use tauri::{Manager, RunEvent};
 
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("PrintPilot Studio: не удалось создать runtime: {error}");
+            report_startup_failure(&format!("не удалось создать runtime: {error}"));
             return ExitCode::FAILURE;
         }
     };
@@ -60,7 +60,7 @@ fn main() -> ExitCode {
     let core = match runtime.block_on(bootstrap(config)) {
         Ok(core) => core,
         Err(error) => {
-            eprintln!("PrintPilot Studio: ядро не запустилось: {error}");
+            report_startup_failure(&format!("ядро не запустилось: {error}"));
             return ExitCode::FAILURE;
         }
     };
@@ -86,7 +86,7 @@ fn main() -> ExitCode {
     let app = match app {
         Ok(app) => app,
         Err(error) => {
-            eprintln!("PrintPilot Studio: оболочка не собралась: {error}");
+            report_startup_failure(&format!("оболочка не собралась: {error}"));
             return ExitCode::FAILURE;
         }
     };
@@ -98,6 +98,19 @@ fn main() -> ExitCode {
     });
 
     ExitCode::SUCCESS
+}
+
+/// Показывает причину сбоя запуска: у оконной сборки Windows консоли нет.
+fn report_startup_failure(reason: &str) {
+    eprintln!("PrintPilot Studio: {reason}");
+    let logs = AppPaths::resolve()
+        .map(|paths| format!("\n\nЖурнал: {}", paths.log_dir_display()))
+        .unwrap_or_default();
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("PrintPilot Studio")
+        .set_description(format!("Приложение не запустилось: {reason}{logs}"))
+        .show();
 }
 
 /// Останавливает ядро ровно один раз; повторные вызовы — no-op.

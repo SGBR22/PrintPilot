@@ -5,6 +5,8 @@
 //! живут в `pp-domain`, SQL — в `pp-store`; здесь только оркестрация сценария
 //! и журнал событий.
 
+use std::collections::HashSet;
+
 use pp_domain::printers::AmsState;
 use pp_domain::{
     AmsImportAction, AmsImportDecision, AmsSpoolLink, AmsTrayImport, DomainError, Spool,
@@ -67,7 +69,9 @@ impl AmsSyncService {
     ) -> Result<AmsImportView, ServiceError> {
         let refreshed = self.refresh_weights(printer_id, ams).await?;
         let links = ams_links::list_for_printer(&self.pool, printer_id).await?;
-        let all_spools = spools::list(&self.pool).await?;
+        let elsewhere = self.linked_elsewhere(printer_id).await?;
+        let mut all_spools = spools::list(&self.pool).await?;
+        all_spools.retain(|spool| !elsewhere.contains(&spool.id));
 
         let trays = plan_ams_import(ams, &all_spools, &links);
         Ok(AmsImportView {
@@ -75,6 +79,16 @@ impl AmsSyncService {
             trays,
             refreshed_weights: refreshed,
         })
+    }
+
+    /// Катушки, занятые слотами других принтеров.
+    async fn linked_elsewhere(&self, printer_id: &str) -> Result<HashSet<String>, ServiceError> {
+        Ok(ams_links::list(&self.pool)
+            .await?
+            .into_iter()
+            .filter(|link| link.printer_id != printer_id)
+            .map(|link| link.spool_id)
+            .collect())
     }
 
     /// Списывает остаток привязанных катушек по телеметрии AMS.
@@ -136,6 +150,7 @@ impl AmsSyncService {
         decisions: Vec<AmsImportDecision>,
     ) -> Result<AmsImportResultView, ServiceError> {
         let mut links = ams_links::list_for_printer(&self.pool, printer_id).await?;
+        let elsewhere = self.linked_elsewhere(printer_id).await?;
         // Всё подтверждение — одна транзакция: ошибка в любом решении
         // откатывает уже записанные катушки и привязки.
         let mut tx = self
@@ -208,6 +223,14 @@ impl AmsSyncService {
                             reason: "is required for action `link_existing`".to_owned(),
                         }));
                     };
+                    if elsewhere.contains(&spool_id) {
+                        return Err(ServiceError::Domain(DomainError::InvalidAmsLink {
+                            field: "spool_id",
+                            reason: format!(
+                                "spool `{spool_id}` is already linked to another printer"
+                            ),
+                        }));
+                    }
                     let exists = spools::get(&self.pool, &spool_id).await?.is_some();
                     check_decision(decision, &links, exists)?;
                     let link = AmsSpoolLink::create(

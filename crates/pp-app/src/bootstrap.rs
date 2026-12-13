@@ -62,7 +62,7 @@ pub struct Core {
     server: JoinHandle<()>,
     pool: SqlitePool,
     printers: pp_service::printers::PrinterService,
-    _log_guard: LogGuard,
+    _log_guard: Option<LogGuard>,
 }
 
 impl fmt::Debug for Core {
@@ -144,6 +144,20 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
 
     let log_guard = logging::init(&paths.log_dir, &config.log_filter)?;
 
+    match start(config, paths).await {
+        Ok(mut core) => {
+            core._log_guard = Some(log_guard);
+            Ok(core)
+        }
+        Err(error) => {
+            error!(%error, "core failed to start");
+            Err(error)
+        }
+    }
+}
+
+/// Запуск после включения журнала: любая ошибка отсюда попадает в файл.
+async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     let pool = pp_store::connect(&paths.db_path).await?;
     let migration_report = pp_store::migrate(&pool).await?;
     let seeded = settings::seed_defaults(&pool, &Settings::default()).await?;
@@ -261,7 +275,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
         server,
         pool,
         printers,
-        _log_guard: log_guard,
+        _log_guard: None,
     })
 }
 

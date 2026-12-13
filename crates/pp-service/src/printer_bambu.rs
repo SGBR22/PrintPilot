@@ -32,6 +32,12 @@ pub(crate) const CAMERA_PORT: u16 = 6000;
 /// Верхняя граница кадра: защита от подмены длины в заголовке.
 const CAMERA_FRAME_MAX_BYTES: usize = 8 * 1024 * 1024;
 
+/// Порт MQTT принтера и облака.
+const MQTT_PORT: u16 = 8883;
+
+/// Сколько ждать быструю отправку аварийной остановки через живой канал.
+const EMERGENCY_FAST_PATH: Duration = Duration::from_secs(1);
+
 /// Сколько ждать подтверждения команды от брокера.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -771,10 +777,12 @@ fn tray_color(value: Option<&str>) -> Option<String> {
     if raw.len() < 6 || !raw.as_bytes()[..6].iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    let rgb = &raw[..6];
-    if rgb.eq_ignore_ascii_case("000000") {
+    // Полностью прозрачный `00000000` — пустой слот; непрозрачный чёрный
+    // (`000000FF`) — настоящий цвет.
+    if raw == "00000000" {
         return None;
     }
+    let rgb = &raw[..6];
     Some(format!("#{}", rgb.to_ascii_uppercase()))
 }
 
@@ -785,7 +793,7 @@ pub(crate) async fn command(
     command: &PrinterCommand,
 ) -> Result<(), PrinterError> {
     let payload = payload(command)?;
-    publish(row, secret, payload, true).await
+    publish(row, secret, MQTT_PORT, payload, None).await
 }
 
 /// Отправляет команду через живой канал телеметрии.
@@ -793,35 +801,39 @@ pub(crate) async fn command_via(link: &Link, command: &PrinterCommand) -> Result
     link.send(&payload(command)?).await
 }
 
-/// Публикует одно сообщение в топик запросов принтера.
+/// Публикует сообщение в топик запросов принтера и ждёт подтверждения.
 ///
-/// `wait_ack` выключен для аварийных кадров: прошивка может оборвать связь
-/// раньше, чем придёт подтверждение, и ждать его бессмысленно.
+/// `then` уходит следом без подтверждения, но только после записи в сокет:
+/// прошивка может оборвать связь раньше, чем ответит на аварийный кадр.
 async fn publish(
     row: &Registration,
     secret: String,
+    port: u16,
     payload: Value,
-    wait_ack: bool,
+    mut then: Option<Value>,
 ) -> Result<(), PrinterError> {
-    let (options, _, request_topic) = options(row, secret, 8883)?;
+    let (options, _, request_topic) = options(row, secret, port)?;
     let (client, mut events) = AsyncClient::new(options, 8);
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
-    let mut sent = false;
+    let mut last_queued = false;
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => return Err(PrinterError::Timeout),
             event = events.poll() => {
                 match event.map_err(mqtt_error)? {
                     Event::Incoming(Incoming::ConnAck(_)) => {
-                        let qos = if wait_ack { QoS::AtLeastOnce } else { QoS::AtMostOnce };
                         client
-                            .try_publish(&request_topic, qos, false, payload.to_string())
+                            .try_publish(&request_topic, QoS::AtLeastOnce, false, payload.to_string())
                             .map_err(|_| PrinterError::Network)?;
-                        sent = true;
-                        if !wait_ack { return Ok(()); }
                     }
-                    Event::Incoming(Incoming::PubAck(_)) if sent => return Ok(()),
-                    Event::Outgoing(Outgoing::Disconnect) if sent => return Ok(()),
+                    Event::Incoming(Incoming::PubAck(_)) => {
+                        let Some(last) = then.take() else { return Ok(()) };
+                        client
+                            .try_publish(&request_topic, QoS::AtMostOnce, false, last.to_string())
+                            .map_err(|_| PrinterError::Network)?;
+                        last_queued = true;
+                    }
+                    Event::Outgoing(Outgoing::Publish(_)) if last_queued => return Ok(()),
                     _ => {}
                 }
             }
@@ -834,10 +846,22 @@ async fn publish(
 /// Не проходит через общий мьютекс команд и не выключает вентиляторы:
 /// при аварии важнее не ждать очереди и не менять охлаждение вслепую.
 /// M112 на Bambu — best-effort, физический выключатель надёжнее.
+///
+/// Ошибка чтения секрета приходит внутрь: живой канал уже авторизован, и
+/// недоступное хранилище не должно помешать быстрой отправке.
 pub(crate) async fn emergency_stop(
     row: &Registration,
-    secret: String,
+    secret: Result<String, PrinterError>,
     link: Option<&Link>,
+) -> Result<(), PrinterError> {
+    emergency_stop_at(row, secret, link, MQTT_PORT).await
+}
+
+async fn emergency_stop_at(
+    row: &Registration,
+    secret: Result<String, PrinterError>,
+    link: Option<&Link>,
+    port: u16,
 ) -> Result<(), PrinterError> {
     let stop = json!({"print": {"sequence_id": "0", "command": "stop"}});
     let halt = json!({"print": {
@@ -845,15 +869,17 @@ pub(crate) async fn emergency_stop(
         "command": "gcode_line",
         "param": "M104 S0\nM140 S0\nM112\n"
     }});
-    // Живой канал — самый быстрый путь; если его нет или кадр не принят,
-    // остановка уходит отдельным соединением, как раньше.
+    // Живой канал — самый быстрый путь, но он лишь ставит кадры в очередь:
+    // при незамеченном обрыве связи они не уйдут. Успехом считается только
+    // подтверждение по отдельному соединению.
     if let Some(link) = link {
-        if link.send(&stop).await.is_ok() && link.send(&halt).await.is_ok() {
-            return Ok(());
-        }
+        let _ = tokio::time::timeout(EMERGENCY_FAST_PATH, async {
+            link.send(&stop).await?;
+            link.send(&halt).await
+        })
+        .await;
     }
-    publish(row, secret.clone(), stop, true).await?;
-    publish(row, secret, halt, false).await
+    publish(row, secret?, port, stop, Some(halt)).await
 }
 
 /// Запрашивает LAN-код доступа по MQTT (работает и через облако).
@@ -1600,6 +1626,107 @@ mod tests {
         assert!(!ams.units[0].trays[0].active);
         assert_eq!(ams.units[1].trays[0].remaining_percent, Some(42));
         assert!(ams.units[1].trays[0].active, "tray_now=4 is unit 1 slot 0");
+    }
+
+    #[test]
+    fn black_filament_keeps_its_color() {
+        assert_eq!(tray_color(Some("000000FF")).as_deref(), Some("#000000"));
+        assert_eq!(tray_color(Some("00000000")), None);
+    }
+
+    fn local_row(port_owner: std::net::SocketAddr, pin: String) -> Registration {
+        Registration {
+            printer: Printer {
+                id: "printer".into(),
+                name: "Printer".into(),
+                serial: "TEST".into(),
+                model: None,
+                connection: PrinterConnection::Local {
+                    address: port_owner.ip(),
+                    protocol: PrinterProtocol::Bambu,
+                    port: None,
+                },
+            },
+            secret_ref: None,
+            tls_pin: Some(pin),
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_emergency_stop_is_not_reported_as_delivered() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let endpoint = listener.local_addr().expect("address");
+        drop(listener);
+        // Очередь живая, но её никто не отправляет — как при обрыве Wi-Fi.
+        let (client, _events) =
+            AsyncClient::new(MqttOptions::new("test", "127.0.0.1", endpoint.port()), 8);
+        let link = Link {
+            client,
+            request_topic: "device/TEST/request".into(),
+        };
+        let result = emergency_stop_at(
+            &local_row(endpoint, "a".repeat(64)),
+            Ok("testcode".into()),
+            Some(&link),
+            endpoint.port(),
+        )
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn emergency_stop_delivers_stop_and_halt() {
+        use rustls::{ServerConfig, pki_types::PrivatePkcs8KeyDer};
+
+        let pair =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).expect("certificate");
+        let cert = pair.cert.der().clone();
+        let pin = format!("{:x}", Sha256::digest(cert.as_ref()));
+        let server =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .expect("protocol")
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert],
+                    PrivatePkcs8KeyDer::from(pair.key_pair.serialize_der()).into(),
+                )
+                .expect("server certificate");
+        let acceptor = rumqttc::tokio_rustls::TlsAcceptor::from(Arc::new(server));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let endpoint = listener.local_addr().expect("address");
+        let broker = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("client");
+            let mut stream = acceptor.accept(socket).await.expect("TLS");
+            assert_eq!(read_packet(&mut stream).await.0, 0x10);
+            stream.write_all(&[0x20, 2, 0, 0]).await.expect("connack");
+            let (kind, stop) = read_packet(&mut stream).await;
+            assert_eq!(kind, 0x32, "stop asks for an acknowledgement");
+            assert!(stop.windows(6).any(|bytes| bytes == b"\"stop\""));
+            let id = 2 + "device/TEST/request".len();
+            stream
+                .write_all(&[0x40, 2, stop[id], stop[id + 1]])
+                .await
+                .expect("puback");
+            let (_, halt) = read_packet(&mut stream).await;
+            assert!(halt.windows(4).any(|bytes| bytes == b"M112"));
+        });
+        emergency_stop_at(
+            &local_row(endpoint, pin),
+            Ok("testcode".into()),
+            None,
+            endpoint.port(),
+        )
+        .await
+        .expect("delivered");
+        timeout(Duration::from_secs(5), broker)
+            .await
+            .expect("broker finishes")
+            .expect("broker");
     }
 
     #[test]
