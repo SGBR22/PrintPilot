@@ -48,7 +48,10 @@
   const motionDisabled = $derived(busy || !jogAllowed);
 
   async function send(command: PrinterCommand): Promise<void> {
-    if (busy) return;
+    // Аварийная остановка не ждёт ответа на предыдущую команду.
+    const emergency = command.command === 'emergency_stop';
+    if (busy && !emergency) return;
+    if (emergency) stopRepeat();
     busy = true;
     error = '';
     try {
@@ -148,7 +151,6 @@
       <button
         type="button"
         class="pill pill--danger is-armed"
-        disabled={busy}
         onclick={() => {
           confirming = false;
           void send({ command: 'emergency_stop' });
@@ -160,7 +162,7 @@
       <button
         type="button"
         class="pill pill--danger"
-        disabled={busy || !connected}
+        disabled={!connected}
         onclick={() => (confirming = true)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 1.5h5l4 4v5l-4 4h-5l-4-4v-5z M8 4.5v4.5 M8 11.2v.3" /></svg>

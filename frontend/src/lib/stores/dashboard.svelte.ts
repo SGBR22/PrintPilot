@@ -93,7 +93,7 @@ export function currentProfile(): DashboardProfile | undefined {
   return activeProfile(currentState());
 }
 
-/** Включает режим редактирования и запоминает снимок для отмены. */
+/** Включает режим редактирования: правки идут в черновик. */
 export function beginEdit(): void {
   if (dashboardState.snapshot) return;
   dashboardState.snapshot = cloneState(dashboardState.state);
@@ -102,9 +102,7 @@ export function beginEdit(): void {
 
 /** Отменяет все изменения режима редактирования. */
 export function cancelEdit(): void {
-  const snapshot = dashboardState.snapshot;
-  if (!snapshot) return;
-  dashboardState.state = snapshot;
+  // Правки живут только в черновике: сохранённая раскладка не менялась.
   dashboardState.snapshot = null;
   dashboardState.saveError = null;
 }

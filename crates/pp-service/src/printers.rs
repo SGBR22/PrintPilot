@@ -454,14 +454,17 @@ impl PrinterService {
             // Аварийный путь не ждёт очередь обычных команд и не трогает
             // вентиляторы: при аварии это решает прошивка.
             self.set_emergency(id);
-            let secret = self.secret(&row, None).await?;
+            let secret = self.secret(&row, None).await;
             let result = match &row.printer.connection {
                 PrinterConnection::Local {
                     protocol: PrinterProtocol::Klipper,
                     ..
-                } => klipper::emergency_stop(&self.http, &row, secret.as_deref()).await,
+                } => match secret {
+                    Ok(key) => klipper::emergency_stop(&self.http, &row, key.as_deref()).await,
+                    Err(error) => Err(error),
+                },
                 _ => {
-                    let secret = secret.ok_or(PrinterError::Authentication)?;
+                    let secret = secret.and_then(|s| s.ok_or(PrinterError::Authentication));
                     bambu::emergency_stop(&row, secret, self.link(id).as_ref()).await
                 }
             };

@@ -224,6 +224,32 @@ async fn confirm_link_existing_and_skip() {
 }
 
 #[tokio::test]
+async fn spool_linked_on_another_printer_is_not_offered() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    insert_printer(&fixture.pool, "p2", "SERIAL2").await;
+    let existing = Spool::create(spool_input("PLA Red", 500)).expect("spool");
+    spools::insert(&fixture.pool, &existing)
+        .await
+        .expect("insert");
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let state = ams(vec![unit(
+        0,
+        vec![tray(0, Some("PLA"), Some("#FF0000"), Some(80))],
+    )]);
+    let link = || vec![decision_link(0, 0, &existing.id)];
+    service.confirm("p1", &state, link()).await.expect("link");
+
+    let view = service.plan("p2", &state).await.expect("plan");
+    assert_eq!(view.trays[0].status, pp_domain::AmsTrayImportStatus::New);
+    let error = service
+        .confirm("p2", &state, link())
+        .await
+        .expect_err("spool is taken");
+    assert_eq!(error.code(), "validation_error");
+}
+
+#[tokio::test]
 async fn confirm_rejects_decision_for_absent_tray() {
     let fixture = fixture().await;
     insert_printer(&fixture.pool, "p1", "SERIAL1").await;

@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::DomainError;
-use crate::printers::AmsState;
+use crate::printers::{AmsState, AmsTray};
 use crate::spool::{MaterialType, Spool, SpoolInput, now_rfc3339};
 
 /// Производитель по умолчанию для катушек, импортируемых из AMS Bambu Lab.
@@ -399,11 +399,41 @@ pub fn check_decision(
     Ok(())
 }
 
+/// Может ли в трее стоять эта катушка. Неизвестные материал и цвет не спорят.
+// shortcut: замену на катушку того же материала и близкого цвета не видно; для этого
+// нужен `tray_uuid` метки Bambu в привязке.
+fn tray_holds(tray: &AmsTray, spool: &Spool) -> bool {
+    let material = tray
+        .material
+        .as_deref()
+        .map_or(MaterialType::Other, recognize_material);
+    let color = tray.color.as_deref().and_then(normalize_ams_color);
+    (material == MaterialType::Other || material == spool.material)
+        && color.is_none_or(|color| similar_color(&color, &spool.color_hex))
+}
+
+/// Близки ли цвета `#rrggbb`. Оттенок в карточке человек выбирает на глаз,
+/// поэтому небольшая разница ещё не означает другую катушку.
+fn similar_color(left: &str, right: &str) -> bool {
+    const MAX_CHANNEL_DIFF: u8 = 64;
+    let channel = |hex: &str, at: usize| {
+        hex.get(at..at + 2)
+            .and_then(|part| u8::from_str_radix(part, 16).ok())
+    };
+    [1, 3, 5]
+        .into_iter()
+        .all(|at| match (channel(left, at), channel(right, at)) {
+            (Some(a), Some(b)) => a.abs_diff(b) <= MAX_CHANNEL_DIFF,
+            _ => true,
+        })
+}
+
 /// Обновления остатков привязанных катушек по снимку AMS.
 ///
 /// Возвращает пары `(spool_id, новый остаток в граммах)`. Остаток только
 /// уменьшается: автоматика не накручивает пластик, который не учтён
-/// человеком. Треи без процента остатка пропускаются.
+/// человеком. Треи без процента остатка пропускаются, как и треи, где
+/// материал или цвет не совпали с привязанной катушкой: её заменили.
 #[must_use]
 pub fn linked_weight_updates(
     ams: &AmsState,
@@ -420,6 +450,9 @@ pub fn linked_weight_updates(
                 .and_then(|unit| unit.trays.iter().find(|t| t.slot == link.slot))?;
             let percent = tray.remaining_percent?;
             let spool = spools.iter().find(|spool| spool.id == link.spool_id)?;
+            if !tray_holds(tray, spool) {
+                return None;
+            }
             let target = grams_from_percent(spool.nominal_weight_g, percent);
             if target < spool.remaining_weight_g {
                 Some((spool.id.clone(), target))
@@ -433,7 +466,7 @@ pub fn linked_weight_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printers::{AmsTray, AmsUnit};
+    use crate::printers::AmsUnit;
 
     fn tray(slot: u8, material: Option<&str>, color: Option<&str>, percent: Option<u8>) -> AmsTray {
         AmsTray {
@@ -632,6 +665,39 @@ mod tests {
             spool_id: Some("s2".to_owned()),
         };
         assert!(check_decision(&decision, &links, true).is_ok());
+    }
+
+    #[test]
+    fn replaced_spool_does_not_drain_the_linked_one() {
+        let red = spool("s1", MaterialType::Pla, "#ff0000", 900);
+        let links = [AmsSpoolLink::create("p1", 0, 0, "s1")];
+        let updates = |material, color| {
+            let state = ams(vec![unit(
+                0,
+                vec![tray(0, Some(material), color, Some(20))],
+            )]);
+            linked_weight_updates(&state, &links, std::slice::from_ref(&red))
+        };
+        assert!(updates("PLA", Some("#0000FF")).is_empty());
+        assert!(updates("PETG", Some("#FF0000")).is_empty());
+        assert_eq!(
+            updates("PLA", Some("#FF0000")),
+            vec![("s1".to_owned(), 200)]
+        );
+    }
+
+    #[test]
+    fn slightly_different_card_color_keeps_deducting() {
+        let black = spool("s1", MaterialType::Pla, "#1a1a1a", 900);
+        let links = [AmsSpoolLink::create("p1", 0, 0, "s1")];
+        let state = ams(vec![unit(
+            0,
+            vec![tray(0, Some("PLA"), Some("#000000"), Some(20))],
+        )]);
+        assert_eq!(
+            linked_weight_updates(&state, &links, &[black]),
+            vec![("s1".to_owned(), 200)]
+        );
     }
 
     #[test]
