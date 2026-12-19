@@ -10,6 +10,28 @@ pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
 
+/// Пишет событие журнала, не прерывая сценарий: журнал — диагностика, и его
+/// сбой не должен отменять уже сохранённые данные (иначе повтор запроса
+/// создаст дубликат).
+pub(crate) async fn record_soft(
+    pool: &sqlx::SqlitePool,
+    kind: &str,
+    message: &str,
+    payload: &serde_json::Value,
+) {
+    if let Err(error) = pp_store::events::record(
+        pool,
+        pp_domain::EventLevel::Info,
+        kind,
+        message,
+        Some(payload),
+    )
+    .await
+    {
+        tracing::warn!(%error, kind, "event was not recorded");
+    }
+}
+
 /// Синхронизация AMS со складом катушек.
 pub mod ams_sync;
 

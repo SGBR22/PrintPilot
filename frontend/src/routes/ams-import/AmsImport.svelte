@@ -21,6 +21,7 @@
   import type { LocaleCode, SpoolInput } from '$lib/api/types';
   import { formatNumber } from '$lib/format';
   import { t } from '$lib/i18n';
+  import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
   import { materialLabel } from '$lib/spools/labels';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -60,9 +61,17 @@
     return `${tray.ams_unit}:${tray.slot}`;
   }
 
+  // В подзаголовке — имя принтера, а не его внутренний идентификатор.
+  const printerName = $derived(
+    printersState.snapshots.find((snapshot) => snapshot.printer.id === printerId)?.printer.name ??
+      printerId ??
+      '—',
+  );
+
   onMount(() => {
     printerId = parseAmsImportPrinterId(window.location.hash);
     void load();
+    return startPrinterStream();
   });
 
   async function load(): Promise<void> {
@@ -158,7 +167,7 @@
     <div>
       <h1>{t('amsImport.title')}</h1>
       <p class="subtitle">
-        {t('amsImport.subtitle').replace('{printer}', printerId ?? '—')}
+        {t('amsImport.subtitle').replace('{printer}', printerName)}
       </p>
     </div>
     {#if printerId}

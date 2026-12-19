@@ -5,7 +5,7 @@
 //! процент остатка: фронтенд не должен повторять эту арифметику.
 
 use pp_domain::{Spool, SpoolInput, percent_of};
-use pp_store::{events, spools};
+use pp_store::spools;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -105,22 +105,16 @@ impl SpoolService {
             "material": spool.material.as_str(),
             "remaining_weight_g": spool.remaining_weight_g,
         });
-        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
-        // иначе повтор запроса создаст дубликат.
-        if let Err(error) = events::record(
+        crate::record_soft(
             &self.pool,
-            pp_domain::EventLevel::Info,
             "spool_added",
             &format!(
                 "катушка добавлена: {} {} ({} г)",
                 spool.manufacturer, spool.name, spool.remaining_weight_g
             ),
-            Some(&payload),
+            &payload,
         )
-        .await
-        {
-            tracing::warn!(%error, "spool event was not recorded");
-        }
+        .await;
 
         info!(id = %spool.id, "spool added");
         Ok(SpoolView::from(spool))
@@ -144,22 +138,16 @@ impl SpoolService {
             "remaining_weight_g": updated.remaining_weight_g,
             "nominal_weight_g": updated.nominal_weight_g,
         });
-        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
-        // иначе повтор запроса создаст дубликат.
-        if let Err(error) = events::record(
+        crate::record_soft(
             &self.pool,
-            pp_domain::EventLevel::Info,
             "spool_updated",
             &format!(
                 "катушка изменена: {} {} ({} г)",
                 updated.manufacturer, updated.name, updated.remaining_weight_g
             ),
-            Some(&payload),
+            &payload,
         )
-        .await
-        {
-            tracing::warn!(%error, "spool event was not recorded");
-        }
+        .await;
 
         info!(id = %updated.id, "spool updated");
         Ok(SpoolView::from(updated))
@@ -175,19 +163,13 @@ impl SpoolService {
         }
 
         let payload = json!({ "id": current.id, "name": current.name });
-        // Журнал — диагностика: его сбой не должен отменять уже сохранённую катушку,
-        // иначе повтор запроса создаст дубликат.
-        if let Err(error) = events::record(
+        crate::record_soft(
             &self.pool,
-            pp_domain::EventLevel::Info,
             "spool_deleted",
             &format!("катушка удалена: {} {}", current.manufacturer, current.name),
-            Some(&payload),
+            &payload,
         )
-        .await
-        {
-            tracing::warn!(%error, "spool event was not recorded");
-        }
+        .await;
 
         info!(id = %current.id, "spool deleted");
         Ok(())

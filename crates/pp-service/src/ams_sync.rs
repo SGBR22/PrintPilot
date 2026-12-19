@@ -10,9 +10,9 @@ use std::collections::HashSet;
 use pp_domain::printers::AmsState;
 use pp_domain::{
     AmsImportAction, AmsImportDecision, AmsSpoolLink, AmsTrayImport, DomainError, Spool,
-    check_decision, linked_weight_updates, plan_ams_import,
+    check_decision, linked_weight_updates, plan_ams_import, replaced_links,
 };
-use pp_store::{ams_links, events, spools};
+use pp_store::{ams_links, spools};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -106,9 +106,44 @@ impl AmsSyncService {
             return Ok(0);
         }
         let all_spools = spools::list(&self.pool).await?;
+        // Заменённую в слоте катушку отвязываем, иначе её расход позже
+        // спишется со старой записи склада.
+        let replaced: Vec<AmsSpoolLink> = replaced_links(ams, &links, &all_spools)
+            .into_iter()
+            .cloned()
+            .collect();
+        for link in &replaced {
+            if ams_links::delete_by_slot(&self.pool, printer_id, link.ams_unit, link.slot).await? {
+                let payload = json!({
+                    "printer_id": printer_id,
+                    "spool_id": link.spool_id,
+                    "ams_unit": link.ams_unit,
+                    "slot": link.slot,
+                });
+                crate::record_soft(
+                    &self.pool,
+                    "ams_spool_replaced",
+                    "катушка в слоте AMS заменена: привязка снята, подтвердите импорт",
+                    &payload,
+                )
+                .await;
+            }
+        }
+        let links: Vec<AmsSpoolLink> = links
+            .into_iter()
+            .filter(|link| !replaced.contains(link))
+            .collect();
         let updates = linked_weight_updates(ams, &links, &all_spools);
+        let mut applied = 0;
         for (spool_id, remaining) in &updates {
-            ams_links::update_remaining(&self.pool, spool_id, *remaining, &now_rfc3339()).await?;
+            // Пишет только тот, кто реально уменьшил остаток: повторный или
+            // параллельный вызов с тем же снимком не удваивает списание.
+            if !ams_links::update_remaining(&self.pool, spool_id, *remaining, &now_rfc3339())
+                .await?
+            {
+                continue;
+            }
+            applied += 1;
             let before = all_spools
                 .iter()
                 .find(|spool| &spool.id == spool_id)
@@ -119,23 +154,18 @@ impl AmsSyncService {
                 "remaining_g": remaining,
                 "spent_g": before - remaining,
             });
-            // Журнал — диагностика: его сбой не отменяет уже сохранённое списание.
-            if let Err(error) = events::record(
+            crate::record_soft(
                 &self.pool,
-                pp_domain::EventLevel::Info,
                 "ams_usage",
                 &format!(
                     "списано по AMS: {} г, осталось {remaining} г",
                     before - remaining
                 ),
-                Some(&payload),
+                &payload,
             )
-            .await
-            {
-                tracing::warn!(%error, "ams usage event was not recorded");
-            }
+            .await;
         }
-        Ok(updates.len())
+        Ok(applied)
     }
 
     /// Применяет решения пользователя по предложенным треям.
@@ -254,11 +284,8 @@ impl AmsSyncService {
             "linked": linked.len(),
             "skipped": skipped,
         });
-        // Журнал — диагностика: его сбой не должен отменять уже сохранённые
-        // катушки и привязки.
-        if let Err(error) = events::record(
+        crate::record_soft(
             &self.pool,
-            pp_domain::EventLevel::Info,
             "ams_import",
             &format!(
                 "импорт из AMS: создано {}, привязано {}, пропущено {}",
@@ -266,12 +293,9 @@ impl AmsSyncService {
                 linked.len(),
                 skipped
             ),
-            Some(&payload),
+            &payload,
         )
-        .await
-        {
-            tracing::warn!(%error, "ams import event was not recorded");
-        }
+        .await;
 
         info!(printer = %printer_id, created = created.len(), linked = linked.len(), "ams import confirmed");
         Ok(AmsImportResultView {

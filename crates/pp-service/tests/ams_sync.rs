@@ -373,3 +373,74 @@ async fn unlink_frees_slot_and_keeps_spool() {
     let view = service.plan("p1", &state).await.expect("plan");
     assert_ne!(view.trays[0].status, pp_domain::AmsTrayImportStatus::Linked);
 }
+
+#[tokio::test]
+async fn concurrent_refresh_records_one_usage_event() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let full = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(100))])]);
+    service
+        .confirm(
+            "p1",
+            &full,
+            vec![decision_create(0, 0, spool_input("PLA", 1_000))],
+        )
+        .await
+        .expect("confirm");
+
+    // Фоновая задача и экран импорта видят один и тот же снимок одновременно.
+    let state = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(40))])]);
+    let (first, second) = tokio::join!(
+        service.refresh_weights("p1", &state),
+        service.refresh_weights("p1", &state)
+    );
+    assert_eq!(first.expect("first") + second.expect("second"), 1);
+
+    let events: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM app_events WHERE kind = 'ams_usage'")
+            .fetch_one(&fixture.pool)
+            .await
+            .expect("count");
+    assert_eq!(events, 1);
+}
+
+#[tokio::test]
+async fn replaced_spool_is_unlinked_not_charged() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let low = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(20))])]);
+    service
+        .confirm(
+            "p1",
+            &low,
+            vec![decision_create(0, 0, spool_input("Old", 200))],
+        )
+        .await
+        .expect("confirm");
+
+    // В слот поставили новую катушку того же цвета: AMS показывает 100 %.
+    let fresh = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(100))])]);
+    assert_eq!(
+        service
+            .refresh_weights("p1", &fresh)
+            .await
+            .expect("refresh"),
+        0
+    );
+    // Новая катушка расходуется — старая запись склада больше не трогается.
+    let used = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, Some(10))])]);
+    assert_eq!(
+        service.refresh_weights("p1", &used).await.expect("refresh"),
+        0
+    );
+
+    let old = spools::list(&fixture.pool)
+        .await
+        .expect("list")
+        .into_iter()
+        .find(|spool| spool.name == "Old")
+        .expect("old spool");
+    assert_eq!(old.remaining_weight_g, 200);
+}

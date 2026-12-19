@@ -1,0 +1,106 @@
+/**
+ * Декор палитры «Тушь»: киноварная печать у заголовка, круг энсо на фоне,
+ * волосяные линии и воздух. Только под `[data-palette='sumi']`.
+ */
+
+/* Печать-ханко рядом с заголовком: ставится с лёгким «ударом». */
+[data-palette='sumi'] :is(.pp-page__title, .pp-workspace__title)::after {
+  content: '';
+  display: inline-block;
+  width: 0.42em;
+  height: 0.42em;
+  margin-left: 0.35em;
+  vertical-align: 0.12em;
+  background: var(--pp-accent);
+  box-shadow: inset 0 0 0 2px var(--pp-accent), inset 0 0 0 3.5px var(--pp-surface);
+  transform: rotate(4deg);
+  animation: pp-sumi-stamp 380ms var(--pp-ease-out) 260ms both;
+}
+
+@keyframes pp-sumi-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(4deg) scale(1.8);
+  }
+}
+
+/* Надпись над заголовком — разрежённая, с тонкой чертой. */
+[data-palette='sumi'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label::before {
+  content: '';
+  display: inline-block;
+  width: 28px;
+  height: 1px;
+  margin-right: 12px;
+  vertical-align: 0.3em;
+  background: var(--pp-ink);
+}
+
+/* Круг энсо, написанный одним движением кисти, — в углу рабочей области. */
+[data-palette='sumi'] .workspace {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-palette='sumi'] .workspace > * {
+  position: relative;
+  z-index: 1;
+}
+
+[data-palette='sumi'] .workspace::after {
+  content: '';
+  position: absolute;
+  right: 40px;
+  bottom: 24px;
+  z-index: 0;
+  width: min(30vw, 360px);
+  aspect-ratio: 1;
+  pointer-events: none;
+  background: var(--pp-line);
+  -webkit-mask: var(--pp-sumi-enso) center / contain no-repeat;
+  mask: var(--pp-sumi-enso) center / contain no-repeat;
+  animation: pp-sumi-ink 1200ms var(--pp-ease-out) 150ms both;
+}
+
+[data-palette='sumi'] {
+  --pp-sumi-enso: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath d='M128 28C86 14 38 40 30 90s28 88 74 86 68-44 62-86c-4-26-20-44-38-52' stroke-width='13'/%3E%3Cpath d='M132 34c14 8 26 22 30 40' stroke-width='5' opacity='.7'/%3E%3Cpath d='M40 120c8 22 28 40 54 44' stroke-width='4' opacity='.5'/%3E%3C/svg%3E");
+}
+
+@keyframes pp-sumi-ink {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: scale(0.96) rotate(-6deg);
+  }
+}
+
+/* Меню: тонкие пункты, активный — красная черта слева. */
+[data-palette='sumi'] .sidebar .nav a {
+  font-weight: 300;
+  letter-spacing: 0.02em;
+}
+
+[data-palette='sumi'] .sidebar .nav a.active {
+  font-weight: 500;
+}
+
+[data-palette='sumi'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  background: var(--pp-ink);
+  border-color: var(--pp-ink);
+  color: var(--pp-ink-inverse);
+}
+
+[data-palette='sumi'] :is(.btn.btn[data-variant='solid'], button.add.add):hover:not(:disabled) {
+  background: var(--pp-accent);
+  border-color: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='sumi'] ::selection {
+  background: var(--pp-accent-soft);
+  color: var(--pp-ink);
+}
+
+[data-palette='sumi'] :focus-visible {
+  outline: 1px solid var(--pp-ink);
+  outline-offset: 4px;
+}

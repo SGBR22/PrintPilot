@@ -428,6 +428,47 @@ fn similar_color(left: &str, right: &str) -> bool {
         })
 }
 
+/// На сколько процентных пунктов AMS должен показать больше учтённого
+/// остатка, чтобы считать катушку в слоте заменённой: RFID-оценка шумит на
+/// несколько пунктов, свежая катушка даёт скачок вверх на десятки.
+pub const AMS_REPLACED_JUMP_PERCENT: i64 = 10;
+
+/// Привязки, чей слот теперь держит другую катушку того же материала и цвета.
+///
+/// Остаток привязанной катушки только уменьшается, поэтому новую катушку
+/// автоматика не видит, пока её процент не опустится ниже старого остатка, —
+/// а затем списывает со старой записи. Резкий рост процента — признак замены.
+#[must_use]
+pub fn replaced_links<'a>(
+    ams: &AmsState,
+    links: &'a [AmsSpoolLink],
+    spools: &[Spool],
+) -> Vec<&'a AmsSpoolLink> {
+    links
+        .iter()
+        .filter(|link| {
+            let Some(tray) = ams
+                .units
+                .iter()
+                .find(|unit| unit.index == link.ams_unit)
+                .and_then(|unit| unit.trays.iter().find(|t| t.slot == link.slot))
+            else {
+                return false;
+            };
+            let (Some(percent), Some(spool)) = (
+                tray.remaining_percent,
+                spools.iter().find(|spool| spool.id == link.spool_id),
+            ) else {
+                return false;
+            };
+            let jump = spool.nominal_weight_g * AMS_REPLACED_JUMP_PERCENT / 100;
+            tray_holds(tray, spool)
+                && grams_from_percent(spool.nominal_weight_g, percent)
+                    > spool.remaining_weight_g + jump
+        })
+        .collect()
+}
+
 /// Обновления остатков привязанных катушек по снимку AMS.
 ///
 /// Возвращает пары `(spool_id, новый остаток в граммах)`. Остаток только
@@ -719,5 +760,26 @@ mod tests {
 
         let updates = linked_weight_updates(&state, &links, &[spool_full, spool_half]);
         assert_eq!(updates, vec![("s2".to_owned(), 400)]);
+    }
+
+    #[test]
+    fn replaced_links_detect_jump_up_only() {
+        let low = spool("s1", MaterialType::Pla, "#ff0000", 200);
+        let near = spool("s2", MaterialType::Pla, "#ff0000", 500);
+        let links = [
+            AmsSpoolLink::create("p1", 0, 0, "s1"),
+            AmsSpoolLink::create("p1", 0, 1, "s2"),
+        ];
+        let state = ams(vec![unit(
+            0,
+            vec![
+                tray(0, Some("PLA"), None, Some(100)),
+                tray(1, Some("PLA"), None, Some(55)),
+            ],
+        )]);
+
+        let replaced = replaced_links(&state, &links, &[low, near]);
+        assert_eq!(replaced.len(), 1);
+        assert_eq!(replaced[0].spool_id, "s1");
     }
 }

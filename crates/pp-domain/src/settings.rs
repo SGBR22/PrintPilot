@@ -151,6 +151,18 @@ pub enum Palette {
     Nothing,
     /// Матовое стекло в духе macOS.
     Glass,
+    /// «Чертёж»: синька конструктора, инженерная сетка, лист в рамке.
+    Blueprint,
+    /// «Терминал»: янтарный люминофор, моноширинный шрифт, строки развёртки.
+    Terminal,
+    /// «Бетон»: необрутализм, толстые чёрные рамки, жёсткие тени.
+    Concrete,
+    /// «Карбон»: плетение углеволокна, скошенные формы, кислотный лайм.
+    Carbon,
+    /// «Пластилин»: мягкие объёмные формы, пастель, упругая анимация.
+    Clay,
+    /// «Тушь»: рисовая бумага, тонкий шрифт, киноварная печать.
+    Sumi,
 }
 
 impl Palette {
@@ -161,6 +173,12 @@ impl Palette {
             Self::Atlas => "atlas",
             Self::Nothing => "nothing",
             Self::Glass => "glass",
+            Self::Blueprint => "blueprint",
+            Self::Terminal => "terminal",
+            Self::Concrete => "concrete",
+            Self::Carbon => "carbon",
+            Self::Clay => "clay",
+            Self::Sumi => "sumi",
         }
     }
 
@@ -171,6 +189,12 @@ impl Palette {
             "atlas" => Some(Self::Atlas),
             "nothing" => Some(Self::Nothing),
             "glass" => Some(Self::Glass),
+            "blueprint" => Some(Self::Blueprint),
+            "terminal" => Some(Self::Terminal),
+            "concrete" => Some(Self::Concrete),
+            "carbon" => Some(Self::Carbon),
+            "clay" => Some(Self::Clay),
+            "sumi" => Some(Self::Sumi),
             _ => None,
         }
     }
@@ -596,6 +620,21 @@ mod tests {
         let glass: SettingsPatch =
             serde_json::from_str(r#"{"palette":"glass"}"#).expect("glass patch");
         assert_eq!(glass.palette, Some(Palette::Glass));
+        let blueprint: SettingsPatch =
+            serde_json::from_str(r#"{"palette":"blueprint"}"#).expect("blueprint patch");
+        assert_eq!(blueprint.palette, Some(Palette::Blueprint));
+        for palette in [
+            Palette::Terminal,
+            Palette::Concrete,
+            Palette::Carbon,
+            Palette::Clay,
+            Palette::Sumi,
+        ] {
+            let raw = format!(r#"{{"palette":"{}"}}"#, palette.as_str());
+            let patch: SettingsPatch = serde_json::from_str(&raw).expect("palette patch");
+            assert_eq!(patch.palette, Some(palette));
+            assert_eq!(Palette::parse(palette.as_str()), Some(palette));
+        }
         entries.insert(KEY_PALETTE.to_owned(), Value::from("neutral"));
         let stored = Settings::from_entries(&entries).expect("legacy value loads");
         assert_eq!(stored.palette, Palette::Atlas);

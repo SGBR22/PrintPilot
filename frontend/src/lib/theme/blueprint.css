@@ -1,0 +1,228 @@
+/**
+ * Декор палитры «Чертёж», который не выразить токенами.
+ *
+ * Всё ограничено `[data-palette='blueprint']`: другие палитры не затрагиваются.
+ * Анимируются только opacity и transform (AGENTS.md §5).
+ */
+
+/* Заголовок страницы — размерная линия с засечками на концах, как на чертеже. */
+[data-palette='blueprint'] :is(.pp-page__title, .pp-workspace__title) {
+  position: relative;
+  display: inline-block;
+  align-self: flex-start;
+  width: fit-content;
+  padding-bottom: 14px;
+}
+
+[data-palette='blueprint'] :is(.pp-page__title, .pp-workspace__title)::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 9px;
+  border: 1px solid var(--pp-accent);
+  border-top: 0;
+  transform-origin: left center;
+  animation: pp-bp-dimension var(--pp-motion-enter) var(--pp-ease-out) both;
+}
+
+@keyframes pp-bp-dimension {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+
+/* Надпись над заголовком — номер листа: «◇ Обзор» моноширинным шрифтом. */
+[data-palette='blueprint'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label::before {
+  content: '◇ ';
+  color: var(--pp-accent);
+}
+
+/* Метки совмещения по углам каждого листа видны всегда, на наведении — акцентом. */
+[data-palette='blueprint'] .pp-widget::before,
+[data-palette='blueprint'] .pp-widget::after,
+[data-palette='blueprint'] .widget.widget::before {
+  opacity: 0.7;
+  border-color: var(--pp-ink-soft);
+}
+
+[data-palette='blueprint'] .pp-widget:hover::before,
+[data-palette='blueprint'] .pp-widget:hover::after {
+  opacity: 1;
+  border-color: var(--pp-accent);
+}
+
+/* Выделение текста — карандашом акцента. */
+[data-palette='blueprint'] ::selection {
+  background: var(--pp-accent-soft);
+  color: var(--pp-ink);
+}
+
+/* Фокус — пунктирная рамка, как выносная линия. */
+[data-palette='blueprint'] :focus-visible {
+  outline: 1px dashed var(--pp-accent);
+  outline-offset: 3px;
+}
+
+/* ===== Лист чертежа: рамка с линейками, метки совмещения и чертёж хотэнда ===== */
+
+[data-palette='blueprint'] .workspace {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-palette='blueprint'] .workspace > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Рамка листа и линейки по четырём сторонам: мелкие деления 24 px, крупные 120 px — как сетка фона. */
+[data-palette='blueprint'] .workspace::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: 0;
+  border: 1px solid var(--pp-line-strong);
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, var(--pp-line-strong) 0 1px, transparent 1px 24px) top left / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, var(--pp-line-strong) 0 1px, transparent 1px 120px) top left / 100% 10px no-repeat,
+    repeating-linear-gradient(90deg, var(--pp-line-strong) 0 1px, transparent 1px 24px) bottom left / 100% 5px no-repeat,
+    repeating-linear-gradient(180deg, var(--pp-line-strong) 0 1px, transparent 1px 24px) top left / 5px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--pp-line-strong) 0 1px, transparent 1px 120px) top left / 10px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--pp-line-strong) 0 1px, transparent 1px 24px) top right / 5px 100% no-repeat;
+  animation: pp-bp-sheet 520ms var(--pp-ease-out) both;
+}
+
+/* Метки совмещения в углах листа и чертёж хотэнда в правом нижнем углу.
+   Цвет берётся из токена: SVG служит только маской. */
+[data-palette='blueprint'] .workspace::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--pp-line-strong);
+  -webkit-mask: var(--pp-bp-cross) 0 0 / 40px 40px no-repeat, var(--pp-bp-cross) 100% 0 / 40px 40px no-repeat,
+    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat,
+    var(--pp-bp-hotend) right 48px bottom 28px / min(34vw, 420px) auto no-repeat;
+  mask: var(--pp-bp-cross) 0 0 / 40px 40px no-repeat, var(--pp-bp-cross) 100% 0 / 40px 40px no-repeat,
+    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat,
+    var(--pp-bp-hotend) right 48px bottom 28px / min(34vw, 420px) auto no-repeat;
+  animation: pp-bp-drawing 900ms var(--pp-ease-out) 120ms both;
+}
+
+[data-palette='blueprint'] {
+  --pp-bp-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23000' stroke-width='1'%3E%3Ccircle cx='20' cy='20' r='9'/%3E%3Cpath d='M20 0v40M0 20h40'/%3E%3C/svg%3E");
+  --pp-bp-hotend: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 520' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Cpath d='M120 40h160v10h-160zM120 58h160v10h-160zM120 76h160v10h-160zM120 94h160v10h-160zM120 112h160v10h-160zM120 130h160v10h-160zM120 148h160v10h-160zM120 166h160v10h-160z'/%3E%3Cpath d='M185 28v162M215 28v162M190 190h20v40h-20z'/%3E%3Cpath d='M110 230h180v90h-180z'/%3E%3Ccircle cx='250' cy='275' r='18'/%3E%3Ccircle cx='250' cy='275' r='9'/%3E%3Ccircle cx='150' cy='298' r='6'/%3E%3Cpath d='M170 320h60v20l-18 40h-24l-18-40z M196 380h8v8h-8z'/%3E%3Cpath d='M200 8v420' stroke-dasharray='16 4 2 4' stroke-width='1'/%3E%3Cpath d='M290 230h56M290 320h56M334 236v78' stroke-width='1'/%3E%3Cpath d='M334 230l-4 11h8zM334 320l-4-11h8z' fill='%23000' stroke='none'/%3E%3Cpath d='M110 326v120M290 326v120M116 440h168' stroke-width='1'/%3E%3Cpath d='M110 440l11-4v8zM290 440l-11-4v8z' fill='%23000' stroke='none'/%3E%3Cpath d='M214 366l58 44h52' stroke-width='1'/%3E%3Ccircle cx='338' cy='410' r='14' stroke-width='1'/%3E%3Cpath d='M60 60h40M60 60v40M340 470h40M380 470v-40' stroke-width='1'/%3E%3C/svg%3E");
+}
+
+@keyframes pp-bp-sheet {
+  from {
+    opacity: 0;
+    transform: scale(1.012);
+  }
+}
+
+@keyframes pp-bp-drawing {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(12px);
+  }
+}
+
+/* ===== Боковая панель — штамп чертежа ===== */
+
+[data-palette='blueprint'] .sidebar .nav ul {
+  counter-reset: pp-bp-sheet;
+  gap: 0;
+  border-block: 1px solid var(--pp-line);
+}
+
+[data-palette='blueprint'] .sidebar .nav li {
+  counter-increment: pp-bp-sheet;
+}
+
+[data-palette='blueprint'] .sidebar .nav li + li {
+  border-top: 1px solid var(--pp-line);
+}
+
+[data-palette='blueprint'] .sidebar .nav a {
+  border-radius: 0;
+}
+
+/* Номер листа перед пунктом: 01 Обзор, 02 Принтеры… */
+[data-palette='blueprint'] .sidebar .nav a .nav__label::before {
+  content: counter(pp-bp-sheet, decimal-leading-zero);
+  display: inline-block;
+  width: 2.4ch;
+  margin-right: 10px;
+  font-family: var(--pp-font-mono);
+  font-size: 11px;
+  color: var(--pp-ink-muted);
+}
+
+[data-palette='blueprint'] .sidebar .nav a.active .nav__label::before {
+  color: var(--pp-accent);
+}
+
+/* Активный лист заштрихован, как разрез на чертеже. */
+[data-palette='blueprint'] .sidebar .nav a.active {
+  background:
+    repeating-linear-gradient(-45deg, var(--pp-accent-soft) 0 1px, transparent 1px 6px),
+    var(--pp-nav-active-bg);
+}
+
+/* ===== Листы-виджеты ===== */
+
+/* Шапка листа — графа штампа со штриховкой. */
+[data-palette='blueprint'] :is(.pp-widget__head, .widget__head) {
+  background: repeating-linear-gradient(-45deg, var(--pp-line) 0 1px, transparent 1px 7px);
+}
+
+/* Уголки крупнее и прорисовываются при появлении, как перо плоттера. */
+[data-palette='blueprint'] .pp-widget::before,
+[data-palette='blueprint'] .pp-widget::after {
+  width: 14px;
+  height: 14px;
+  transition:
+    opacity var(--pp-motion-base) var(--pp-ease),
+    transform var(--pp-motion-base) var(--pp-ease-out),
+    border-color var(--pp-motion-base) var(--pp-ease);
+  animation: pp-bp-tick 600ms var(--pp-ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--pp-stagger) + 200ms);
+}
+
+[data-palette='blueprint'] .pp-widget::before {
+  transform-origin: top left;
+}
+
+[data-palette='blueprint'] .pp-widget::after {
+  transform-origin: bottom right;
+}
+
+[data-palette='blueprint'] .pp-widget:hover::before,
+[data-palette='blueprint'] .pp-widget:hover::after {
+  transform: scale(1.7);
+}
+
+@keyframes pp-bp-tick {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Главное действие — оранжевым карандашом (в светлом режиме — кобальтом). */
+[data-palette='blueprint'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  background: var(--pp-accent);
+  border-color: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='blueprint'] :is(.btn.btn[data-variant='solid'], button.add.add):hover:not(:disabled) {
+  background: var(--pp-accent);
+  border-color: var(--pp-ink);
+  color: var(--pp-accent-ink);
+}

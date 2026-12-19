@@ -24,6 +24,7 @@ const atlasLight = block(":root,\n[data-palette='atlas']");
 const nothingLight = block("[data-palette='nothing']");
 const glassLight = block("[data-palette='glass']");
 const glassDark = { ...glassLight, ...block("[data-palette='glass'][data-theme='dark']") };
+const blueprintLight = block("[data-palette='blueprint']");
 
 /** У «Стекла» поверхность полупрозрачна: контраст считается по её сплошному эквиваленту. */
 function opaque(tokens: Record<string, string>): Record<string, string> {
@@ -36,6 +37,18 @@ const PALETTES = {
   'nothing/dark': { ...nothingLight, ...block("[data-palette='nothing'][data-theme='dark']") },
   'glass/light': opaque(glassLight),
   'glass/dark': opaque(glassDark),
+  'blueprint/light': blueprintLight,
+  'blueprint/dark': { ...blueprintLight, ...block("[data-palette='blueprint'][data-theme='dark']") },
+  'terminal/light': block("[data-palette='terminal']"),
+  'terminal/dark': { ...block("[data-palette='terminal']"), ...block("[data-palette='terminal'][data-theme='dark']") },
+  'concrete/light': block("[data-palette='concrete']"),
+  'concrete/dark': { ...block("[data-palette='concrete']"), ...block("[data-palette='concrete'][data-theme='dark']") },
+  'carbon/light': block("[data-palette='carbon']"),
+  'carbon/dark': { ...block("[data-palette='carbon']"), ...block("[data-palette='carbon'][data-theme='dark']") },
+  'clay/light': block("[data-palette='clay']"),
+  'clay/dark': { ...block("[data-palette='clay']"), ...block("[data-palette='clay'][data-theme='dark']") },
+  'sumi/light': block("[data-palette='sumi']"),
+  'sumi/dark': { ...block("[data-palette='sumi']"), ...block("[data-palette='sumi'][data-theme='dark']") },
 } as const;
 
 function channel(value: number): number {

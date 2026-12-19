@@ -323,7 +323,9 @@ pub struct PrinterCapabilities {
     /// Поддерживается парковка и ручное перемещение стола.
     pub jog: bool,
     /// Макросы, которые разрешено запускать (только известные принтеру).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Поле отдаётся всегда, даже пустым: фронтенд читает его как массив,
+    /// и отсутствие поля роняло виджет «Макросы» вместе со всем «Обзором».
+    #[serde(default)]
     pub macros: Vec<String>,
 }
 
@@ -662,6 +664,12 @@ pub(crate) fn invalid(field: &'static str, reason: String) -> DomainError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capabilities_always_serialize_macros() {
+        let json = serde_json::to_value(PrinterCapabilities::default()).expect("serialize");
+        assert_eq!(json["macros"], serde_json::json!([]));
+    }
 
     #[test]
     fn legacy_local_registration_reads_as_bambu() {

@@ -1,7 +1,7 @@
 {
   "name": "printpilot-studio-ui",
   "private": true,
-  "version": "0.6.2",
+  "version": "0.6.3",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1"
   }
 }
