@@ -127,6 +127,8 @@
     "dashboard.printer_widget.missing": "Принтер не найден",
     "dashboard.printer_widget.missing_hint": "Принтер удалён или недоступен. Выберите другой в настройках.",
     "dashboard.printer_widget.choose": "Выбрать принтер",
+    "widget.crashed": "Виджет не смог отрисоваться.",
+    "widget.retry": "Повторить",
     "dashboard.widget.drag": "Перетащить",
     "dashboard.widget.settings": "Настройки",
     "dashboard.widget.resize": "Изменить размер",

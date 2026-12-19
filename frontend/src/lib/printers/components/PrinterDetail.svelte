@@ -3,7 +3,7 @@
   import type { PrinterSnapshot, PrinterWidget } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { connectionLabel, duration, stateLabel } from '../format';
+  import { connectionLabel, duration, stateLabel, widgetAvailable } from '../format';
   import {
     addWidget,
     definitionFor,
@@ -56,13 +56,9 @@
   );
   const available = $derived(
     PRINTER_WIDGET_LIBRARY.filter(
-      (definition) =>
-        !present.has(definition.kind) &&
-        (definition.kind !== 'camera' || snapshot.capabilities.camera) &&
-        (definition.kind !== 'ams' || snapshot.capabilities.ams) &&
-        (definition.kind !== 'fans' || (snapshot.telemetry.fans?.length ?? 0) > 0) &&
-        (definition.kind !== 'lights' || (snapshot.telemetry.lights?.length ?? 0) > 0) &&
-        (definition.kind !== 'macros' || snapshot.capabilities.macros.length > 0),
+      // То же правило, что и при отрисовке: иначе скрытые «Макросы» Bambu
+      // (встроенные сценарии без макросов прошивки) нельзя было вернуть.
+      (definition) => !present.has(definition.kind) && widgetAvailable(definition.kind, snapshot),
     ),
   );
 

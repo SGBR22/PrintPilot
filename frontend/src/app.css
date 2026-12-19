@@ -295,3 +295,24 @@ dialog[open]::backdrop {
 [data-palette='glass'] {
   --pp-backdrop-blur: 14px;
 }
+
+/* Заглушка упавшего виджета (svelte:boundary в рамке виджета). */
+.pp-widget-crash {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--pp-ink-muted);
+  font-size: 13px;
+  text-align: center;
+}
+.pp-widget-crash button {
+  border: 1px solid var(--pp-line-strong);
+  border-radius: var(--pp-radius-control, 8px);
+  background: var(--pp-surface);
+  color: var(--pp-ink);
+  padding: 4px 12px;
+  font: inherit;
+  cursor: pointer;
+}

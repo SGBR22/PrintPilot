@@ -53,7 +53,16 @@
     {/if}
   </header>
   <div class="widget__body">
-    {@render children?.()}
+    <!-- Ошибка одного виджета не должна ронять всю страницу. -->
+    <svelte:boundary onerror={(error) => console.error('[widget]', error)}>
+      {@render children?.()}
+      {#snippet failed(_error, reset)}
+        <div class="pp-widget-crash" role="alert">
+          <span>{t('widget.crashed')}</span>
+          <button type="button" onclick={reset}>{t('widget.retry')}</button>
+        </div>
+      {/snippet}
+    </svelte:boundary>
   </div>
   {#if editing && onresizestart}
     <span

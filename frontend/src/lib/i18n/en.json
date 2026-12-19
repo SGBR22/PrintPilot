@@ -127,6 +127,8 @@
     "dashboard.printer_widget.missing": "Printer not found",
     "dashboard.printer_widget.missing_hint": "The printer was removed or is unavailable. Choose another in settings.",
     "dashboard.printer_widget.choose": "Choose printer",
+    "widget.crashed": "This widget failed to render.",
+    "widget.retry": "Retry",
     "dashboard.widget.drag": "Drag",
     "dashboard.widget.settings": "Settings",
     "dashboard.widget.resize": "Resize",

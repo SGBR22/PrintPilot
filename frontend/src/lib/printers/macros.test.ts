@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PrinterCommand, PrinterSnapshot } from '$lib/api/printers';
 
+import { widgetAvailable } from './format';
 import { builtinMacros, coldPullCelsius, MacroCancelled, MacroTimeout, runMacro, type BuiltinMacro } from './macros';
 
 function snap(over: { state?: string; nozzle?: number; bed?: number; active?: boolean } = {}): PrinterSnapshot {
@@ -103,5 +104,11 @@ describe('runMacro', () => {
     const sent: PrinterCommand[] = [];
     await expect(runMacro(macro, hooks(() => snap(), sent))).rejects.toBeInstanceOf(MacroTimeout);
     expect(sent.at(-1)).toEqual({ command: 'set_temperature', heater: 'bed', celsius: 0 });
+  });
+});
+
+describe('macros widget availability', () => {
+  it('is offered for a printer with controls but no firmware macros (Bambu)', () => {
+    expect(widgetAvailable('macros', snap())).toBe(true);
   });
 });
