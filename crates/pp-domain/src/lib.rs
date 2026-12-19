@@ -15,7 +15,7 @@ pub use ams_spool::{
     AMS_DEFAULT_MANUFACTURER, AMS_DEFAULT_NOMINAL_G, AmsImportAction, AmsImportDecision,
     AmsLinkCandidate, AmsSpoolLink, AmsTrayImport, AmsTrayImportStatus, check_decision,
     grams_from_percent, linked_weight_updates, normalize_ams_color, plan_ams_import,
-    recognize_material,
+    recognize_material, replaced_links,
 };
 pub use dashboard::{
     DashboardLayout, DashboardProfile, GRID_COLUMNS, GRID_MAX_ROWS, LowStockThreshold,

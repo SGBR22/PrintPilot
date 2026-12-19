@@ -22,8 +22,8 @@ const INSERT: &str = "INSERT INTO ams_spool_links \
 const DELETE_BY_SLOT: &str =
     "DELETE FROM ams_spool_links WHERE printer_id = ?1 AND ams_unit = ?2 AND slot = ?3";
 
-const UPDATE_REMAINING: &str =
-    "UPDATE spools SET remaining_weight_g = ?2, updated_at = ?3 WHERE id = ?1";
+const UPDATE_REMAINING: &str = "UPDATE spools SET remaining_weight_g = ?2, updated_at = ?3 \
+     WHERE id = ?1 AND remaining_weight_g > ?2";
 
 type Row = (String, i64, i64, String, String, String);
 
@@ -78,10 +78,9 @@ pub async fn delete_by_slot(
     Ok(result.rows_affected() > 0)
 }
 
-/// Обновляет остаток катушки по данным AMS. Возвращает `false`, если её нет.
-///
-/// Вызывается только для уже привязанных катушек и только в сторону
-/// уменьшения — правило проверяется доменным слоем до вызова.
+/// Уменьшает остаток катушки по данным AMS. Возвращает `false`, если катушки
+/// нет или остаток уже не больше нового: так параллельный вызов с тем же
+/// снимком ничего не меняет и не порождает второе списание.
 pub async fn update_remaining(
     pool: &SqlitePool,
     spool_id: &str,

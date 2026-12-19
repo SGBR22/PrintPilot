@@ -151,6 +151,8 @@ pub enum Palette {
     Nothing,
     /// Матовое стекло в духе macOS.
     Glass,
+    /// «Чертёж»: холодная калька, инженерная сетка, бирюзовый акцент.
+    Blueprint,
 }
 
 impl Palette {
@@ -161,6 +163,7 @@ impl Palette {
             Self::Atlas => "atlas",
             Self::Nothing => "nothing",
             Self::Glass => "glass",
+            Self::Blueprint => "blueprint",
         }
     }
 
@@ -171,6 +174,7 @@ impl Palette {
             "atlas" => Some(Self::Atlas),
             "nothing" => Some(Self::Nothing),
             "glass" => Some(Self::Glass),
+            "blueprint" => Some(Self::Blueprint),
             _ => None,
         }
     }
@@ -596,6 +600,9 @@ mod tests {
         let glass: SettingsPatch =
             serde_json::from_str(r#"{"palette":"glass"}"#).expect("glass patch");
         assert_eq!(glass.palette, Some(Palette::Glass));
+        let blueprint: SettingsPatch =
+            serde_json::from_str(r#"{"palette":"blueprint"}"#).expect("blueprint patch");
+        assert_eq!(blueprint.palette, Some(Palette::Blueprint));
         entries.insert(KEY_PALETTE.to_owned(), Value::from("neutral"));
         let stored = Settings::from_entries(&entries).expect("legacy value loads");
         assert_eq!(stored.palette, Palette::Atlas);
