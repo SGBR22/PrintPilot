@@ -1,0 +1,77 @@
+/**
+ * Декор палитры «Терминал»: приглашение командной строки, скобки псевдографики,
+ * инверсный активный пункт. Только под `[data-palette='terminal']`.
+ */
+
+/* Заголовок — команда: «> Мастерская_» с курсором-блоком. */
+[data-palette='terminal'] :is(.pp-page__title, .pp-workspace__title)::before {
+  content: '> ';
+  color: var(--pp-accent);
+}
+
+[data-palette='terminal'] :is(.pp-page__title, .pp-workspace__title)::after {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.9em;
+  margin-left: 0.12em;
+  vertical-align: -0.08em;
+  background: var(--pp-accent);
+}
+
+/* Надпись над заголовком — путь в приглашении. */
+[data-palette='terminal'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label::before {
+  content: '~/';
+  color: var(--pp-ink-muted);
+}
+
+/* Заголовок виджета в квадратных скобках, шапка отчёркнута пунктиром. */
+[data-palette='terminal'] :is(.pp-widget__title, .widget__title)::before {
+  content: '[ ';
+  color: var(--pp-ink-muted);
+}
+
+[data-palette='terminal'] :is(.pp-widget__title, .widget__title)::after {
+  content: ' ]';
+  color: var(--pp-ink-muted);
+}
+
+[data-palette='terminal'] :is(.pp-widget__head, .widget__head) {
+  border-bottom-style: dashed;
+}
+
+/* Меню — список команд: активная строка инвертирована, перед ней «>». */
+[data-palette='terminal'] .sidebar .nav a .nav__label::before {
+  content: '  ';
+  white-space: pre;
+}
+
+[data-palette='terminal'] .sidebar .nav a.active .nav__label::before {
+  content: '> ';
+}
+
+[data-palette='terminal'] .sidebar .nav a {
+  border-left: 0;
+}
+
+/* Главное действие — инверсия, как выделенная строка. */
+[data-palette='terminal'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  background: var(--pp-accent);
+  border-color: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='terminal'] :is(.btn.btn[data-variant='solid'], button.add.add):hover:not(:disabled) {
+  background: transparent;
+  color: var(--pp-accent);
+}
+
+[data-palette='terminal'] ::selection {
+  background: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='terminal'] :focus-visible {
+  outline: 1px solid var(--pp-accent);
+  outline-offset: 2px;
+}

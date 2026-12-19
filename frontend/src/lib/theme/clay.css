@@ -1,0 +1,93 @@
+/**
+ * Декор палитры «Пластилин»: пухлые кнопки с объёмом, подпись-«леденец»,
+ * цветные точки у заголовков. Только под `[data-palette='clay']`.
+ */
+
+/* Надпись над заголовком — мягкая пилюля. */
+[data-palette='clay'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label {
+  display: inline-block;
+  align-self: flex-start;
+  width: fit-content;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--pp-accent-soft);
+  font-weight: 700;
+}
+
+/* Точка-пластилинка перед заголовком виджета. */
+[data-palette='clay'] :is(.pp-widget__title, .widget__title)::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 9px;
+  border-radius: 50%;
+  vertical-align: 0.05em;
+  background: var(--pp-accent);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+[data-palette='clay'] :nth-child(4n + 2) > :is(.pp-widget, .widget) :is(.pp-widget__title, .widget__title)::before {
+  background: var(--pp-data-2);
+}
+
+[data-palette='clay'] :nth-child(4n + 3) > :is(.pp-widget, .widget) :is(.pp-widget__title, .widget__title)::before {
+  background: var(--pp-data-3);
+}
+
+[data-palette='clay'] :nth-child(4n) > :is(.pp-widget, .widget) :is(.pp-widget__title, .widget__title)::before {
+  background: var(--pp-data-4);
+}
+
+[data-palette='clay'] .widget.widget {
+  border-radius: var(--pp-radius);
+  box-shadow: var(--pp-shadow);
+}
+
+/* Кнопки — объёмные, как кусочек пластилина: свет сверху, тень снизу. */
+[data-palette='clay'] .btn.btn {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(0, 0, 0, 0.08);
+  font-weight: 650;
+  transition: transform var(--pp-motion-press) var(--pp-ease), background var(--pp-transition),
+    color var(--pp-transition), box-shadow var(--pp-transition);
+}
+
+[data-palette='clay'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  background: var(--pp-accent);
+  border-color: transparent;
+  color: var(--pp-accent-ink);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), inset 0 -4px 0 rgba(0, 0, 0, 0.2),
+    0 8px 18px -8px var(--pp-accent);
+}
+
+[data-palette='clay'] :is(.btn.btn[data-variant='solid'], button.add.add):hover:not(:disabled) {
+  background: var(--pp-accent);
+  border-color: transparent;
+  color: var(--pp-accent-ink);
+  transform: translateY(-2px);
+}
+
+[data-palette='clay'] .btn.btn:active:not(:disabled) {
+  transform: translateY(1px) scale(var(--pp-press-scale));
+}
+
+/* Меню: активный пункт — приподнятая подушка. */
+[data-palette='clay'] .sidebar .nav a {
+  border-left: 0;
+  font-weight: 600;
+}
+
+[data-palette='clay'] .sidebar .nav a.active {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.7), 0 8px 18px -10px rgba(31, 60, 50, 0.35);
+}
+
+[data-palette='clay'] ::selection {
+  background: var(--pp-accent-soft);
+  color: var(--pp-ink);
+}
+
+[data-palette='clay'] :focus-visible {
+  outline: 3px solid var(--pp-accent-soft);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1.5px var(--pp-accent);
+}

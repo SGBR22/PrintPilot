@@ -1,6 +1,11 @@
 @import './lib/theme/tokens.css';
 @import './lib/theme/dashboard.css';
 @import './lib/theme/blueprint.css';
+@import './lib/theme/terminal.css';
+@import './lib/theme/concrete.css';
+@import './lib/theme/carbon.css';
+@import './lib/theme/clay.css';
+@import './lib/theme/sumi.css';
 
 *,
 *::before,

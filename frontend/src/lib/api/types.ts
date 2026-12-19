@@ -8,10 +8,20 @@
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
-export type Palette = 'atlas' | 'nothing' | 'glass' | 'blueprint';
+export type Palette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi';
 
 /** Палитры в порядке показа в настройках. */
-export const PALETTES: readonly Palette[] = ['atlas', 'nothing', 'glass', 'blueprint'];
+export const PALETTES: readonly Palette[] = [
+  'atlas',
+  'nothing',
+  'glass',
+  'blueprint',
+  'terminal',
+  'concrete',
+  'carbon',
+  'clay',
+  'sumi',
+];
 
 /** Полный набор пользовательских настроек. */
 export interface SettingsValues {

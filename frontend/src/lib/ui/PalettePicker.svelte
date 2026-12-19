@@ -18,12 +18,22 @@
     nothing: 'palette.nothing.name',
     glass: 'palette.glass.name',
     blueprint: 'palette.blueprint.name',
+    terminal: 'palette.terminal.name',
+    concrete: 'palette.concrete.name',
+    carbon: 'palette.carbon.name',
+    clay: 'palette.clay.name',
+    sumi: 'palette.sumi.name',
   } as const;
   const DESC_KEYS = {
     atlas: 'palette.atlas.desc',
     nothing: 'palette.nothing.desc',
     glass: 'palette.glass.desc',
     blueprint: 'palette.blueprint.desc',
+    terminal: 'palette.terminal.desc',
+    concrete: 'palette.concrete.desc',
+    carbon: 'palette.carbon.desc',
+    clay: 'palette.clay.desc',
+    sumi: 'palette.sumi.desc',
   } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);

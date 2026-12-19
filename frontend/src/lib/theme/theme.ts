@@ -6,7 +6,7 @@
  * неверной темы при старте.
  */
 
-import type { Palette, ThemePreference } from '$lib/api/types';
+import { PALETTES, type Palette, type ThemePreference } from '$lib/api/types';
 import { setResolvedTheme } from './theme-state.svelte';
 
 export type ResolvedTheme = 'light' | 'dark';
@@ -78,7 +78,7 @@ export function applyPalette(palette: Palette, root: HTMLElement = document.docu
 /** Палитра из кэша; неизвестное значение считается нейтральной палитрой. */
 export function readCachedPalette(): Palette {
   const raw = readKey(PALETTE_STORAGE_KEY);
-  return raw === 'nothing' || raw === 'glass' || raw === 'blueprint' ? raw : 'atlas';
+  return PALETTES.find((palette) => palette === raw) ?? 'atlas';
 }
 
 /** Стартовая инициализация до монтирования интерфейса. */

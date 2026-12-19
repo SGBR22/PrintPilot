@@ -39,6 +39,16 @@ const PALETTES = {
   'glass/dark': opaque(glassDark),
   'blueprint/light': blueprintLight,
   'blueprint/dark': { ...blueprintLight, ...block("[data-palette='blueprint'][data-theme='dark']") },
+  'terminal/light': block("[data-palette='terminal']"),
+  'terminal/dark': { ...block("[data-palette='terminal']"), ...block("[data-palette='terminal'][data-theme='dark']") },
+  'concrete/light': block("[data-palette='concrete']"),
+  'concrete/dark': { ...block("[data-palette='concrete']"), ...block("[data-palette='concrete'][data-theme='dark']") },
+  'carbon/light': block("[data-palette='carbon']"),
+  'carbon/dark': { ...block("[data-palette='carbon']"), ...block("[data-palette='carbon'][data-theme='dark']") },
+  'clay/light': block("[data-palette='clay']"),
+  'clay/dark': { ...block("[data-palette='clay']"), ...block("[data-palette='clay'][data-theme='dark']") },
+  'sumi/light': block("[data-palette='sumi']"),
+  'sumi/dark': { ...block("[data-palette='sumi']"), ...block("[data-palette='sumi'][data-theme='dark']") },
 } as const;
 
 function channel(value: number): number {
