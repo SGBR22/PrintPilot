@@ -38,6 +38,8 @@
     "palette.nothing.desc": "Monochrome, red accent and mono caps labels.",
     "palette.glass.name": "Glass",
     "palette.glass.desc": "Frosted glass over a soft wallpaper, system blue and a macOS-style window frame.",
+    "palette.blueprint.name": "Blueprint",
+    "palette.blueprint.desc": "Cool tracing paper with an engineering grid, corner marks, monospaced figures and a teal accent.",
     "palette.preview.nozzle": "Nozzle",
     "palette.preview.start": "Start",
     "whatsNew.kicker": "Update",

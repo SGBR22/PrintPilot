@@ -17,11 +17,13 @@
     atlas: 'palette.atlas.name',
     nothing: 'palette.nothing.name',
     glass: 'palette.glass.name',
+    blueprint: 'palette.blueprint.name',
   } as const;
   const DESC_KEYS = {
     atlas: 'palette.atlas.desc',
     nothing: 'palette.nothing.desc',
     glass: 'palette.glass.desc',
+    blueprint: 'palette.blueprint.desc',
   } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);

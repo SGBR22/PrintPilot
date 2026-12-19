@@ -475,6 +475,148 @@
   --pp-sidebar-line: rgba(255, 255, 255, 0.07);
 }
 
+/* --- Палитра «Чертёж»: холодная калька, инженерная сетка, бирюзовый акцент ---
+   Мастерская глазами конструктора: метки по углам карточек, номера листов,
+   цифры моноширинным шрифтом. Движение точное: короткий сдвиг без пружины. */
+
+[data-palette='blueprint'] {
+  color-scheme: light;
+
+  --pp-wall-line: rgba(18, 52, 74, 0.05);
+  --pp-wallpaper:
+    linear-gradient(var(--pp-wall-line) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--pp-wall-line) 1px, transparent 1px) 0 0 / 24px 24px;
+
+  --pp-bg: #edf1f4;
+  --pp-bg-grid: rgba(18, 52, 74, 0.08);
+  --pp-surface: #fbfcfd;
+  --pp-surface-2: #e1e8ed;
+  --pp-surface-inverse: #13212c;
+
+  --pp-ink: #13212c;
+  --pp-ink-soft: #33444f;
+  --pp-ink-muted: #56656f;
+  --pp-ink-inverse: #edf1f4;
+  --pp-muted: var(--pp-ink-muted);
+
+  --pp-line: rgba(19, 33, 44, 0.12);
+  --pp-line-strong: rgba(19, 33, 44, 0.28);
+
+  --pp-accent: #0b6b70;
+  --pp-accent-soft: rgba(11, 107, 112, 0.12);
+  --pp-accent-ink: #ffffff;
+
+  --pp-danger: #b3261e;
+  --pp-danger-soft: rgba(179, 38, 30, 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2c6e2f;
+  --pp-success-soft: rgba(44, 110, 47, 0.12);
+  --pp-warning: #8a5300;
+  --pp-warning-soft: rgba(176, 110, 0, 0.14);
+
+  --pp-data-1: #0b6b70;
+  --pp-data-2: #b5541b;
+  --pp-data-3: #2f5c9e;
+  --pp-data-4: #8a6a00;
+  --pp-data-5: #5b6b2e;
+
+  --pp-font-ui: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-display: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --pp-font-data: var(--pp-font-mono);
+  --pp-num-features: 'tnum' 1, 'zero' 1;
+
+  --pp-label-transform: none;
+  --pp-label-tracking: 0.01em;
+  --pp-tracking-label: 0.01em;
+  --pp-label-font: var(--pp-font-ui);
+  --pp-label-size: 12px;
+
+  --pp-kicker-font: var(--pp-font-mono);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: 12px;
+  --pp-kicker-ink: var(--pp-accent);
+
+  --pp-title-size: 34px;
+  --pp-title-weight: 650;
+  --pp-title-tracking: -0.03em;
+
+  --pp-radius-sm: 4px;
+  --pp-radius: 6px;
+  --pp-radius-lg: 10px;
+  --pp-radius-control: 6px;
+
+  --pp-card-border: 1px solid var(--pp-line-strong);
+  --pp-card-hover-line: var(--pp-accent);
+  --pp-shadow: 0 1px 0 rgba(19, 33, 44, 0.04);
+  --pp-shadow-hover: 0 1px 0 rgba(19, 33, 44, 0.04), 0 8px 20px -14px rgba(19, 33, 44, 0.35);
+  --pp-ticks: 1;
+  --pp-index-display: initial;
+  --pp-widget-title-size: 13px;
+  --pp-widget-title-weight: 600;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 10px 14px 8px;
+  --pp-widget-head-line: var(--pp-line);
+
+  --pp-sidebar-bg: var(--pp-surface);
+  --pp-sidebar-line: var(--pp-line-strong);
+  --pp-nav-active-bg: var(--pp-accent-soft);
+  --pp-nav-active-ink: var(--pp-accent);
+  --pp-nav-active-bar: var(--pp-accent);
+
+  /* Движение «Чертежа»: точный короткий сдвиг сбоку, без пружины и подъёма. */
+  --pp-ease-enter: var(--pp-ease-out);
+  --pp-motion-enter: 300ms;
+  --pp-motion-page: 240ms;
+  --pp-enter-distance: 6px;
+  --pp-enter-scale: 1;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 30ms;
+  --pp-hover-lift: 0px;
+  --pp-press-scale: 0.98;
+  --pp-glass-blur: none;
+}
+
+[data-palette='blueprint'][data-theme='dark'] {
+  color-scheme: dark;
+
+  --pp-wall-line: rgba(140, 200, 220, 0.05);
+
+  --pp-bg: #0e1820;
+  --pp-bg-grid: rgba(140, 200, 220, 0.09);
+  --pp-surface: #14222c;
+  --pp-surface-2: #1c2d38;
+  --pp-surface-inverse: #e3edf2;
+
+  --pp-ink: #e3edf2;
+  --pp-ink-soft: #bfcfd8;
+  --pp-ink-muted: #8ea3af;
+  --pp-ink-inverse: #0e1820;
+
+  --pp-line: rgba(140, 200, 220, 0.14);
+  --pp-line-strong: rgba(140, 200, 220, 0.3);
+
+  --pp-accent: #5ccfc6;
+  --pp-accent-soft: rgba(92, 207, 198, 0.14);
+  --pp-accent-ink: #0e1820;
+
+  --pp-danger: #ff8a80;
+  --pp-danger-soft: rgba(255, 138, 128, 0.14);
+  --pp-danger-ink: #0e1820;
+  --pp-success: #8fd694;
+  --pp-success-soft: rgba(143, 214, 148, 0.14);
+  --pp-warning: #f0c060;
+  --pp-warning-soft: rgba(240, 192, 96, 0.14);
+
+  --pp-data-1: #5ccfc6;
+  --pp-data-2: #f0a070;
+  --pp-data-3: #8db3ef;
+  --pp-data-4: #f0c060;
+  --pp-data-5: #b8d47a;
+
+  --pp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --pp-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 24px -14px rgba(0, 0, 0, 0.7);
+}
+
 /* Единое появление: характер задают токены палитры. */
 @keyframes pp-enter {
   from {

@@ -24,6 +24,7 @@ const atlasLight = block(":root,\n[data-palette='atlas']");
 const nothingLight = block("[data-palette='nothing']");
 const glassLight = block("[data-palette='glass']");
 const glassDark = { ...glassLight, ...block("[data-palette='glass'][data-theme='dark']") };
+const blueprintLight = block("[data-palette='blueprint']");
 
 /** У «Стекла» поверхность полупрозрачна: контраст считается по её сплошному эквиваленту. */
 function opaque(tokens: Record<string, string>): Record<string, string> {
@@ -36,6 +37,8 @@ const PALETTES = {
   'nothing/dark': { ...nothingLight, ...block("[data-palette='nothing'][data-theme='dark']") },
   'glass/light': opaque(glassLight),
   'glass/dark': opaque(glassDark),
+  'blueprint/light': blueprintLight,
+  'blueprint/dark': { ...blueprintLight, ...block("[data-palette='blueprint'][data-theme='dark']") },
 } as const;
 
 function channel(value: number): number {
