@@ -1,5 +1,6 @@
 @import './lib/theme/tokens.css';
 @import './lib/theme/dashboard.css';
+@import './lib/theme/blueprint.css';
 
 *,
 *::before,

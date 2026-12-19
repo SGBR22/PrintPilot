@@ -1,0 +1,66 @@
+/**
+ * Декор палитры «Чертёж», который не выразить токенами.
+ *
+ * Всё ограничено `[data-palette='blueprint']`: другие палитры не затрагиваются.
+ * Анимируются только opacity и transform (AGENTS.md §5).
+ */
+
+/* Заголовок страницы — размерная линия с засечками на концах, как на чертеже. */
+[data-palette='blueprint'] :is(.pp-page__title, .pp-workspace__title) {
+  position: relative;
+  display: inline-block;
+  align-self: flex-start;
+  width: fit-content;
+  padding-bottom: 14px;
+}
+
+[data-palette='blueprint'] :is(.pp-page__title, .pp-workspace__title)::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 9px;
+  border: 1px solid var(--pp-accent);
+  border-top: 0;
+  transform-origin: left center;
+  animation: pp-bp-dimension var(--pp-motion-enter) var(--pp-ease-out) both;
+}
+
+@keyframes pp-bp-dimension {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+
+/* Надпись над заголовком — номер листа: «◇ Обзор» моноширинным шрифтом. */
+[data-palette='blueprint'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label::before {
+  content: '◇ ';
+  color: var(--pp-accent);
+}
+
+/* Метки совмещения по углам каждого листа видны всегда, на наведении — акцентом. */
+[data-palette='blueprint'] .pp-widget::before,
+[data-palette='blueprint'] .pp-widget::after,
+[data-palette='blueprint'] .widget.widget::before {
+  opacity: 0.7;
+  border-color: var(--pp-ink-soft);
+}
+
+[data-palette='blueprint'] .pp-widget:hover::before,
+[data-palette='blueprint'] .pp-widget:hover::after {
+  opacity: 1;
+  border-color: var(--pp-accent);
+}
+
+/* Выделение текста — карандашом акцента. */
+[data-palette='blueprint'] ::selection {
+  background: var(--pp-accent-soft);
+  color: var(--pp-ink);
+}
+
+/* Фокус — пунктирная рамка, как выносная линия. */
+[data-palette='blueprint'] :focus-visible {
+  outline: 1px dashed var(--pp-accent);
+  outline-offset: 3px;
+}
