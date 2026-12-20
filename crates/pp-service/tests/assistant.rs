@@ -116,6 +116,7 @@ async fn harness(replies: Vec<Value>) -> Harness {
             spools,
             system,
             printers: None,
+            lab: pp_service::LabService::new(pool.clone()),
             pool,
         },
     }
@@ -325,13 +326,16 @@ async fn motion_print_control_and_macros_are_not_tools() {
             "get_printers",
             "get_filament_usage",
             "get_recent_events",
+            "find_lab",
             "remember",
             "open_screen",
             "set_temperature",
             "set_fan",
             "set_light",
             "add_spool",
-            "set_spool_remaining"
+            "set_spool_remaining",
+            "add_note",
+            "create_project"
         ]
     );
 }
@@ -449,4 +453,70 @@ async fn memory_keeps_newest_facts_without_duplicates() {
     assert_eq!(facts[0].text, "факт 3");
     assert_eq!(facts.iter().filter(|fact| fact.text == "факт 3").count(), 1);
     assert!(facts.iter().all(|fact| fact.text != "факт 0"));
+}
+
+#[tokio::test]
+async fn lab_is_searched_and_notes_are_only_proposed() {
+    let harness = harness(vec![
+        tool_call("find_lab", r#"{"query": "PETG"}"#),
+        tool_call(
+            "add_note",
+            r#"{"kind": "experiment", "title": "Мост 60 мм", "project": "нет такого"}"#,
+        ),
+        tool_call(
+            "add_note",
+            r#"{"kind": "experiment", "title": "Мост 60 мм", "project": "кронштейн",
+                "params": {"обдув": "100%"}, "rating": 5}"#,
+        ),
+        text("Предлагаю записать."),
+    ])
+    .await;
+    let lab = &harness.context.lab;
+    lab.create_project(serde_json::from_value(json!({"name": "Кронштейн"})).expect("project"))
+        .await
+        .expect("project");
+    lab.create_note(
+        serde_json::from_value(json!({
+            "kind": "experiment", "title": "PETG 240/80", "result": "без нитей", "rating": 4
+        }))
+        .expect("note"),
+    )
+    .await
+    .expect("note");
+
+    let reply = run(&harness, "что пробовали для PETG? запиши тест моста")
+        .await
+        .expect("reply");
+    assert!(reply.steps[0].ok);
+    // Неизвестный проект — ошибка с подсказкой, а не новая запись.
+    assert!(!reply.steps[1].ok);
+    assert_eq!(reply.proposals.len(), 1);
+    assert!(reply.proposals[0].summary.contains("Мост 60 мм"));
+    let notes = lab
+        .notes(&pp_service::NoteFilter::default())
+        .await
+        .expect("notes");
+    assert_eq!(notes.len(), 1, "запись появится только после «Разрешить»");
+
+    let fake = harness.fake.lock().expect("lock");
+    let found = fake.requests[1]["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .rev()
+        .find(|message| message["role"] == "tool")
+        .expect("tool result")["content"]
+        .as_str()
+        .expect("content")
+        .to_owned();
+    assert!(found.contains("без нитей"), "{found}");
+    let hint = fake.requests[2]["messages"]
+        .as_array()
+        .expect("messages")
+        .last()
+        .expect("message")["content"]
+        .as_str()
+        .expect("content")
+        .to_owned();
+    assert!(hint.contains("Кронштейн"), "{hint}");
 }

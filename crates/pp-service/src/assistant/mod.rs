@@ -531,6 +531,7 @@ mod tests {
                 spools: spools.clone(),
                 system,
                 printers: None,
+                lab: crate::LabService::new(pool.clone()),
                 pool,
             },
         );

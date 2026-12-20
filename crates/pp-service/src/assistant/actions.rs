@@ -1,10 +1,11 @@
 //! Действия помощника: модель только предлагает, выполняет — подтверждение
 //! пользователя в интерфейсе.
 //!
-//! Список разрешённых действий закрыт: нагрев, вентиляторы, подсветка и
-//! склад. Движение осей, запуск, пауза и отмена печати, макросы и аварийные
+//! Список разрешённых действий закрыт: нагрев, вентиляторы, подсветка,
+//! склад и записи лаборатории. Движение осей, запуск, пауза и отмена печати, макросы и аварийные
 //! команды собрать отсюда нельзя.
 
+use pp_domain::lab::{Note, NoteInput, NoteKind, Project, ProjectInput, ProjectStatus};
 use pp_domain::printers::{Heater, PrinterCommand, PrinterSnapshot};
 use pp_domain::{Spool, SpoolInput};
 use serde_json::{Value, json};
@@ -23,6 +24,10 @@ pub enum Action {
     },
     /// Новая катушка на складе.
     AddSpool(SpoolInput),
+    /// Новая заметка или запись эксперимента.
+    AddNote(NoteInput),
+    /// Новый проект.
+    CreateProject(ProjectInput),
     /// Новый остаток катушки.
     SetRemaining {
         /// Катушка.
@@ -93,16 +98,40 @@ pub fn tools() -> Vec<Value> {
                 "remaining_g": {"type": "integer", "minimum": 0}
             }, "required": ["spool_id", "remaining_g"]}
         }}),
+        json!({"type": "function", "function": {
+            "name": "add_note",
+            "description": "Предложить запись в лабораторию: заметку или эксперимент (что меняли, итог, оценка). Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "kind": {"type": "string", "enum": ["note", "experiment"]},
+                "title": {"type": "string", "maxLength": 200},
+                "body": {"type": "string"},
+                "project": {"type": "string", "description": "Название проекта, если запись к нему"},
+                "params": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Что меняли: параметр → значение"},
+                "result": {"type": "string"},
+                "rating": {"type": "integer", "minimum": 1, "maximum": 5}
+            }, "required": ["title"]}
+        }}),
+        json!({"type": "function", "function": {
+            "name": "create_project",
+            "description": "Предложить новый проект в лаборатории. Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "maxLength": 120},
+                "description": {"type": "string"},
+                "status": {"type": "string", "enum": ["idea", "active", "done", "archived"]}
+            }, "required": ["name"]}
+        }}),
     ]
 }
 
 /// Имена инструментов-действий.
-pub const NAMES: [&str; 5] = [
+pub const NAMES: [&str; 7] = [
     "set_temperature",
     "set_fan",
     "set_light",
     "add_spool",
     "set_spool_remaining",
+    "add_note",
+    "create_project",
 ];
 
 /// Проверяет аргументы и собирает предложение; ничего не выполняет.
@@ -161,6 +190,52 @@ pub async fn propose(name: &str, args: &Value, context: &ToolContext) -> Result<
                     spool_id: spool.id,
                     grams,
                 },
+            })
+        }
+        "add_note" => {
+            let project_id = match args["project"].as_str().map(str::trim) {
+                None | Some("") => None,
+                Some(name) => Some(project_by_name(name, context).await?),
+            };
+            let input = NoteInput {
+                kind: serde_json::from_value(args["kind"].clone()).unwrap_or(NoteKind::Note),
+                title: args["title"].as_str().unwrap_or_default().to_owned(),
+                body: args["body"].as_str().unwrap_or_default().to_owned(),
+                tags: Vec::new(),
+                project_id,
+                printer_id: None,
+                spool_id: None,
+                params: serde_json::from_value(args["params"].clone()).unwrap_or_default(),
+                result: args["result"].as_str().unwrap_or_default().to_owned(),
+                rating: args["rating"]
+                    .as_u64()
+                    .map(|rating| u8::try_from(rating).unwrap_or(u8::MAX)),
+            };
+            let note = Note::create(input.clone()).map_err(|error| error.to_string())?;
+            let what = match note.kind {
+                NoteKind::Note => "заметку",
+                NoteKind::Experiment => "эксперимент",
+            };
+            Ok(Proposal {
+                summary: format!("Записать {what} в лабораторию: «{}»", note.title),
+                action: Action::AddNote(input),
+            })
+        }
+        "create_project" => {
+            let input = ProjectInput {
+                name: args["name"].as_str().unwrap_or_default().to_owned(),
+                status: serde_json::from_value(args["status"].clone())
+                    .unwrap_or(ProjectStatus::Idea),
+                description: args["description"].as_str().unwrap_or_default().to_owned(),
+                due_date: None,
+                tags: Vec::new(),
+                files: Vec::new(),
+                spool_ids: Vec::new(),
+            };
+            let project = Project::create(input.clone()).map_err(|error| error.to_string())?;
+            Ok(Proposal {
+                summary: format!("Создать проект «{}» в лаборатории", project.name),
+                action: Action::CreateProject(input),
             })
         }
         _ => Err("инструмент недоступен".into()),
@@ -292,6 +367,18 @@ pub async fn execute(action: Action, context: &ToolContext) -> Result<(), String
             .await
             .map(|_| ())
             .map_err(|error| error.to_string()),
+        Action::AddNote(input) => context
+            .lab
+            .create_note(input)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        Action::CreateProject(input) => context
+            .lab
+            .create_project(input)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
         Action::SetRemaining { spool_id, grams } => {
             let spool = context
                 .spools
@@ -318,4 +405,25 @@ pub async fn execute(action: Action, context: &ToolContext) -> Result<(), String
                 .map_err(|error| error.to_string())
         }
     }
+}
+
+/// Проект по названию без учёта регистра; ошибка подсказывает модели, что есть.
+async fn project_by_name(name: &str, context: &ToolContext) -> Result<String, String> {
+    let projects = context
+        .lab
+        .projects()
+        .await
+        .map_err(|error| error.to_string())?;
+    let wanted = name.to_lowercase();
+    projects
+        .iter()
+        .find(|view| view.project.id == name || view.project.name.to_lowercase() == wanted)
+        .map(|view| view.project.id.clone())
+        .ok_or_else(|| {
+            let names: Vec<&str> = projects
+                .iter()
+                .map(|view| view.project.name.as_str())
+                .collect();
+            format!("проекта «{name}» нет; есть: {}", names.join(", "))
+        })
 }

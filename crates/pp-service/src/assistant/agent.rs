@@ -94,6 +94,8 @@ pub struct ToolContext {
     pub system: SystemService,
     /// Принтеры, если подключены.
     pub printers: Option<PrinterService>,
+    /// Лаборатория: проекты, заметки, эксперименты.
+    pub lab: crate::LabService,
     /// База: журнал действий помощника.
     pub pool: sqlx::SqlitePool,
 }
@@ -107,14 +109,15 @@ pub struct Endpoint {
     pub key: String,
 }
 
-const SCREENS: [&str; 4] = ["dashboard", "printers", "materials", "settings"];
+const SCREENS: [&str; 5] = ["dashboard", "printers", "materials", "lab", "settings"];
 
 const SYSTEM_PROMPT: &str = "Ты — помощник PrintPilot Studio, программы для мастерской 3D-печати: \
 склад катушек пластика, принтеры Bambu Lab и Klipper, журнал событий. \
 Отвечай кратко, по делу и на языке пользователя. Факты о складе, принтерах и расходе бери \
 только из инструментов, ничего не выдумывай; если данных нет, так и скажи. \
 Массы — в граммах, температуры — в °C. \
-Нагрев, вентиляторы, подсветку и склад ты меняешь инструментами set_*/add_spool: они только предлагают действие, \
+Нагрев, вентиляторы, подсветку, склад и лабораторию ты меняешь инструментами set_*/add_spool/add_note/create_project: \
+они только предлагают действие, \
 а выполняет его пользователь кнопкой «Разрешить». Поэтому никогда не говори, что действие уже выполнено, — \
 скажи, что ждёшь подтверждения. Двигать оси, запускать, ставить на паузу и отменять печать, запускать макросы \
 ты не можешь: объясни, где это сделать в программе. \
@@ -162,6 +165,13 @@ fn read_tools() -> Value {
             }}
         }},
         {"type": "function", "function": {
+            "name": "find_lab",
+            "description": "Найти в лаборатории проекты, заметки и эксперименты по словам: материал, принтер, параметр, название. Пустой запрос — последние записи.",
+            "parameters": {"type": "object", "properties": {
+                "query": {"type": "string"}
+            }}
+        }},
+        {"type": "function", "function": {
             "name": "remember",
             "description": "Запомнить надолго короткий факт о пользователе или мастерской: предпочтение, название, исправление. Одна мысль, до 300 символов.",
             "parameters": {"type": "object", "properties": {
@@ -170,7 +180,7 @@ fn read_tools() -> Value {
         }},
         {"type": "function", "function": {
             "name": "open_screen",
-            "description": "Открыть экран программы: dashboard — обзор, printers — принтеры, materials — склад, settings — настройки.",
+            "description": "Открыть экран программы: dashboard — обзор, printers — принтеры, materials — склад, lab — лаборатория (проекты, заметки, эксперименты), settings — настройки.",
             "parameters": {"type": "object", "properties": {
                 "screen": {"type": "string", "enum": SCREENS}
             }, "required": ["screen"]}
@@ -378,6 +388,44 @@ async fn run_tool(
                 .collect();
             Ok(json!({"events": events}))
         }
+        "find_lab" => {
+            let found = context
+                .lab
+                .search(args["query"].as_str().unwrap_or_default(), 8)
+                .await
+                .map_err(failed)?;
+            let projects: Vec<Value> = found
+                .projects
+                .iter()
+                .map(|view| {
+                    let project = &view.project;
+                    json!({
+                        "name": project.name,
+                        "status": project.status,
+                        "due_date": project.due_date,
+                        "description": clip(&project.description, 300),
+                        "tags": project.tags,
+                        "used_g": view.totals.used_g,
+                    })
+                })
+                .collect();
+            let notes: Vec<Value> = found
+                .notes
+                .iter()
+                .map(|note| {
+                    json!({
+                        "kind": note.kind,
+                        "title": note.title,
+                        "date": note.created_at.get(..10),
+                        "text": clip(&note.body, 300),
+                        "params": note.params,
+                        "result": note.result,
+                        "rating": note.rating,
+                    })
+                })
+                .collect();
+            Ok(json!({"projects": projects, "notes": notes}))
+        }
         "remember" => {
             let text = super::memory::normalize(args["text"].as_str().unwrap_or_default())
                 .map_err(|error| error.to_string())?;
@@ -421,4 +469,12 @@ pub fn validate(history: &[ChatTurn]) -> Result<(), AssistantError> {
         ));
     }
     Ok(())
+}
+
+/// Обрезает длинный текст для модели: контекст у неё небольшой.
+fn clip(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }
