@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use pp_service::{AmsSyncService, DashboardService, SettingsService, SpoolService, SystemService};
+use pp_service::{
+    AmsSyncService, DashboardService, LabService, SettingsService, SpoolService, SystemService,
+};
 use tokio_util::sync::CancellationToken;
 
 /// Состояние, доступное каждому обработчику.
@@ -18,6 +20,8 @@ pub struct ApiState {
     pub system: SystemService,
     /// Синхронизация AMS со складом катушек.
     pub ams_sync: AmsSyncService,
+    /// Лаборатория: проекты, заметки, эксперименты.
+    pub lab: LabService,
     /// Токен текущей локальной сессии.
     ///
     /// Токен живёт только в памяти процесса и передаётся фронтенду через
@@ -28,6 +32,8 @@ pub struct ApiState {
     pub shutdown: CancellationToken,
     /// Подключения оборудования.
     pub printers: Option<pp_service::printers::PrinterService>,
+    /// Встроенный ИИ-помощник.
+    pub assistant: Option<pp_service::assistant::AssistantService>,
     /// Сценарий авторизации Bambu Cloud.
     pub cloud_login: Option<Arc<pp_service::printer_cloud::CloudLogin>>,
 }
@@ -35,12 +41,16 @@ pub struct ApiState {
 impl ApiState {
     /// Создаёт состояние API.
     #[must_use]
+    // Каждое поле — отдельный сервис ядра; группировать их в структуру ради
+    // счётчика аргументов значит лишь переименовать то же самое.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         settings: SettingsService,
         spools: SpoolService,
         dashboard: DashboardService,
         system: SystemService,
         ams_sync: AmsSyncService,
+        lab: LabService,
         session_token: impl Into<Arc<str>>,
         shutdown: CancellationToken,
     ) -> Self {
@@ -50,9 +60,11 @@ impl ApiState {
             dashboard,
             system,
             ams_sync,
+            lab,
             session_token: session_token.into(),
             shutdown,
             printers: None,
+            assistant: None,
             cloud_login: None,
         }
     }

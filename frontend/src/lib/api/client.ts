@@ -28,6 +28,7 @@ import type {
   DashboardView,
   EventsResponse,
   HealthResponse,
+  Money,
   SettingsPatch,
   SettingsResponse,
   Spool,
@@ -61,10 +62,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       method: options.method ?? 'GET',
       signal: controller.signal,
       headers: {
-        'content-type': 'application/json',
+        'content-type': options.body instanceof Uint8Array ? 'audio/wav' : 'application/json',
         [SESSION_HEADER]: token,
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // Байты (запись голоса) уходят как есть, остальное — JSON.
+      body:
+        options.body === undefined
+          ? undefined
+          : options.body instanceof Uint8Array
+            ? (options.body as BodyInit)
+            : JSON.stringify(options.body),
     });
 
     if (!response.ok) {
@@ -249,6 +256,103 @@ export async function reconnectPrinter(id: string): Promise<void> {
   await request(`/printers/${encodeURIComponent(id)}/reconnect`, { method: 'POST' });
 }
 
+/** Модель помощника. */
+export interface AssistantModel {
+  id: string;
+  label: string;
+  min_vram_mib: number;
+  size: number;
+  installed: boolean;
+}
+
+/** Состояние встроенного помощника. */
+export type AssistantStatus = {
+  supported: boolean;
+  vram_mib: number | null;
+  recommended: string;
+  models: AssistantModel[];
+  running: string | null;
+  voice_installed: boolean;
+} & (
+  | { phase: 'idle' | 'starting' }
+  | { phase: 'downloading'; done: number; total: number }
+  | { phase: 'failed'; message: string }
+);
+
+/** Реплика переписки с помощником. */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** Ответ помощника. */
+export interface ChatReply {
+  reply: string;
+  steps: { tool: string; ok: boolean }[];
+  actions: { kind: 'navigate'; screen: string }[];
+  pending: { id: string; summary: string }[];
+}
+
+/** Разрешает или отклоняет действие, предложенное помощником. */
+/** Факт из долговременной памяти помощника. */
+export interface MemoryFact {
+  id: number;
+  text: string;
+  created_at: string;
+}
+
+export function getMemory(): Promise<MemoryFact[]> {
+  return request('/assistant/memory');
+}
+
+export async function rememberFact(text: string): Promise<void> {
+  await request('/assistant/memory', { method: 'POST', body: { text } });
+}
+
+export async function editFact(id: number, text: string): Promise<void> {
+  await request(`/assistant/memory/${id}`, { method: 'PATCH', body: { text } });
+}
+
+/** Забывает факт или, без `id`, всю память. */
+export async function forgetMemory(id?: number): Promise<void> {
+  await request(id === undefined ? '/assistant/memory' : `/assistant/memory/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export function confirmAssistant(id: string, approve: boolean): Promise<{ message: string }> {
+  return request(`/assistant/actions/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    body: { approve },
+  });
+}
+
+export function getAssistant(): Promise<AssistantStatus> {
+  return request('/assistant');
+}
+
+export async function installAssistant(model: string): Promise<void> {
+  await request('/assistant/install', { method: 'POST', body: { model } });
+}
+
+export function chatAssistant(model: string, messages: ChatTurn[]): Promise<ChatReply> {
+  // Первая загрузка модели в память занимает до нескольких минут.
+  return request('/assistant/chat', { method: 'POST', body: { model, messages }, timeoutMs: 360_000 });
+}
+
+export async function installVoice(): Promise<void> {
+  await request('/assistant/voice/install', { method: 'POST' });
+}
+
+/** Распознаёт речь на этом ПК; звук не сохраняется. */
+export function transcribeVoice(wav: Uint8Array): Promise<{ text: string }> {
+  return request('/assistant/transcribe', { method: 'POST', body: wav, timeoutMs: 120_000 });
+}
+
+export async function stopAssistant(): Promise<void> {
+  await request('/assistant/stop', { method: 'POST' });
+}
+
 /** Компоновка рабочего места принтера. */
 export function getPrinterWorkspace(): Promise<PrinterWorkspace> {
   return request('/printers/workspace');
@@ -336,4 +440,79 @@ export async function watchPrinters(signal: AbortSignal, update: (value: Printer
     update(null);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
   }
+}
+
+// ---------------------------------------------------------------------------
+// Лаборатория: проекты, заметки и эксперименты.
+
+export type ProjectStatus = 'idea' | 'active' | 'done' | 'archived';
+export type NoteKind = 'note' | 'experiment';
+
+export interface ProjectInput {
+  name: string;
+  status: ProjectStatus;
+  description: string;
+  due_date: string | null;
+  tags: string[];
+  files: string[];
+  spool_ids: string[];
+}
+
+/** Проект с итогами по привязанным катушкам (считает ядро). */
+export interface LabProject extends ProjectInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  totals: { used_g: number; remaining_g: number; spent: Money[] };
+}
+
+export interface NoteInput {
+  kind: NoteKind;
+  title: string;
+  body: string;
+  tags: string[];
+  project_id: string | null;
+  printer_id: string | null;
+  spool_id: string | null;
+  params: Record<string, string>;
+  result: string;
+  rating: number | null;
+}
+
+export interface LabNote extends NoteInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function getProjects(): Promise<LabProject[]> {
+  return request('/lab/projects');
+}
+
+export function saveProject(input: ProjectInput, id?: string): Promise<LabProject> {
+  return id
+    ? request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
+    : request('/lab/projects', { method: 'POST', body: input });
+}
+
+export async function removeProject(id: string): Promise<void> {
+  await request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getNotes(filter: { q?: string; kind?: NoteKind } = {}): Promise<LabNote[]> {
+  const query = new URLSearchParams();
+  if (filter.q) query.set('q', filter.q);
+  if (filter.kind) query.set('kind', filter.kind);
+  const suffix = query.size > 0 ? `?${query}` : '';
+  return request(`/lab/notes${suffix}`);
+}
+
+export function saveNote(input: NoteInput, id?: string): Promise<LabNote> {
+  return id
+    ? request(`/lab/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
+    : request('/lab/notes', { method: 'POST', body: input });
+}
+
+export async function removeNote(id: string): Promise<void> {
+  await request(`/lab/notes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

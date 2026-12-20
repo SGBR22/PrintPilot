@@ -4,8 +4,10 @@
 //! состояние ядра, журнал событий. Они не знают про HTTP и не форматируют
 //! ответы — этим занимается `pp-api`.
 
+pub mod assistant;
 pub mod dashboard_service;
 pub mod error;
+pub mod lab;
 pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
@@ -38,6 +40,7 @@ pub mod ams_sync;
 pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSyncService};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
+pub use lab::{LabFound, LabService, NoteFilter, ProjectTotals, ProjectView};
 pub use pp_store::{AppEvent, SpoolUsage};
 pub use settings_service::{SettingsService, SettingsView};
 pub use spool_service::{SpoolListView, SpoolService, SpoolSummary, SpoolView};

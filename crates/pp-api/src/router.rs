@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
@@ -36,6 +36,10 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// Таймаут обработки запроса.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// Предел тела запроса помощника: переписка и запись голоса.
+const ASSISTANT_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// Таймаут ответа помощника: первая загрузка модели в память занимает минуты.
+const ASSISTANT_TIMEOUT: Duration = Duration::from_secs(360);
 
 /// Собирает маршрутизатор API.
 pub fn router(state: ApiState) -> Router {
@@ -103,6 +107,40 @@ pub fn router(state: ApiState) -> Router {
             "/printers/workspace/reset",
             post(routes::printers::reset_workspace),
         )
+        .route("/assistant", get(routes::assistant::status))
+        .route("/assistant/install", post(routes::assistant::install))
+        .route("/assistant/stop", post(routes::assistant::stop))
+        .route(
+            "/assistant/voice/install",
+            post(routes::assistant::install_voice),
+        )
+        .route("/assistant/actions/{id}", post(routes::assistant::confirm))
+        .route(
+            "/lab/projects",
+            get(routes::lab::projects).post(routes::lab::create_project),
+        )
+        .route(
+            "/lab/projects/{id}",
+            patch(routes::lab::update_project).delete(routes::lab::remove_project),
+        )
+        .route(
+            "/lab/notes",
+            get(routes::lab::notes).post(routes::lab::create_note),
+        )
+        .route(
+            "/lab/notes/{id}",
+            patch(routes::lab::update_note).delete(routes::lab::remove_note),
+        )
+        .route(
+            "/assistant/memory",
+            get(routes::assistant::memory)
+                .post(routes::assistant::remember)
+                .delete(routes::assistant::forget_all),
+        )
+        .route(
+            "/assistant/memory/{id}",
+            patch(routes::assistant::edit_fact).delete(routes::assistant::forget),
+        )
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))
         .route(
@@ -115,20 +153,34 @@ pub fn router(state: ApiState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,
-        ));
+        ))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES));
+    let slow = Router::new()
+        .route("/assistant/chat", post(routes::assistant::chat))
+        .route("/assistant/transcribe", post(routes::assistant::transcribe))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ASSISTANT_TIMEOUT,
+        ))
+        // История переписки и минута звука не помещаются в общий предел.
+        .layer(axum::extract::DefaultBodyLimit::max(ASSISTANT_BODY_BYTES))
+        .layer(RequestBodyLimitLayer::new(ASSISTANT_BODY_BYTES));
 
     Router::new()
-        .nest(API_PREFIX, protected)
+        .nest(API_PREFIX, protected.merge(slow))
         .fallback(routes::not_found)
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            REQUEST_TIMEOUT,
-        ))
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .with_state(state)
 }
 

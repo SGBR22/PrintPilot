@@ -4,6 +4,8 @@ export const ROUTES = [
   'dashboard',
   'printers',
   'materials',
+  'lab',
+  'assistant',
   'settings',
   'ams-import',
 ] as const;
