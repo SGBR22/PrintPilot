@@ -476,6 +476,7 @@ impl SettingsPatch {
             && self.reduce_motion.is_none()
             && self.telemetry_enabled.is_none()
             && self.auto_update_check.is_none()
+            && self.heat_presets.is_none()
     }
 }
 
@@ -501,6 +502,15 @@ fn expect_bool(key: &str, value: &Value) -> Result<bool, DomainError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn patch_with_only_heat_presets_is_not_empty() {
+        // Регрессия #61: такой патч молча отбрасывался, пресеты не сохранялись.
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"heat_presets":[{"material":"PLA","nozzle":215,"bed":60}]}"#)
+                .expect("heat presets patch");
+        assert!(!patch.is_empty());
+    }
 
     #[test]
     fn defaults_match_product_decisions() {
