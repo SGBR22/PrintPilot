@@ -1,7 +1,11 @@
 <script lang="ts" module>
   import type { ChatReply, ChatTurn } from '$lib/api/client';
 
-  type Message = ChatTurn & { steps?: ChatReply['steps'] };
+  type Card = ChatReply['pending'][number] & {
+    state: 'waiting' | 'running' | 'done' | 'failed';
+    result?: string;
+  };
+  type Message = ChatTurn & { steps?: ChatReply['steps']; cards?: Card[] };
 
   // Переписка живёт, пока открыто приложение: переход на другой экран её не теряет.
   const chat = $state<{ messages: Message[] }>({ messages: [] });
@@ -20,7 +24,13 @@
   import { navigate } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
   import type { AssistantStatus } from '$lib/api/client';
-  import { chatAssistant, getAssistant, installAssistant, stopAssistant } from '$lib/api/client';
+  import {
+    chatAssistant,
+    confirmAssistant,
+    getAssistant,
+    installAssistant,
+    stopAssistant,
+  } from '$lib/api/client';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
@@ -80,7 +90,12 @@
       // Модели уходит только текст: шаги агента — для показа.
       const history = chat.messages.slice(-40).map(({ role, content }) => ({ role, content }));
       const reply = await chatAssistant(model.id, history);
-      chat.messages.push({ role: 'assistant', content: reply.reply, steps: reply.steps });
+      chat.messages.push({
+        role: 'assistant',
+        content: reply.reply,
+        steps: reply.steps,
+        cards: reply.pending.map((item) => ({ ...item, state: 'waiting' })),
+      });
       for (const action of reply.actions) {
         if (action.kind === 'navigate') navigate(action.screen as RouteId);
       }
@@ -91,6 +106,23 @@
       await refresh();
       await scrollDown();
     }
+  }
+
+  // Подтверждение уходит в ядро напрямую: модель в нём не участвует.
+  async function decide(card: Card, approve: boolean): Promise<void> {
+    if (card.state !== 'waiting') return;
+    card.state = 'running';
+    try {
+      const { message } = await confirmAssistant(card.id, approve);
+      card.state = 'done';
+      card.result = message;
+    } catch (cause) {
+      card.state = 'failed';
+      card.result = cause instanceof Error ? cause.message : String(cause);
+    }
+    // Итог видит и модель: он уходит в историю как реплика помощника.
+    chat.messages.push({ role: 'assistant', content: card.result ?? '' });
+    await scrollDown();
   }
 
   async function unload(): Promise<void> {
@@ -192,6 +224,23 @@
         {#each chat.messages as message, index (index)}
           <div class="msg" data-role={message.role}>
             <p>{message.content}</p>
+            {#each message.cards ?? [] as card (card.id)}
+              <div class="card" data-state={card.state}>
+                <p class="card__summary">{card.summary}</p>
+                {#if card.state === 'waiting' || card.state === 'running'}
+                  <div class="card__buttons">
+                    <Button onclick={() => decide(card, true)} disabled={card.state === 'running'}>
+                      {t('assistant.allow')}
+                    </Button>
+                    <Button onclick={() => decide(card, false)} disabled={card.state === 'running'}>
+                      {t('assistant.deny')}
+                    </Button>
+                  </div>
+                {:else}
+                  <p class="muted">{card.result}</p>
+                {/if}
+              </div>
+            {/each}
             {#if message.steps?.length}
               <div class="steps">
                 {#each message.steps as step, stepIndex (stepIndex)}
@@ -352,6 +401,35 @@
     border-radius: 999px;
     border: 1px solid var(--pp-line);
     opacity: 0.8;
+  }
+
+  .card {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--pp-accent);
+    border-radius: var(--pp-radius);
+    background: var(--pp-surface);
+  }
+
+  .card[data-state='done'],
+  .card[data-state='failed'] {
+    border-color: var(--pp-line);
+  }
+
+  .card[data-state='failed'] .muted {
+    color: var(--pp-danger);
+    opacity: 1;
+  }
+
+  .card__summary {
+    font-weight: 600;
+  }
+
+  .card__buttons {
+    display: flex;
+    gap: 8px;
   }
 
   .step.is-failed {

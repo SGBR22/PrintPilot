@@ -282,6 +282,15 @@ export interface ChatReply {
   reply: string;
   steps: { tool: string; ok: boolean }[];
   actions: { kind: 'navigate'; screen: string }[];
+  pending: { id: string; summary: string }[];
+}
+
+/** Разрешает или отклоняет действие, предложенное помощником. */
+export function confirmAssistant(id: string, approve: boolean): Promise<{ message: string }> {
+  return request(`/assistant/actions/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    body: { approve },
+  });
 }
 
 export function getAssistant(): Promise<AssistantStatus> {
