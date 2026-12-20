@@ -9,6 +9,7 @@
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
+  import Lab from '$routes/lab/Lab.svelte';
   import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
@@ -52,6 +53,8 @@
     <AmsImport />
   {:else if routerState.route === 'materials'}
     <Materials />
+  {:else if routerState.route === 'lab'}
+    <Lab />
   {:else if routerState.route === 'assistant'}
     <Assistant />
   {:else if routerState.route === 'settings'}

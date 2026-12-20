@@ -41,9 +41,9 @@
   });
 </script>
 
-<details class="memory surface">
-  <summary>{t('assistant.memory.title')} <span class="muted">({facts.length})</span></summary>
-  <p class="muted">{t('assistant.memory.hint')}</p>
+<details class="memory">
+  <summary>{t('assistant.memory.title')} <span class="pp-muted">({facts.length})</span></summary>
+  <p class="pp-muted">{t('assistant.memory.hint')}</p>
 
   <form
     class="memory__add"
@@ -67,7 +67,7 @@
   {#if error}<p class="memory__error" role="alert">{error}</p>{/if}
 
   {#if facts.length === 0}
-    <p class="muted">{t('assistant.memory.empty')}</p>
+    <p class="pp-muted">{t('assistant.memory.empty')}</p>
   {:else}
     <ul class="memory__list">
       {#each facts as fact (fact.id)}
@@ -115,6 +115,13 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px 16px;
+    background: var(--pp-surface);
+    border: 1px solid var(--pp-line);
+    border-radius: var(--pp-radius-lg);
+  }
+
+  .memory p {
+    margin: 0;
   }
 
   .memory summary {
