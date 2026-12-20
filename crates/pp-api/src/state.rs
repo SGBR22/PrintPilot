@@ -41,6 +41,9 @@ pub struct ApiState {
 impl ApiState {
     /// Создаёт состояние API.
     #[must_use]
+    // Каждое поле — отдельный сервис ядра; группировать их в структуру ради
+    // счётчика аргументов значит лишь переименовать то же самое.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         settings: SettingsService,
         spools: SpoolService,
