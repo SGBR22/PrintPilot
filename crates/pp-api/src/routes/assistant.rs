@@ -1,0 +1,81 @@
+//! Встроенный ИИ-помощник.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use pp_service::assistant::{
+    AssistantError, AssistantService, AssistantStatus, ChatReply, ChatTurn,
+};
+use serde::Deserialize;
+
+use crate::error::ApiError;
+use crate::state::ApiState;
+
+fn service(state: &ApiState) -> Result<&AssistantService, ApiError> {
+    state.assistant.as_ref().ok_or(ApiError::Internal)
+}
+
+fn error(error: AssistantError) -> ApiError {
+    match error {
+        AssistantError::Invalid(_) | AssistantError::UnknownModel(_) => {
+            ApiError::validation(error.to_string())
+        }
+        AssistantError::Io(_) => ApiError::internal(&error),
+        other => ApiError::Printer {
+            code: "assistant_error",
+            message: other.to_string(),
+        },
+    }
+}
+
+fn body<T>(input: Result<Json<T>, axum::extract::rejection::JsonRejection>) -> Result<T, ApiError> {
+    input
+        .map(|Json(value)| value)
+        .map_err(|rejection| ApiError::validation(rejection.body_text()))
+}
+
+pub(crate) async fn status(
+    State(state): State<ApiState>,
+) -> Result<Json<AssistantStatus>, ApiError> {
+    Ok(Json(service(&state)?.status().await))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InstallRequest {
+    model: String,
+}
+
+pub(crate) async fn install(
+    State(state): State<ApiState>,
+    input: Result<Json<InstallRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .install(&body(input)?.model)
+        .map_err(error)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChatRequest {
+    model: String,
+    messages: Vec<ChatTurn>,
+}
+
+pub(crate) async fn chat(
+    State(state): State<ApiState>,
+    input: Result<Json<ChatRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<ChatReply>, ApiError> {
+    let request = body(input)?;
+    service(&state)?
+        .chat(&request.model, &request.messages)
+        .await
+        .map(Json)
+        .map_err(error)
+}
+
+pub(crate) async fn stop(State(state): State<ApiState>) -> Result<StatusCode, ApiError> {
+    service(&state)?.stop().await;
+    Ok(StatusCode::NO_CONTENT)
+}

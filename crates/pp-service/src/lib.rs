@@ -4,6 +4,7 @@
 //! состояние ядра, журнал событий. Они не знают про HTTP и не форматируют
 //! ответы — этим занимается `pp-api`.
 
+pub mod assistant;
 pub mod dashboard_service;
 pub mod error;
 pub mod settings_service;

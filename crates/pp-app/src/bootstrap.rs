@@ -62,6 +62,7 @@ pub struct Core {
     server: JoinHandle<()>,
     pool: SqlitePool,
     printers: pp_service::printers::PrinterService,
+    assistant: pp_service::assistant::AssistantService,
     _log_guard: Option<LogGuard>,
 }
 
@@ -130,6 +131,7 @@ impl Core {
             warn!(error = %error, "failed to record shutdown event");
         }
 
+        self.assistant.stop().await;
         self.printers.shutdown().await;
         self.pool.close().await;
         info!("core stopped");
@@ -217,6 +219,15 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         state.ams_sync.clone(),
         cancel.child_token(),
     );
+    let assistant = pp_service::assistant::AssistantService::new(
+        paths.data_dir.join("assistant"),
+        pp_service::assistant::ToolContext {
+            spools: state.spools.clone(),
+            system: state.system.clone(),
+            printers: Some(printers.clone()),
+        },
+    );
+    state.assistant = Some(assistant.clone());
     state.cloud_login = Some(std::sync::Arc::new(cloud_login));
     let app = pp_api::router(state);
 
@@ -275,6 +286,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         server,
         pool,
         printers,
+        assistant,
         _log_guard: None,
     })
 }

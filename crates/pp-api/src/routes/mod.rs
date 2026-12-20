@@ -2,6 +2,7 @@
 
 pub(crate) mod ams;
 pub mod app;
+pub(crate) mod assistant;
 pub mod dashboard;
 pub mod meta;
 pub(crate) mod printers;

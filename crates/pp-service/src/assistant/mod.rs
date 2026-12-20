@@ -1,0 +1,316 @@
+//! Встроенный ИИ-помощник: локальная модель в `llama-server` и агент поверх
+//! сервисов ядра. Ничего не уходит с ПК, кроме скачивания движка и модели.
+
+pub mod agent;
+pub mod engine;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::Serialize;
+use thiserror::Error;
+use tokio::sync::OnceCell;
+
+pub use agent::{ChatReply, ChatTurn, ToolContext};
+use engine::{MODELS, ModelInfo, Server, VULKAN};
+
+/// Ошибка помощника.
+#[derive(Debug, Error)]
+pub enum AssistantError {
+    /// Платформа не поддерживается.
+    #[error("помощник пока доступен только в Windows")]
+    Unsupported,
+    /// Неизвестная модель.
+    #[error("неизвестная модель: {0}")]
+    UnknownModel(String),
+    /// Модель или движок не скачаны.
+    #[error("модель не установлена")]
+    NotInstalled,
+    /// Уже идёт скачивание.
+    #[error("скачивание уже идёт")]
+    Busy,
+    /// Неверный запрос.
+    #[error("{0}")]
+    Invalid(String),
+    /// Ошибка сети при скачивании.
+    #[error("не удалось скачать: {0}")]
+    Download(String),
+    /// Файл не совпал с контрольной суммой.
+    #[error("файл {0} повреждён или подменён: контрольная сумма не совпала")]
+    Checksum(String),
+    /// Движок не установился или не запустился.
+    #[error("{0}")]
+    Install(String),
+    /// Ошибка обращения к модели.
+    #[error("модель не ответила: {0}")]
+    Model(String),
+    /// Модель зациклилась на вызовах инструментов.
+    #[error("помощник не смог закончить ответ, попробуйте переформулировать")]
+    TooManySteps,
+    /// Ошибка файловой системы.
+    #[error("ошибка файловой системы: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Что сейчас делает помощник.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum Phase {
+    /// Ничего.
+    #[default]
+    Idle,
+    /// Скачивание.
+    Downloading {
+        /// Скачано байтов.
+        done: u64,
+        /// Всего байтов.
+        total: u64,
+    },
+    /// Загрузка модели в память.
+    Starting,
+    /// Последняя ошибка.
+    Failed {
+        /// Текст ошибки.
+        message: String,
+    },
+}
+
+/// Модель в состоянии помощника.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelView {
+    /// Модель.
+    #[serde(flatten)]
+    pub info: ModelInfo,
+    /// Размер файла, байты.
+    pub size: u64,
+    /// Скачана ли.
+    pub installed: bool,
+}
+
+/// Состояние помощника для интерфейса.
+#[derive(Debug, Clone, Serialize)]
+pub struct AssistantStatus {
+    /// Поддерживается ли платформа.
+    pub supported: bool,
+    /// Видеопамять NVIDIA, МиБ.
+    pub vram_mib: Option<u32>,
+    /// Рекомендуемая модель.
+    pub recommended: &'static str,
+    /// Каталог моделей.
+    pub models: Vec<ModelView>,
+    /// Модель, загруженная в память.
+    pub running: Option<&'static str>,
+    /// Текущая фаза.
+    #[serde(flatten)]
+    pub phase: Phase,
+}
+
+/// Сервис помощника.
+#[derive(Debug, Clone)]
+pub struct AssistantService {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    root: PathBuf,
+    http: reqwest::Client,
+    tools: ToolContext,
+    phase: Mutex<Phase>,
+    server: tokio::sync::Mutex<Option<Server>>,
+    vram: OnceCell<Option<u32>>,
+}
+
+impl AssistantService {
+    /// Создаёт сервис; файлы помощника лежат в `root`.
+    #[must_use]
+    pub fn new(root: PathBuf, tools: ToolContext) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                root,
+                http: reqwest::Client::new(),
+                tools,
+                phase: Mutex::new(Phase::Idle),
+                server: tokio::sync::Mutex::new(None),
+                vram: OnceCell::new(),
+            }),
+        }
+    }
+
+    fn set_phase(&self, phase: Phase) {
+        *self
+            .inner
+            .phase
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = phase;
+    }
+
+    fn engine_exe(&self) -> PathBuf {
+        engine::server_exe(&engine::engine_dir(&self.inner.root, &VULKAN))
+    }
+
+    /// Состояние помощника.
+    pub async fn status(&self) -> AssistantStatus {
+        let vram = *self.inner.vram.get_or_init(engine::nvidia_vram_mib).await;
+        let engine_ready = self.engine_exe().exists();
+        let models = MODELS
+            .iter()
+            .map(|info| ModelView {
+                info: *info,
+                size: info.file.size,
+                installed: engine_ready
+                    && std::fs::metadata(engine::model_path(&self.inner.root, info))
+                        .is_ok_and(|meta| meta.len() == info.file.size),
+            })
+            .collect();
+        let running = self
+            .inner
+            .server
+            .try_lock()
+            .ok()
+            .and_then(|server| server.as_ref().map(|server| server.model));
+        AssistantStatus {
+            supported: cfg!(windows),
+            vram_mib: vram,
+            recommended: engine::recommended(vram).id,
+            models,
+            running,
+            phase: self
+                .inner
+                .phase
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        }
+    }
+
+    /// Начинает скачивание движка и модели в фоне.
+    pub fn install(&self, model_id: &str) -> Result<(), AssistantError> {
+        if !cfg!(windows) {
+            return Err(AssistantError::Unsupported);
+        }
+        let model =
+            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
+        {
+            let mut phase = self
+                .inner
+                .phase
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if matches!(*phase, Phase::Downloading { .. } | Phase::Starting) {
+                return Err(AssistantError::Busy);
+            }
+            *phase = Phase::Downloading { done: 0, total: 0 };
+        }
+        let service = self.clone();
+        tokio::spawn(async move {
+            let phase = match service.download_all(model).await {
+                Ok(()) => Phase::Idle,
+                Err(error) => {
+                    tracing::warn!(%error, "assistant install failed");
+                    Phase::Failed {
+                        message: error.to_string(),
+                    }
+                }
+            };
+            service.set_phase(phase);
+        });
+        Ok(())
+    }
+
+    async fn download_all(&self, model: &'static ModelInfo) -> Result<(), AssistantError> {
+        let root = &self.inner.root;
+        let exe = self.engine_exe();
+        let mut files: Vec<(engine::Artifact, PathBuf)> = Vec::new();
+        if !exe.exists() {
+            for archive in VULKAN.archives {
+                files.push((*archive, engine::archive_path(root, archive)));
+            }
+        }
+        files.push((model.file, engine::model_path(root, model)));
+        let total: u64 = files.iter().map(|(artifact, _)| artifact.size).sum();
+        let mut before = 0;
+        for (artifact, path) in &files {
+            engine::download(&self.inner.http, artifact, path, |done| {
+                self.set_phase(Phase::Downloading {
+                    done: before + done,
+                    total,
+                });
+            })
+            .await?;
+            before += artifact.size;
+        }
+        if !exe.exists() {
+            let dir = engine::engine_dir(root, &VULKAN);
+            for archive in VULKAN.archives {
+                let path = engine::archive_path(root, archive);
+                engine::unpack(&path, &dir).await?;
+                let _ = tokio::fs::remove_file(path).await;
+            }
+            if !exe.exists() {
+                return Err(AssistantError::Install(
+                    "в архиве движка нет llama-server".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Отвечает на переписку, при необходимости загрузив модель в память.
+    pub async fn chat(
+        &self,
+        model_id: &str,
+        history: &[ChatTurn],
+    ) -> Result<ChatReply, AssistantError> {
+        agent::validate(history)?;
+        let model =
+            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
+        let endpoint = self.ensure_server(model).await?;
+        agent::converse(&self.inner.http, &endpoint, history, &self.inner.tools).await
+    }
+
+    async fn ensure_server(
+        &self,
+        model: &'static ModelInfo,
+    ) -> Result<agent::Endpoint, AssistantError> {
+        let mut slot = self.inner.server.lock().await;
+        if let Some(server) = slot.as_mut()
+            && server.model == model.id
+            && server.alive()
+        {
+            return Ok(agent::Endpoint {
+                base: server.base.clone(),
+                key: server.key.clone(),
+            });
+        }
+        if let Some(old) = slot.take() {
+            old.stop().await;
+        }
+        let exe = self.engine_exe();
+        if !exe.exists() || !engine::model_path(&self.inner.root, model).exists() {
+            return Err(AssistantError::NotInstalled);
+        }
+        self.set_phase(Phase::Starting);
+        let started = engine::start(&self.inner.root, &exe, model, &self.inner.http).await;
+        self.set_phase(match &started {
+            Ok(_) => Phase::Idle,
+            Err(error) => Phase::Failed {
+                message: error.to_string(),
+            },
+        });
+        let server = started?;
+        let endpoint = agent::Endpoint {
+            base: server.base.clone(),
+            key: server.key.clone(),
+        };
+        *slot = Some(server);
+        Ok(endpoint)
+    }
+
+    /// Выгружает модель из памяти.
+    pub async fn stop(&self) {
+        if let Some(server) = self.inner.server.lock().await.take() {
+            server.stop().await;
+        }
+    }
+}

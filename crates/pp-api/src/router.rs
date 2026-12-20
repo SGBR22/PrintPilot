@@ -36,6 +36,8 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// Таймаут обработки запроса.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// Таймаут ответа помощника: первая загрузка модели в память занимает минуты.
+const ASSISTANT_TIMEOUT: Duration = Duration::from_secs(360);
 
 /// Собирает маршрутизатор API.
 pub fn router(state: ApiState) -> Router {
@@ -103,6 +105,9 @@ pub fn router(state: ApiState) -> Router {
             "/printers/workspace/reset",
             post(routes::printers::reset_workspace),
         )
+        .route("/assistant", get(routes::assistant::status))
+        .route("/assistant/install", post(routes::assistant::install))
+        .route("/assistant/stop", post(routes::assistant::stop))
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))
         .route(
@@ -115,19 +120,29 @@ pub fn router(state: ApiState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,
+        ))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ));
+    let slow = Router::new()
+        .route("/assistant/chat", post(routes::assistant::chat))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ASSISTANT_TIMEOUT,
         ));
 
     Router::new()
-        .nest(API_PREFIX, protected)
+        .nest(API_PREFIX, protected.merge(slow))
         .fallback(routes::not_found)
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            REQUEST_TIMEOUT,
-        ))
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .with_state(state)
 }

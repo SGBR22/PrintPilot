@@ -16,7 +16,7 @@ sqlx = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["process", "fs", "io-util"] }
 tokio-util = { workspace = true }
 uuid = { workspace = true }
 rand = { workspace = true }
