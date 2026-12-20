@@ -8,7 +8,8 @@
   import { checkForUpdates } from '$lib/stores/updater.svelte';
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
-  import Assistant from '$routes/assistant/Assistant.svelte';
+  import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
+  import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
@@ -30,6 +31,17 @@
     };
   });
 </script>
+
+<svelte:window
+  onkeydown={(event) => {
+    // Ctrl+Пробел на любом экране — открыть помощника и слушать.
+    if (event.code === 'Space' && event.ctrlKey && !event.repeat && routerState.route !== 'assistant') {
+      event.preventDefault();
+      voice.armed = true;
+      navigate('assistant');
+    }
+  }}
+/>
 
 <MainLayout>
   {#if routerState.route === 'dashboard'}

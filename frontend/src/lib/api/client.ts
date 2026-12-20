@@ -61,10 +61,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       method: options.method ?? 'GET',
       signal: controller.signal,
       headers: {
-        'content-type': 'application/json',
+        'content-type': options.body instanceof Uint8Array ? 'audio/wav' : 'application/json',
         [SESSION_HEADER]: token,
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // Байты (запись голоса) уходят как есть, остальное — JSON.
+      body:
+        options.body === undefined
+          ? undefined
+          : options.body instanceof Uint8Array
+            ? (options.body as BodyInit)
+            : JSON.stringify(options.body),
     });
 
     if (!response.ok) {
@@ -265,6 +271,7 @@ export type AssistantStatus = {
   recommended: string;
   models: AssistantModel[];
   running: string | null;
+  voice_installed: boolean;
 } & (
   | { phase: 'idle' | 'starting' }
   | { phase: 'downloading'; done: number; total: number }
@@ -304,6 +311,15 @@ export async function installAssistant(model: string): Promise<void> {
 export function chatAssistant(model: string, messages: ChatTurn[]): Promise<ChatReply> {
   // Первая загрузка модели в память занимает до нескольких минут.
   return request('/assistant/chat', { method: 'POST', body: { model, messages }, timeoutMs: 360_000 });
+}
+
+export async function installVoice(): Promise<void> {
+  await request('/assistant/voice/install', { method: 'POST' });
+}
+
+/** Распознаёт речь на этом ПК; звук не сохраняется. */
+export function transcribeVoice(wav: Uint8Array): Promise<{ text: string }> {
+  return request('/assistant/transcribe', { method: 'POST', body: wav, timeoutMs: 120_000 });
 }
 
 export async function stopAssistant(): Promise<void> {

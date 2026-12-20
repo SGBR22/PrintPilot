@@ -9,6 +9,9 @@
 
   // Переписка живёт, пока открыто приложение: переход на другой экран её не теряет.
   const chat = $state<{ messages: Message[] }>({ messages: [] });
+
+  /** Ctrl+Пробел на другом экране: открыть помощника и сразу слушать. */
+  export const voice = $state({ armed: false });
 </script>
 
 <script lang="ts">
@@ -29,8 +32,12 @@
     confirmAssistant,
     getAssistant,
     installAssistant,
+    installVoice,
     stopAssistant,
+    transcribeVoice,
   } from '$lib/api/client';
+  import type { Recording } from '$lib/assistant/wav';
+  import { VOICE_RATE, startRecording } from '$lib/assistant/wav';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
@@ -42,6 +49,8 @@
   let error = $state<string | null>(null);
   let log = $state<HTMLElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let recording: Recording | null = null;
+  let listening = $state<'idle' | 'starting' | 'recording' | 'recognizing'>('idle');
 
   const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
   const installed = $derived(status?.models.filter((model) => model.installed) ?? []);
@@ -125,6 +134,68 @@
     await scrollDown();
   }
 
+  async function startVoice(): Promise<void> {
+    if (listening !== 'idle' || busy || !model || !status?.voice_installed) return;
+    error = null;
+    listening = 'starting';
+    try {
+      recording = await startRecording();
+      listening = 'recording';
+    } catch (cause) {
+      console.warn('[assistant] microphone failed', cause);
+      error = t('assistant.voice.denied');
+      listening = 'idle';
+    }
+  }
+
+  async function stopVoice(): Promise<void> {
+    if (listening !== 'recording' || !recording) return;
+    const current = recording;
+    recording = null;
+    listening = 'recognizing';
+    try {
+      const wav = await current.stop();
+      // Короче трети секунды — случайное нажатие.
+      if (wav.length < 44 + VOICE_RATE * 2 * 0.3) return;
+      const { text } = await transcribeVoice(wav);
+      if (text.trim() === '') {
+        error = t('assistant.voice.empty');
+        return;
+      }
+      draft = text.trim();
+      listening = 'idle';
+      await send();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      listening = 'idle';
+    }
+  }
+
+  function isVoiceKey(event: KeyboardEvent): boolean {
+    return event.code === 'Space' && event.ctrlKey;
+  }
+
+  function onWindowKeyDown(event: KeyboardEvent): void {
+    if (!isVoiceKey(event)) return;
+    event.preventDefault();
+    if (!event.repeat) void startVoice();
+  }
+
+  function onWindowKeyUp(event: KeyboardEvent): void {
+    if (event.code === 'Space' || event.key === 'Control') void stopVoice();
+  }
+
+  async function enableVoice(): Promise<void> {
+    error = null;
+    try {
+      await installVoice();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
+    await refresh();
+  }
+
   async function unload(): Promise<void> {
     await stopAssistant().catch((cause) => console.warn('[assistant] stop failed', cause));
     await refresh();
@@ -149,10 +220,21 @@
   }
 
   onMount(() => {
-    void refresh().then(scrollDown);
+    void refresh().then(async () => {
+      await scrollDown();
+      if (voice.armed) {
+        voice.armed = false;
+        await startVoice();
+      }
+    });
   });
-  onDestroy(() => clearTimeout(timer));
+  onDestroy(() => {
+    clearTimeout(timer);
+    void recording?.stop();
+  });
 </script>
+
+<svelte:window onkeydown={onWindowKeyDown} onkeyup={onWindowKeyUp} />
 
 <div class="pp-page assistant">
   <header class="pp-page__header">
@@ -211,6 +293,13 @@
       <div class="chat__bar">
         <span class="muted">{t('assistant.model')}: {model.label}</span>
         <span class="spacer"></span>
+        {#if status.phase === 'downloading'}
+          <span class="muted">
+            {t('assistant.setup.downloading', { done: gb(status.done), total: gb(status.total) })}
+          </span>
+        {:else if !status.voice_installed}
+          <Button onclick={enableVoice}>{t('assistant.voice.install')}</Button>
+        {/if}
         <Button onclick={() => (chat.messages = [])} disabled={busy || chat.messages.length === 0}>
           {t('assistant.clear')}
         </Button>
@@ -250,6 +339,11 @@
             {/if}
           </div>
         {/each}
+        {#if listening === 'recording'}
+          <p class="recording" role="status">{t('assistant.voice.recording')}</p>
+        {:else if listening === 'recognizing'}
+          <p class="muted" role="status">{t('assistant.voice.recognizing')}</p>
+        {/if}
         {#if busy}
           <p class="muted">
             {status.phase === 'starting' ? t('assistant.setup.starting') : t('assistant.thinking')}
@@ -274,6 +368,23 @@
           onkeydown={onKey}
           aria-label={t('assistant.placeholder')}
         ></textarea>
+        {#if status.voice_installed}
+          <button
+            type="button"
+            class="mic"
+            class:is-on={listening === 'recording'}
+            disabled={busy || listening === 'recognizing'}
+            title={t('assistant.voice.hold')}
+            aria-label={t('assistant.voice.hold')}
+            onpointerdown={() => void startVoice()}
+            onpointerup={() => void stopVoice()}
+            onpointerleave={() => void stopVoice()}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" />
+            </svg>
+          </button>
+        {/if}
         <Button variant="solid" type="submit" disabled={busy || draft.trim() === ''}>
           {t('assistant.send')}
         </Button>
@@ -434,6 +545,43 @@
 
   .step.is-failed {
     text-decoration: line-through;
+  }
+
+  .recording {
+    margin: 0;
+    color: var(--pp-danger);
+    font-weight: 600;
+  }
+
+  .mic {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--pp-line);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .mic svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .mic.is-on {
+    border-color: var(--pp-danger);
+    color: var(--pp-danger);
+  }
+
+  .mic:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .chat__input {
