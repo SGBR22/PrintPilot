@@ -79,3 +79,22 @@ pub(crate) async fn stop(State(state): State<ApiState>) -> Result<StatusCode, Ap
     service(&state)?.stop().await;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmRequest {
+    approve: bool,
+}
+
+pub(crate) async fn confirm(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    input: Result<Json<ConfirmRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let approve = body(input)?.approve;
+    let message = service(&state)?
+        .confirm(&id, approve)
+        .await
+        .map_err(error)?;
+    Ok(Json(serde_json::json!({ "message": message })))
+}

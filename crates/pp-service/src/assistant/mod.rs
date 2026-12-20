@@ -1,17 +1,20 @@
 //! Встроенный ИИ-помощник: локальная модель в `llama-server` и агент поверх
 //! сервисов ядра. Ничего не уходит с ПК, кроме скачивания движка и модели.
 
+pub mod actions;
 pub mod agent;
 pub mod engine;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use thiserror::Error;
 use tokio::sync::OnceCell;
 
-pub use agent::{ChatReply, ChatTurn, ToolContext};
+pub use agent::{ChatReply, ChatTurn, PendingView, ToolContext};
 use engine::{MODELS, ModelInfo, Server, VULKAN};
 
 /// Ошибка помощника.
@@ -47,6 +50,12 @@ pub enum AssistantError {
     /// Модель зациклилась на вызовах инструментов.
     #[error("помощник не смог закончить ответ, попробуйте переформулировать")]
     TooManySteps,
+    /// Подтверждение не найдено или устарело.
+    #[error("действие уже выполнено, отклонено или устарело")]
+    Expired,
+    /// Подтверждённое действие не выполнилось.
+    #[error("не удалось выполнить: {0}")]
+    Action(String),
     /// Ошибка файловой системы.
     #[error("ошибка файловой системы: {0}")]
     Io(#[from] std::io::Error),
@@ -119,7 +128,11 @@ struct Inner {
     phase: Mutex<Phase>,
     server: tokio::sync::Mutex<Option<Server>>,
     vram: OnceCell<Option<u32>>,
+    pending: Mutex<HashMap<String, (actions::Proposal, Instant)>>,
 }
+
+/// Сколько живёт неподтверждённое действие.
+const PENDING_TTL: Duration = Duration::from_secs(600);
 
 impl AssistantService {
     /// Создаёт сервис; файлы помощника лежат в `root`.
@@ -133,6 +146,7 @@ impl AssistantService {
                 phase: Mutex::new(Phase::Idle),
                 server: tokio::sync::Mutex::new(None),
                 vram: OnceCell::new(),
+                pending: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -266,7 +280,58 @@ impl AssistantService {
         let model =
             engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
         let endpoint = self.ensure_server(model).await?;
-        agent::converse(&self.inner.http, &endpoint, history, &self.inner.tools).await
+        let mut reply =
+            agent::converse(&self.inner.http, &endpoint, history, &self.inner.tools).await?;
+        let mut pending = self
+            .inner
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        pending.retain(|_, (_, created)| created.elapsed() < PENDING_TTL);
+        for proposal in std::mem::take(&mut reply.proposals) {
+            let id: String = rand::random::<[u8; 16]>()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            reply.pending.push(PendingView {
+                id: id.clone(),
+                summary: proposal.summary.clone(),
+            });
+            pending.insert(id, (proposal, Instant::now()));
+        }
+        Ok(reply)
+    }
+
+    /// Выполняет или отклоняет предложенное действие; каждое — один раз.
+    ///
+    /// Вызывается только из интерфейса: у модели нет инструмента подтверждения.
+    pub async fn confirm(&self, id: &str, approve: bool) -> Result<String, AssistantError> {
+        let entry = self
+            .inner
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        let Some((proposal, created)) = entry else {
+            return Err(AssistantError::Expired);
+        };
+        if created.elapsed() >= PENDING_TTL {
+            return Err(AssistantError::Expired);
+        }
+        if !approve {
+            return Ok(format!("Отклонено: {}", proposal.summary));
+        }
+        actions::execute(proposal.action, &self.inner.tools)
+            .await
+            .map_err(AssistantError::Action)?;
+        crate::record_soft(
+            &self.inner.tools.pool,
+            "assistant_action",
+            &format!("помощник: {}", proposal.summary),
+            &serde_json::json!({"summary": proposal.summary}),
+        )
+        .await;
+        Ok(format!("Выполнено: {}", proposal.summary))
     }
 
     async fn ensure_server(
@@ -312,5 +377,74 @@ impl AssistantService {
         if let Some(server) = self.inner.server.lock().await.take() {
             server.stop().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn confirmation_is_one_time_and_decline_does_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pool = pp_store::connect(&dir.path().join("studio.sqlite3"))
+            .await
+            .expect("connect");
+        pp_store::migrate(&pool).await.expect("migrate");
+        let spools = crate::SpoolService::new(pool.clone());
+        let system = crate::SystemService::new(
+            pool.clone(),
+            crate::SystemDescriptor {
+                data_dir: String::new(),
+                log_dir: String::new(),
+                db_path: String::new(),
+                is_desktop: false,
+                started_at: chrono::Utc::now(),
+                app_version: "test".into(),
+                build_target: "test".into(),
+            },
+        );
+        let service = AssistantService::new(
+            dir.path().join("assistant"),
+            ToolContext {
+                spools: spools.clone(),
+                system,
+                printers: None,
+                pool,
+            },
+        );
+        let input: pp_domain::SpoolInput = serde_json::from_value(serde_json::json!({
+            "manufacturer": "eSun", "name": "PLA+", "material": "pla",
+            "color_hex": "#000000", "nominal_weight_g": 1000, "remaining_weight_g": 1000
+        }))
+        .expect("input");
+        let add = |id: &str| {
+            service.inner.pending.lock().expect("lock").insert(
+                id.to_owned(),
+                (
+                    actions::Proposal {
+                        action: actions::Action::AddSpool(input.clone()),
+                        summary: "Добавить катушку".into(),
+                    },
+                    Instant::now(),
+                ),
+            );
+        };
+        add("decline");
+        service.confirm("decline", false).await.expect("declined");
+        assert_eq!(spools.list().await.expect("list").items.len(), 0);
+
+        add("approve");
+        service.confirm("approve", true).await.expect("approved");
+        assert_eq!(spools.list().await.expect("list").items.len(), 1);
+        assert!(matches!(
+            service.confirm("approve", true).await,
+            Err(AssistantError::Expired)
+        ));
+        assert!(matches!(
+            service.confirm("forged", true).await,
+            Err(AssistantError::Expired)
+        ));
+        assert_eq!(spools.list().await.expect("list").items.len(), 1);
     }
 }

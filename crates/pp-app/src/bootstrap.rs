@@ -225,6 +225,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
             spools: state.spools.clone(),
             system: state.system.clone(),
             printers: Some(printers.clone()),
+            pool: pool.clone(),
         },
     );
     state.assistant = Some(assistant.clone());

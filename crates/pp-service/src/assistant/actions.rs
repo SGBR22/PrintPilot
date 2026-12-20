@@ -1,0 +1,321 @@
+//! Действия помощника: модель только предлагает, выполняет — подтверждение
+//! пользователя в интерфейсе.
+//!
+//! Список разрешённых действий закрыт: нагрев, вентиляторы, подсветка и
+//! склад. Движение осей, запуск, пауза и отмена печати, макросы и аварийные
+//! команды собрать отсюда нельзя.
+
+use pp_domain::printers::{Heater, PrinterCommand, PrinterSnapshot};
+use pp_domain::{Spool, SpoolInput};
+use serde_json::{Value, json};
+
+use super::agent::ToolContext;
+
+/// Действие, ожидающее подтверждения.
+#[derive(Debug, Clone)]
+pub enum Action {
+    /// Команда принтеру из разрешённого списка.
+    Printer {
+        /// Принтер.
+        printer_id: String,
+        /// Команда.
+        command: PrinterCommand,
+    },
+    /// Новая катушка на складе.
+    AddSpool(SpoolInput),
+    /// Новый остаток катушки.
+    SetRemaining {
+        /// Катушка.
+        spool_id: String,
+        /// Остаток, г.
+        grams: i64,
+    },
+}
+
+/// Предложенное действие с описанием для пользователя.
+#[derive(Debug, Clone)]
+pub struct Proposal {
+    /// Действие.
+    pub action: Action,
+    /// Что будет сделано, по-русски.
+    pub summary: String,
+}
+
+/// Описания инструментов-действий для модели.
+pub fn tools() -> Vec<Value> {
+    let printer = json!({"type": "string", "description": "Имя принтера; можно не указывать, если принтер один"});
+    vec![
+        json!({"type": "function", "function": {
+            "name": "set_temperature",
+            "description": "Предложить нагрев или охлаждение сопла или стола. 0 — выключить нагрев. Выполнится после подтверждения пользователем.",
+            "parameters": {"type": "object", "properties": {
+                "printer": printer,
+                "heater": {"type": "string", "enum": ["nozzle", "bed"]},
+                "celsius": {"type": "integer", "minimum": 0, "maximum": 350}
+            }, "required": ["heater", "celsius"]}
+        }}),
+        json!({"type": "function", "function": {
+            "name": "set_fan",
+            "description": "Предложить скорость вентилятора в процентах. Без fan — обдув модели; fan — id из get_printers. Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "printer": printer,
+                "fan": {"type": "string"},
+                "percent": {"type": "integer", "minimum": 0, "maximum": 100}
+            }, "required": ["percent"]}
+        }}),
+        json!({"type": "function", "function": {
+            "name": "set_light",
+            "description": "Предложить включить или выключить подсветку. light — node из get_printers, по умолчанию первая. Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "printer": printer,
+                "light": {"type": "string"},
+                "on": {"type": "boolean"}
+            }, "required": ["on"]}
+        }}),
+        json!({"type": "function", "function": {
+            "name": "add_spool",
+            "description": "Предложить добавить катушку на склад. Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "manufacturer": {"type": "string"},
+                "name": {"type": "string", "description": "Линейка или артикул, например PLA Basic"},
+                "material": {"type": "string", "enum": ["pla", "petg", "abs", "asa", "tpu", "pa", "pc", "hips", "support", "other"]},
+                "color_hex": {"type": "string", "description": "Цвет #rrggbb"},
+                "color_name": {"type": "string", "description": "Название цвета по-русски, например Белый"},
+                "nominal_weight_g": {"type": "integer", "minimum": 1},
+                "remaining_weight_g": {"type": "integer", "minimum": 0}
+            }, "required": ["manufacturer", "name", "material", "color_hex", "nominal_weight_g"]}
+        }}),
+        json!({"type": "function", "function": {
+            "name": "set_spool_remaining",
+            "description": "Предложить новый остаток катушки в граммах. spool_id — точный id из get_inventory: сначала вызови get_inventory, не придумывай id. Выполнится после подтверждения.",
+            "parameters": {"type": "object", "properties": {
+                "spool_id": {"type": "string"},
+                "remaining_g": {"type": "integer", "minimum": 0}
+            }, "required": ["spool_id", "remaining_g"]}
+        }}),
+    ]
+}
+
+/// Имена инструментов-действий.
+pub const NAMES: [&str; 5] = [
+    "set_temperature",
+    "set_fan",
+    "set_light",
+    "add_spool",
+    "set_spool_remaining",
+];
+
+/// Проверяет аргументы и собирает предложение; ничего не выполняет.
+pub async fn propose(name: &str, args: &Value, context: &ToolContext) -> Result<Proposal, String> {
+    match name {
+        "set_temperature" | "set_fan" | "set_light" => propose_printer(name, args, context),
+        "add_spool" => {
+            let mut fields = args.clone();
+            if fields.get("remaining_weight_g").is_none() {
+                fields["remaining_weight_g"] = fields["nominal_weight_g"].clone();
+            }
+            let input: SpoolInput = serde_json::from_value(fields)
+                .map_err(|error| format!("неверные поля: {error}"))?;
+            Spool::create(input.clone()).map_err(|error| error.to_string())?;
+            let summary = format!(
+                "Добавить катушку: {} {}, {}, {}, {} г",
+                input.manufacturer,
+                input.name,
+                material_label(&input),
+                input
+                    .color_name
+                    .clone()
+                    .unwrap_or_else(|| input.color_hex.clone()),
+                input.remaining_weight_g,
+            );
+            Ok(Proposal {
+                action: Action::AddSpool(input),
+                summary,
+            })
+        }
+        "set_spool_remaining" => {
+            let spool_id = args["spool_id"].as_str().unwrap_or_default();
+            let grams = args["remaining_g"].as_i64().ok_or("нужен remaining_g")?;
+            let spool = context
+                .spools
+                .get(spool_id)
+                .await
+                .map_err(|_| {
+                    format!(
+                        "катушки с id «{spool_id}» нет: вызови get_inventory и возьми id оттуда"
+                    )
+                })?
+                .spool;
+            if grams < 0 || grams > spool.nominal_weight_g {
+                return Err(format!(
+                    "остаток должен быть от 0 до {} г",
+                    spool.nominal_weight_g
+                ));
+            }
+            Ok(Proposal {
+                summary: format!(
+                    "Остаток катушки {} {}: {} г → {} г",
+                    spool.manufacturer, spool.name, spool.remaining_weight_g, grams
+                ),
+                action: Action::SetRemaining {
+                    spool_id: spool.id,
+                    grams,
+                },
+            })
+        }
+        _ => Err("инструмент недоступен".into()),
+    }
+}
+
+fn material_label(input: &SpoolInput) -> String {
+    serde_json::to_value(input.material)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_uppercase))
+        .unwrap_or_default()
+}
+
+fn propose_printer(name: &str, args: &Value, context: &ToolContext) -> Result<Proposal, String> {
+    let printers = context.printers.as_ref().ok_or("принтеры не подключены")?;
+    let snapshots = printers.subscribe().borrow().clone();
+    let wanted = args["printer"].as_str().map(str::trim).unwrap_or_default();
+    let mut matches: Vec<&PrinterSnapshot> = snapshots
+        .values()
+        .filter(|snapshot| {
+            wanted.is_empty()
+                || snapshot.printer.name.eq_ignore_ascii_case(wanted)
+                || snapshot.printer.id == wanted
+        })
+        .collect();
+    let snapshot = match (matches.len(), wanted.is_empty()) {
+        (1, _) => matches.remove(0),
+        (0, _) => return Err(format!("принтер «{wanted}» не найден")),
+        (_, true) => return Err("принтеров несколько: укажите имя".into()),
+        _ => return Err(format!("имя «{wanted}» подходит нескольким принтерам")),
+    };
+    let printer_name = &snapshot.printer.name;
+    let (command, summary) = match name {
+        "set_temperature" => {
+            let celsius = u32::try_from(args["celsius"].as_u64().ok_or("нужна температура")?)
+                .map_err(|_| "слишком большая температура")?;
+            let (heater, what) = match args["heater"].as_str() {
+                Some("nozzle") => (Heater::Nozzle, "сопло"),
+                Some("bed") => (Heater::Bed, "стол"),
+                _ => return Err("heater: nozzle или bed".into()),
+            };
+            let summary = if celsius == 0 {
+                format!("Выключить нагрев: {what} принтера {printer_name}")
+            } else {
+                format!("Нагреть {what} принтера {printer_name} до {celsius} °C")
+            };
+            (PrinterCommand::SetTemperature { heater, celsius }, summary)
+        }
+        "set_fan" => {
+            let percent = u32::try_from(args["percent"].as_u64().ok_or("нужен percent")?)
+                .map_err(|_| "неверный percent")?;
+            match args["fan"].as_str() {
+                Some(fan) => {
+                    let state = snapshot
+                        .telemetry
+                        .fans
+                        .iter()
+                        .find(|state| state.id == fan && state.controllable)
+                        .ok_or_else(|| {
+                            format!("вентилятор «{fan}» не найден или не управляется")
+                        })?;
+                    let label = state.name.clone().unwrap_or_else(|| fan.to_owned());
+                    (
+                        PrinterCommand::SetFanSpeed {
+                            fan: fan.to_owned(),
+                            percent,
+                        },
+                        format!("Вентилятор «{label}» принтера {printer_name}: {percent} %"),
+                    )
+                }
+                None => (
+                    PrinterCommand::SetFan { percent },
+                    format!("Обдув модели принтера {printer_name}: {percent} %"),
+                ),
+            }
+        }
+        _ => {
+            let on = args["on"].as_bool().ok_or("нужно on: true или false")?;
+            let lights = &snapshot.telemetry.lights;
+            let node = match args["light"].as_str() {
+                Some(node) => lights
+                    .iter()
+                    .find(|light| light.node == node)
+                    .ok_or_else(|| format!("подсветка «{node}» не найдена"))?,
+                None => lights.first().ok_or("у принтера нет подсветки")?,
+            }
+            .node
+            .clone();
+            let verb = if on {
+                "Включить"
+            } else {
+                "Выключить"
+            };
+            (
+                PrinterCommand::SetLight { node, on },
+                format!("{verb} подсветку принтера {printer_name}"),
+            )
+        }
+    };
+    command.validate().map_err(|error| error.to_string())?;
+    command
+        .validate_limits(snapshot.capabilities.limits)
+        .map_err(|error| error.to_string())?;
+    Ok(Proposal {
+        action: Action::Printer {
+            printer_id: snapshot.printer.id.clone(),
+            command,
+        },
+        summary,
+    })
+}
+
+/// Выполняет подтверждённое действие.
+pub async fn execute(action: Action, context: &ToolContext) -> Result<(), String> {
+    match action {
+        Action::Printer {
+            printer_id,
+            command,
+        } => {
+            let printers = context.printers.as_ref().ok_or("принтеры не подключены")?;
+            printers
+                .command(&printer_id, command)
+                .await
+                .map_err(|error| error.to_string())
+        }
+        Action::AddSpool(input) => context
+            .spools
+            .create(input)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        Action::SetRemaining { spool_id, grams } => {
+            let spool = context
+                .spools
+                .get(&spool_id)
+                .await
+                .map_err(|error| error.to_string())?
+                .spool;
+            let input = SpoolInput {
+                manufacturer: spool.manufacturer,
+                name: spool.name,
+                material: spool.material,
+                color_hex: spool.color_hex,
+                color_name: spool.color_name,
+                nominal_weight_g: spool.nominal_weight_g,
+                remaining_weight_g: grams,
+                purchase_cost: spool.purchase_cost,
+                note: spool.note,
+            };
+            context
+                .spools
+                .replace(&spool_id, input)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+    }
+}

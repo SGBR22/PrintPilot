@@ -108,6 +108,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/assistant", get(routes::assistant::status))
         .route("/assistant/install", post(routes::assistant::install))
         .route("/assistant/stop", post(routes::assistant::stop))
+        .route("/assistant/actions/{id}", post(routes::assistant::confirm))
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))
         .route(

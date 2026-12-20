@@ -82,7 +82,7 @@ async fn harness(replies: Vec<Value>) -> Harness {
         .await
         .expect("spool");
     let system = SystemService::new(
-        pool,
+        pool.clone(),
         SystemDescriptor {
             data_dir: String::new(),
             log_dir: String::new(),
@@ -116,6 +116,7 @@ async fn harness(replies: Vec<Value>) -> Harness {
             spools,
             system,
             printers: None,
+            pool,
         },
     }
 }
@@ -192,16 +193,12 @@ async fn inventory_filter_keeps_only_low_spools() {
 
 #[tokio::test]
 async fn unknown_tool_is_refused_not_executed() {
-    let harness = harness(vec![
-        tool_call("set_temperature", r#"{"bed": 100}"#),
-        text("Не могу."),
-    ])
-    .await;
-    let reply = run(&harness, "нагрей стол до 100").await.expect("reply");
+    let harness = harness(vec![tool_call("delete_all_spools", "{}"), text("Не могу.")]).await;
+    let reply = run(&harness, "удали весь склад").await.expect("reply");
     assert_eq!(
         reply.steps,
         vec![Step {
-            tool: "set_temperature".into(),
+            tool: "delete_all_spools".into(),
             ok: false
         }]
     );
@@ -263,4 +260,111 @@ fn history_from_client_is_validated() {
     );
     assert!(agent::validate(&ask(&"я".repeat(agent::MAX_CHARS + 1))).is_err());
     assert!(agent::validate(&ask("привет")).is_ok());
+}
+
+const SPOOL_ARGS: &str = r##"{"manufacturer": "Bambu Lab", "name": "PLA Basic", "material": "pla", "color_hex": "#ffffff", "color_name": "Белый", "nominal_weight_g": 1000}"##;
+
+#[tokio::test]
+async fn action_is_only_proposed_never_executed_by_model() {
+    let harness = harness(vec![
+        tool_call("add_spool", SPOOL_ARGS),
+        text("Ждёт подтверждения."),
+    ])
+    .await;
+    let reply = run(&harness, "добавь белый PLA Basic")
+        .await
+        .expect("reply");
+    assert_eq!(reply.proposals.len(), 1);
+    assert!(reply.proposals[0].summary.contains("PLA Basic"));
+    // Склад не изменился: выполнить может только подтверждение из интерфейса.
+    let count = harness
+        .context
+        .spools
+        .list()
+        .await
+        .expect("list")
+        .items
+        .len();
+    assert_eq!(count, 1);
+    let fake = harness.fake.lock().expect("lock");
+    let last = fake.requests[1]["messages"]
+        .as_array()
+        .expect("messages")
+        .last()
+        .expect("message")["content"]
+        .as_str()
+        .expect("content")
+        .to_owned();
+    assert!(last.contains("ждёт подтверждения"), "{last}");
+}
+
+#[tokio::test]
+async fn motion_print_control_and_macros_are_not_tools() {
+    let harness = harness(vec![
+        tool_call("home", "{}"),
+        tool_call("emergency_stop", "{}"),
+        tool_call("run_macro", r#"{"name": "PRINT_START"}"#),
+        tool_call("cancel_print", "{}"),
+        text("Не могу."),
+    ])
+    .await;
+    let reply = run(&harness, "сделай всё").await.expect("reply");
+    assert!(reply.steps.iter().all(|step| !step.ok));
+    assert!(reply.proposals.is_empty());
+    let fake = harness.fake.lock().expect("lock");
+    let names: Vec<String> = fake.requests[0]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().expect("name").to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "get_inventory",
+            "get_printers",
+            "get_filament_usage",
+            "get_recent_events",
+            "open_screen",
+            "set_temperature",
+            "set_fan",
+            "set_light",
+            "add_spool",
+            "set_spool_remaining"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn proposals_per_reply_are_limited() {
+    let harness = harness(vec![
+        tool_call("add_spool", SPOOL_ARGS),
+        tool_call("add_spool", SPOOL_ARGS),
+        tool_call("add_spool", SPOOL_ARGS),
+        tool_call("add_spool", SPOOL_ARGS),
+        text("Готово."),
+    ])
+    .await;
+    let reply = run(&harness, "добавь четыре катушки").await.expect("reply");
+    assert_eq!(reply.proposals.len(), 3);
+    assert_eq!(
+        reply.steps.iter().map(|step| step.ok).collect::<Vec<_>>(),
+        [true, true, true, false]
+    );
+}
+
+#[tokio::test]
+async fn invalid_action_arguments_are_rejected_before_confirmation() {
+    let harness = harness(vec![
+        tool_call(
+            "set_spool_remaining",
+            r#"{"spool_id": "missing", "remaining_g": 10}"#,
+        ),
+        tool_call("set_temperature", r#"{"heater": "bed", "celsius": 60}"#),
+        text("Не вышло."),
+    ])
+    .await;
+    let reply = run(&harness, "поправь").await.expect("reply");
+    assert!(reply.proposals.is_empty());
+    assert!(reply.steps.iter().all(|step| !step.ok));
 }
