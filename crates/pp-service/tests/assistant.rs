@@ -170,6 +170,27 @@ async fn tool_result_reaches_model_and_loop_finishes() {
 }
 
 #[tokio::test]
+async fn inventory_filter_keeps_only_low_spools() {
+    let harness = harness(vec![
+        tool_call("get_inventory", r#"{"below_percent": 50}"#),
+        text("Ничего не заканчивается."),
+    ])
+    .await;
+    run(&harness, "что скоро закончится?").await.expect("reply");
+    let fake = harness.fake.lock().expect("lock");
+    let content = fake.requests[1]["messages"]
+        .as_array()
+        .expect("messages")
+        .last()
+        .expect("message")["content"]
+        .as_str()
+        .expect("content")
+        .to_owned();
+    // Единственная катушка заполнена на 80 %, фильтр её убирает.
+    assert!(content.contains(r#""spools":[]"#), "{content}");
+}
+
+#[tokio::test]
 async fn unknown_tool_is_refused_not_executed() {
     let harness = harness(vec![
         tool_call("set_temperature", r#"{"bed": 100}"#),

@@ -105,7 +105,9 @@ fn tools() -> Value {
         {"type": "function", "function": {
             "name": "get_inventory",
             "description": "Склад катушек: производитель, материал, цвет, остаток в граммах и процентах, итоги.",
-            "parameters": {"type": "object", "properties": {}}
+            "parameters": {"type": "object", "properties": {
+                "below_percent": {"type": "number", "minimum": 0, "maximum": 100, "description": "Только катушки с остатком ниже этого процента"}
+            }}
         }},
         {"type": "function", "function": {
             "name": "get_printers",
@@ -233,9 +235,11 @@ async fn run_tool(
     match name {
         "get_inventory" => {
             let list = context.spools.list().await.map_err(failed)?;
+            let below = args["below_percent"].as_f64().unwrap_or(f64::INFINITY);
             let spools: Vec<Value> = list
                 .items
                 .iter()
+                .filter(|view| view.remaining_percent < below)
                 .map(|view| {
                     let spool = &view.spool;
                     json!({

@@ -280,7 +280,7 @@ pub async fn start(
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .args(["--api-key", &key])
         // --jinja включает шаблон модели с вызовом инструментов.
-        .args(["--jinja", "-ngl", "999", "-c", "16384", "--no-webui"])
+        .args(["--jinja", "-ngl", "999", "-c", "8192", "--no-webui"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
