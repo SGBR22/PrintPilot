@@ -116,6 +116,22 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
         .route(
+            "/lab/projects",
+            get(routes::lab::projects).post(routes::lab::create_project),
+        )
+        .route(
+            "/lab/projects/{id}",
+            patch(routes::lab::update_project).delete(routes::lab::remove_project),
+        )
+        .route(
+            "/lab/notes",
+            get(routes::lab::notes).post(routes::lab::create_note),
+        )
+        .route(
+            "/lab/notes/{id}",
+            patch(routes::lab::update_note).delete(routes::lab::remove_note),
+        )
+        .route(
             "/assistant/memory",
             get(routes::assistant::memory)
                 .post(routes::assistant::remember)

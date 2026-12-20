@@ -192,6 +192,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         DashboardService::new(pool.clone()),
         system,
         pp_service::AmsSyncService::new(pool.clone()),
+        pp_service::LabService::new(pool.clone()),
         session_token.clone(),
         cancel.clone(),
     );

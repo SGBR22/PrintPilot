@@ -67,6 +67,22 @@ pub enum DomainError {
         reason: String,
     },
 
+    /// Запись лаборатории (проект, заметка, эксперимент) не прошла проверку.
+    #[error("{field}: {reason}")]
+    InvalidLab {
+        /// Имя поля в терминах API.
+        field: &'static str,
+        /// Причина отказа в человекочитаемом виде.
+        reason: String,
+    },
+
+    /// Запись лаборатории не найдена.
+    #[error("запись лаборатории не найдена: {id}")]
+    LabNotFound {
+        /// Идентификатор.
+        id: String,
+    },
+
     /// Действие импорта из AMS противоречит текущим привязкам или складу.
     #[error("invalid AMS link field `{field}`: {reason}")]
     InvalidAmsLink {
@@ -88,8 +104,9 @@ impl DomainError {
             | Self::InvalidDashboard { .. }
             | Self::InvalidPrinter { .. }
             | Self::InvalidPrinterWorkspace { .. }
-            | Self::InvalidAmsLink { .. } => "validation_error",
-            Self::SpoolNotFound { .. } => "not_found",
+            | Self::InvalidAmsLink { .. }
+            | Self::InvalidLab { .. } => "validation_error",
+            Self::SpoolNotFound { .. } | Self::LabNotFound { .. } => "not_found",
         }
     }
 }

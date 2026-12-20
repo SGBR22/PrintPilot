@@ -6,6 +6,7 @@
 pub mod dashboard;
 pub mod error;
 pub mod events;
+pub mod lab;
 pub mod memory;
 pub mod meta;
 pub mod pool;

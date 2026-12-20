@@ -53,6 +53,7 @@ async fn harness() -> Harness {
         DashboardService::new(pool.clone()),
         SystemService::new(pool.clone(), descriptor),
         pp_service::AmsSyncService::new(pool.clone()),
+        pp_service::LabService::new(pool.clone()),
         TOKEN,
         shutdown.clone(),
     );
@@ -928,4 +929,89 @@ async fn dashboard_recovers_from_corrupted_layout() {
         kinds.contains(&"dashboard_layout_recovered"),
         "восстановление должно попадать в журнал: {kinds:?}"
     );
+}
+
+#[tokio::test]
+async fn lab_project_totals_follow_linked_spools() {
+    let harness = harness().await;
+    let (_, spool) = create_spool(&harness.app, SPOOL_BODY).await;
+    let spool_id = spool["id"].as_str().expect("id");
+    let body =
+        format!(r#"{{"name": "Кронштейн", "status": "active", "spool_ids": ["{spool_id}"]}}"#);
+    let (status, project) = send(
+        &harness.app,
+        request(
+            Method::POST,
+            "/api/v1/lab/projects",
+            Some(&body),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    // Катушка 1000 г, осталось 400 г, стоила 24,90 ₽: ушло 600 г на 14,94 ₽.
+    assert_eq!(project["totals"]["used_g"], 600);
+    assert_eq!(project["totals"]["spent"][0]["amount_minor"], 1494);
+
+    let (status, error) = send(
+        &harness.app,
+        request(
+            Method::POST,
+            "/api/v1/lab/projects",
+            Some(r#"{"name": "X", "spool_ids": ["no-such-spool"]}"#),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+}
+
+#[tokio::test]
+async fn lab_notes_survive_spool_removal_and_are_searchable() {
+    let harness = harness().await;
+    let (_, spool) = create_spool(&harness.app, SPOOL_BODY).await;
+    let spool_id = spool["id"].as_str().expect("id");
+    let body = format!(
+        r#"{{"kind": "experiment", "title": "Пробы температуры", "spool_id": "{spool_id}",
+            "params": {{"сопло": "240"}}, "result": "слои держат", "rating": 4}}"#
+    );
+    let (status, note) = send(
+        &harness.app,
+        request(Method::POST, "/api/v1/lab/notes", Some(&body), Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{note}");
+
+    // Поиск по названию катушки, без учёта регистра кириллицы.
+    let (_, found) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            "/api/v1/lab/notes?q=%D0%9F%D0%A0%D0%9E%D0%91%D0%AB",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(found.as_array().map(Vec::len), Some(1), "{found}");
+
+    let path = format!("/api/v1/spools/{spool_id}");
+    let (status, _) = send(
+        &harness.app,
+        request(Method::DELETE, &path, None, Some(TOKEN)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, notes) = send(
+        &harness.app,
+        request(
+            Method::GET,
+            "/api/v1/lab/notes?kind=experiment",
+            None,
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(notes[0]["spool_id"], Value::Null);
+    assert_eq!(notes[0]["rating"], 4);
 }

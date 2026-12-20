@@ -7,6 +7,7 @@
 pub mod dashboard;
 pub mod error;
 pub mod events;
+pub mod lab;
 pub mod settings;
 pub mod spool;
 pub mod version;
