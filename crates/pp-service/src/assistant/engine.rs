@@ -45,6 +45,69 @@ pub const VULKAN: EngineBuild = EngineBuild {
     }],
 };
 
+/// Распознавание речи `whisper.cpp` (CPU, MIT).
+pub const WHISPER: EngineBuild = EngineBuild {
+    id: "whisper",
+    archives: &[Artifact {
+        url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+        sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+        size: 9_168_428,
+    }],
+};
+
+/// Модель речи: Whisper large-v3-turbo, квантование q5_0 (MIT).
+pub const VOICE_MODEL: Artifact = Artifact {
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    size: 574_041_195,
+};
+
+/// Путь к модели речи.
+#[must_use]
+pub fn voice_model_path(root: &Path) -> PathBuf {
+    root.join("models").join(file_name(VOICE_MODEL.url))
+}
+
+/// Исполняемый файл распознавания.
+#[must_use]
+pub fn whisper_exe(root: &Path) -> PathBuf {
+    root.join("engine")
+        .join("whisper-b5907")
+        .join("Release")
+        .join("whisper-cli.exe")
+}
+
+/// Распознаёт русскую речь из WAV-файла.
+pub async fn transcribe(root: &Path, wav: &Path) -> Result<String, AssistantError> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |count| count.get().min(8))
+        .to_string();
+    let output = quiet(Command::new(whisper_exe(root)))
+        .arg("-m")
+        .arg(voice_model_path(root))
+        .arg("-f")
+        .arg(wav)
+        .args(["-l", "ru", "-nt", "-np", "-t", &threads])
+        // Подсказка словаря: без неё «PETG» распознаётся как «питга».
+        .args([
+            "--prompt",
+            "PLA, PETG, ABS, ASA, TPU, PA, PC, HIPS, AMS, Bambu Lab, Klipper, принтер, катушка, сопло, стол.",
+        ])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err(AssistantError::Install(
+            "распознавание речи не запустилось".into(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
 /// Модель из каталога.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct ModelInfo {
@@ -139,8 +202,12 @@ pub fn model_path(root: &Path, model: &ModelInfo) -> PathBuf {
 /// Папка сборки движка.
 #[must_use]
 pub fn engine_dir(root: &Path, build: &EngineBuild) -> PathBuf {
-    root.join("engine")
-        .join(format!("{}-{}", build.id, LLAMA_TAG))
+    let tag = if build.id == WHISPER.id {
+        "b5907"
+    } else {
+        LLAMA_TAG
+    };
+    root.join("engine").join(format!("{}-{}", build.id, tag))
 }
 
 /// Путь к скачанному архиву сборки.
@@ -219,7 +286,12 @@ fn hex(bytes: &[u8]) -> String {
 /// Распаковывает архив встроенным в Windows `tar`.
 pub async fn unpack(archive: &Path, dir: &Path) -> Result<(), AssistantError> {
     tokio::fs::create_dir_all(dir).await?;
-    let status = quiet(Command::new("tar"))
+    // Системный tar Windows: чужой tar из PATH (Git, MSYS) не понимает пути C:\.
+    let tar = std::env::var_os("SystemRoot").map_or_else(
+        || PathBuf::from("tar"),
+        |root| PathBuf::from(root).join("System32").join("tar.exe"),
+    );
+    let status = quiet(Command::new(tar))
         .arg("-xf")
         .arg(archive)
         .arg("-C")

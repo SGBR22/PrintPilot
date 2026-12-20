@@ -36,6 +36,8 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// Таймаут обработки запроса.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// Предел тела запроса помощника: переписка и запись голоса.
+const ASSISTANT_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// Таймаут ответа помощника: первая загрузка модели в память занимает минуты.
 const ASSISTANT_TIMEOUT: Duration = Duration::from_secs(360);
 
@@ -108,6 +110,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/assistant", get(routes::assistant::status))
         .route("/assistant/install", post(routes::assistant::install))
         .route("/assistant/stop", post(routes::assistant::stop))
+        .route(
+            "/assistant/voice/install",
+            post(routes::assistant::install_voice),
+        )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))
@@ -125,9 +131,11 @@ pub fn router(state: ApiState) -> Router {
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             REQUEST_TIMEOUT,
-        ));
+        ))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES));
     let slow = Router::new()
         .route("/assistant/chat", post(routes::assistant::chat))
+        .route("/assistant/transcribe", post(routes::assistant::transcribe))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,
@@ -135,7 +143,10 @@ pub fn router(state: ApiState) -> Router {
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             ASSISTANT_TIMEOUT,
-        ));
+        ))
+        // История переписки и минута звука не помещаются в общий предел.
+        .layer(axum::extract::DefaultBodyLimit::max(ASSISTANT_BODY_BYTES))
+        .layer(RequestBodyLimitLayer::new(ASSISTANT_BODY_BYTES));
 
     Router::new()
         .nest(API_PREFIX, protected.merge(slow))
@@ -144,7 +155,6 @@ pub fn router(state: ApiState) -> Router {
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .with_state(state)
 }
 

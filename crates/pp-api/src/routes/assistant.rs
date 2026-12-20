@@ -98,3 +98,16 @@ pub(crate) async fn confirm(
         .map_err(error)?;
     Ok(Json(serde_json::json!({ "message": message })))
 }
+
+pub(crate) async fn install_voice(State(state): State<ApiState>) -> Result<StatusCode, ApiError> {
+    service(&state)?.install_voice().map_err(error)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+pub(crate) async fn transcribe(
+    State(state): State<ApiState>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let text = service(&state)?.transcribe(&body).await.map_err(error)?;
+    Ok(Json(serde_json::json!({ "text": text })))
+}

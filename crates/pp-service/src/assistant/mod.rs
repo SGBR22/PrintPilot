@@ -15,7 +15,7 @@ use thiserror::Error;
 use tokio::sync::OnceCell;
 
 pub use agent::{ChatReply, ChatTurn, PendingView, ToolContext};
-use engine::{MODELS, ModelInfo, Server, VULKAN};
+use engine::{EngineBuild, MODELS, ModelInfo, Server, VULKAN, WHISPER};
 
 /// Ошибка помощника.
 #[derive(Debug, Error)]
@@ -109,6 +109,8 @@ pub struct AssistantStatus {
     pub models: Vec<ModelView>,
     /// Модель, загруженная в память.
     pub running: Option<&'static str>,
+    /// Установлено ли распознавание речи.
+    pub voice_installed: bool,
     /// Текущая фаза.
     #[serde(flatten)]
     pub phase: Phase,
@@ -129,6 +131,21 @@ struct Inner {
     server: tokio::sync::Mutex<Option<Server>>,
     vram: OnceCell<Option<u32>>,
     pending: Mutex<HashMap<String, (actions::Proposal, Instant)>>,
+    voice: tokio::sync::Mutex<()>,
+}
+
+/// Предел записи: минута WAV 16 кГц моно 16 бит.
+pub const MAX_WAV_BYTES: usize = 44 + 16_000 * 2 * 60;
+
+/// Принимает только WAV не длиннее минуты.
+fn check_wav(wav: &[u8]) -> Result<(), AssistantError> {
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return Err(AssistantError::Invalid("нужен WAV-файл".into()));
+    }
+    if wav.len() > MAX_WAV_BYTES {
+        return Err(AssistantError::Invalid("запись длиннее минуты".into()));
+    }
+    Ok(())
 }
 
 /// Сколько живёт неподтверждённое действие.
@@ -147,6 +164,7 @@ impl AssistantService {
                 server: tokio::sync::Mutex::new(None),
                 vram: OnceCell::new(),
                 pending: Mutex::new(HashMap::new()),
+                voice: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -189,6 +207,7 @@ impl AssistantService {
             recommended: engine::recommended(vram).id,
             models,
             running,
+            voice_installed: self.voice_ready(),
             phase: self
                 .inner
                 .phase
@@ -198,13 +217,44 @@ impl AssistantService {
         }
     }
 
+    fn voice_ready(&self) -> bool {
+        let root = &self.inner.root;
+        engine::whisper_exe(root).exists()
+            && std::fs::metadata(engine::voice_model_path(root))
+                .is_ok_and(|meta| meta.len() == engine::VOICE_MODEL.size)
+    }
+
     /// Начинает скачивание движка и модели в фоне.
     pub fn install(&self, model_id: &str) -> Result<(), AssistantError> {
+        let model =
+            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
+        let root = &self.inner.root;
+        self.install_files(
+            &VULKAN,
+            self.engine_exe(),
+            (model.file, engine::model_path(root, model)),
+        )
+    }
+
+    /// Начинает скачивание распознавания речи в фоне.
+    pub fn install_voice(&self) -> Result<(), AssistantError> {
+        let root = &self.inner.root;
+        self.install_files(
+            &WHISPER,
+            engine::whisper_exe(root),
+            (engine::VOICE_MODEL, engine::voice_model_path(root)),
+        )
+    }
+
+    fn install_files(
+        &self,
+        build: &'static EngineBuild,
+        exe: PathBuf,
+        model: (engine::Artifact, PathBuf),
+    ) -> Result<(), AssistantError> {
         if !cfg!(windows) {
             return Err(AssistantError::Unsupported);
         }
-        let model =
-            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
         {
             let mut phase = self
                 .inner
@@ -218,7 +268,7 @@ impl AssistantService {
         }
         let service = self.clone();
         tokio::spawn(async move {
-            let phase = match service.download_all(model).await {
+            let phase = match service.download_all(build, &exe, model).await {
                 Ok(()) => Phase::Idle,
                 Err(error) => {
                     tracing::warn!(%error, "assistant install failed");
@@ -232,16 +282,20 @@ impl AssistantService {
         Ok(())
     }
 
-    async fn download_all(&self, model: &'static ModelInfo) -> Result<(), AssistantError> {
+    async fn download_all(
+        &self,
+        build: &'static EngineBuild,
+        exe: &std::path::Path,
+        model: (engine::Artifact, PathBuf),
+    ) -> Result<(), AssistantError> {
         let root = &self.inner.root;
-        let exe = self.engine_exe();
         let mut files: Vec<(engine::Artifact, PathBuf)> = Vec::new();
         if !exe.exists() {
-            for archive in VULKAN.archives {
+            for archive in build.archives {
                 files.push((*archive, engine::archive_path(root, archive)));
             }
         }
-        files.push((model.file, engine::model_path(root, model)));
+        files.push(model);
         let total: u64 = files.iter().map(|(artifact, _)| artifact.size).sum();
         let mut before = 0;
         for (artifact, path) in &files {
@@ -255,15 +309,15 @@ impl AssistantService {
             before += artifact.size;
         }
         if !exe.exists() {
-            let dir = engine::engine_dir(root, &VULKAN);
-            for archive in VULKAN.archives {
+            let dir = engine::engine_dir(root, build);
+            for archive in build.archives {
                 let path = engine::archive_path(root, archive);
                 engine::unpack(&path, &dir).await?;
                 let _ = tokio::fs::remove_file(path).await;
             }
             if !exe.exists() {
                 return Err(AssistantError::Install(
-                    "в архиве движка нет llama-server".into(),
+                    "в архиве нет нужного исполняемого файла".into(),
                 ));
             }
         }
@@ -372,6 +426,24 @@ impl AssistantService {
         Ok(endpoint)
     }
 
+    /// Распознаёт речь из WAV (16 кГц, моно, 16 бит), не дольше минуты.
+    pub async fn transcribe(&self, wav: &[u8]) -> Result<String, AssistantError> {
+        if !self.voice_ready() {
+            return Err(AssistantError::NotInstalled);
+        }
+        check_wav(wav)?;
+        // Одно распознавание за раз: оно занимает все ядра процессора.
+        let _turn = self.inner.voice.lock().await;
+        let dir = self.inner.root.join("voice");
+        tokio::fs::create_dir_all(&dir).await?;
+        let file = dir.join(format!("{:016x}.wav", rand::random::<u64>()));
+        tokio::fs::write(&file, wav).await?;
+        let text = engine::transcribe(&self.inner.root, &file).await;
+        // Звук не хранится: файл удаляется сразу после распознавания.
+        let _ = tokio::fs::remove_file(&file).await;
+        text
+    }
+
     /// Выгружает модель из памяти.
     pub async fn stop(&self) {
         if let Some(server) = self.inner.server.lock().await.take() {
@@ -383,6 +455,16 @@ impl AssistantService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_short_wav_is_accepted() {
+        let mut wav = b"RIFF\0\0\0\0WAVE".to_vec();
+        wav.resize(44 + 32_000, 0);
+        assert!(check_wav(&wav).is_ok());
+        assert!(check_wav(b"not audio at all, definitely not a wav file....").is_err());
+        wav.resize(MAX_WAV_BYTES + 1, 0);
+        assert!(check_wav(&wav).is_err());
+    }
 
     #[tokio::test]
     async fn confirmation_is_one_time_and_decline_does_nothing() {
