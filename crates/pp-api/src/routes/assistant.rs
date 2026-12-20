@@ -20,7 +20,7 @@ fn error(error: AssistantError) -> ApiError {
         AssistantError::Invalid(_) | AssistantError::UnknownModel(_) => {
             ApiError::validation(error.to_string())
         }
-        AssistantError::Io(_) => ApiError::internal(&error),
+        AssistantError::Io(_) | AssistantError::Store(_) => ApiError::internal(&error),
         other => ApiError::Printer {
             code: "assistant_error",
             message: other.to_string(),
@@ -110,4 +110,51 @@ pub(crate) async fn transcribe(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let text = service(&state)?.transcribe(&body).await.map_err(error)?;
     Ok(Json(serde_json::json!({ "text": text })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FactInput {
+    text: String,
+}
+
+pub(crate) async fn memory(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<pp_service::assistant::Fact>>, ApiError> {
+    Ok(Json(service(&state)?.memory().await.map_err(error)?))
+}
+
+pub(crate) async fn remember(
+    State(state): State<ApiState>,
+    input: Result<Json<FactInput>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .remember(&body(input)?.text)
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn edit_fact(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    input: Result<Json<FactInput>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .edit_fact(id, &body(input)?.text)
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn forget(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?.forget(Some(id)).await.map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn forget_all(State(state): State<ApiState>) -> Result<StatusCode, ApiError> {
+    service(&state)?.forget(None).await.map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
 }

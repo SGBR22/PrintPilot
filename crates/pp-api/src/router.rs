@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
@@ -115,6 +115,16 @@ pub fn router(state: ApiState) -> Router {
             post(routes::assistant::install_voice),
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
+        .route(
+            "/assistant/memory",
+            get(routes::assistant::memory)
+                .post(routes::assistant::remember)
+                .delete(routes::assistant::forget_all),
+        )
+        .route(
+            "/assistant/memory/{id}",
+            patch(routes::assistant::edit_fact).delete(routes::assistant::forget),
+        )
         .route("/printers/events", get(routes::printers::events))
         .route("/printers/check", post(routes::printers::check))
         .route(

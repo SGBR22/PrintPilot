@@ -4,6 +4,9 @@
 pub mod actions;
 pub mod agent;
 pub mod engine;
+pub mod memory;
+
+pub use pp_store::memory::Fact;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -59,6 +62,9 @@ pub enum AssistantError {
     /// Ошибка файловой системы.
     #[error("ошибка файловой системы: {0}")]
     Io(#[from] std::io::Error),
+
+    #[error("ошибка хранилища: {0}")]
+    Store(#[from] pp_store::StoreError),
 }
 
 /// Что сейчас делает помощник.
@@ -442,6 +448,39 @@ impl AssistantService {
         // Звук не хранится: файл удаляется сразу после распознавания.
         let _ = tokio::fs::remove_file(&file).await;
         text
+    }
+
+    /// Всё, что помощник запомнил, сначала новое.
+    pub async fn memory(&self) -> Result<Vec<pp_store::memory::Fact>, AssistantError> {
+        Ok(pp_store::memory::list(&self.inner.tools.pool).await?)
+    }
+
+    /// Запоминает факт вручную.
+    pub async fn remember(&self, text: &str) -> Result<(), AssistantError> {
+        let text = memory::normalize(text)?;
+        Ok(pp_store::memory::add(&self.inner.tools.pool, &text).await?)
+    }
+
+    /// Исправляет факт.
+    pub async fn edit_fact(&self, id: i64, text: &str) -> Result<(), AssistantError> {
+        let text = memory::normalize(text)?;
+        if pp_store::memory::update(&self.inner.tools.pool, id, &text).await? {
+            Ok(())
+        } else {
+            Err(AssistantError::Invalid("факт не найден".into()))
+        }
+    }
+
+    /// Забывает один факт или, без `id`, всё.
+    pub async fn forget(&self, id: Option<i64>) -> Result<(), AssistantError> {
+        let pool = &self.inner.tools.pool;
+        match id {
+            Some(id) => {
+                pp_store::memory::delete(pool, id).await?;
+            }
+            None => pp_store::memory::clear(pool).await?,
+        }
+        Ok(())
     }
 
     /// Выгружает модель из памяти.

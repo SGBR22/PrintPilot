@@ -19,10 +19,10 @@ import type {
   PrinterInput,
   PrinterSnapshot,
   PrinterWorkspace,
-} from './printers';
-import { createSseParser } from './sse';
-import { ensureEndpoint } from './endpoint';
-import { ApiError, errorFromResponse } from './errors';
+} from "./printers";
+import { createSseParser } from "./sse";
+import { ensureEndpoint } from "./endpoint";
+import { ApiError, errorFromResponse } from "./errors";
 import type {
   DashboardLayoutInput,
   DashboardView,
@@ -35,19 +35,22 @@ import type {
   SpoolsResponse,
   SystemResponse,
   SpoolUsage,
-} from './types';
+} from "./types";
 
-const API_PREFIX = '/api/v1';
+const API_PREFIX = "/api/v1";
 const DEFAULT_TIMEOUT_MS = 8_000;
-const SESSION_HEADER = 'x-pp-session';
+const SESSION_HEADER = "x-pp-session";
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   timeoutMs?: number;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
   // Первый запрос может стартовать раньше ответа Tauri-команды с адресом ядра.
   const { baseUrl, token } = await ensureEndpoint();
   const controller = new AbortController();
@@ -58,10 +61,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   try {
     const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
-      method: options.method ?? 'GET',
+      method: options.method ?? "GET",
       signal: controller.signal,
       headers: {
-        'content-type': options.body instanceof Uint8Array ? 'audio/wav' : 'application/json',
+        "content-type":
+          options.body instanceof Uint8Array ? "audio/wav" : "application/json",
         [SESSION_HEADER]: token,
       },
       // Байты (запись голоса) уходят как есть, остальное — JSON.
@@ -75,7 +79,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
     if (!response.ok) {
       const payload = await safeJson(response);
-      const errorBody = payload as { error?: { code?: string; message?: string } } | null;
+      const errorBody = payload as {
+        error?: { code?: string; message?: string };
+      } | null;
       throw errorFromResponse(
         response.status,
         errorBody?.error?.code,
@@ -88,9 +94,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (isAbortError(error)) {
-      throw new ApiError('timeout', 'Core did not respond in time');
+      throw new ApiError("timeout", "Core did not respond in time");
     }
-    throw new ApiError('network', 'Core is unreachable');
+    throw new ApiError("network", "Core is unreachable");
   } finally {
     clearTimeout(timeout);
   }
@@ -106,110 +112,137 @@ async function safeJson(response: Response): Promise<unknown> {
 
 function isAbortError(error: unknown): boolean {
   return (
-    typeof error === 'object' &&
+    typeof error === "object" &&
     error !== null &&
-    'name' in error &&
-    (error as { name?: string }).name === 'AbortError'
+    "name" in error &&
+    (error as { name?: string }).name === "AbortError"
   );
 }
 
 /** Проверка здоровья ядра. */
 export function getHealth(): Promise<HealthResponse> {
-  return request<HealthResponse>('/meta/health');
+  return request<HealthResponse>("/meta/health");
 }
 
 /** Описание запущенного ядра. */
 export function getSystem(): Promise<SystemResponse> {
-  return request<SystemResponse>('/meta/system');
+  return request<SystemResponse>("/meta/system");
 }
 
 /** Последние события журнала ядра. */
 export function getEvents(limit = 20): Promise<EventsResponse> {
-  return request<EventsResponse>(`/meta/events?limit=${encodeURIComponent(limit)}`);
+  return request<EventsResponse>(
+    `/meta/events?limit=${encodeURIComponent(limit)}`,
+  );
 }
 
 /** Расход филамента по AMS за последние дни (по катушкам). */
-export function getAmsUsage(days: number): Promise<{ days: number; items: SpoolUsage[] }> {
+export function getAmsUsage(
+  days: number,
+): Promise<{ days: number; items: SpoolUsage[] }> {
   return request(`/meta/ams-usage?days=${encodeURIComponent(days)}`);
 }
 
 /** Текущие настройки. */
 export function getSettings(): Promise<SettingsResponse> {
-  return request<SettingsResponse>('/settings');
+  return request<SettingsResponse>("/settings");
 }
 
 /** Частичное обновление настроек. */
 export function patchSettings(patch: SettingsPatch): Promise<SettingsResponse> {
-  return request<SettingsResponse>('/settings', { method: 'PATCH', body: patch });
+  return request<SettingsResponse>("/settings", {
+    method: "PATCH",
+    body: patch,
+  });
 }
 
 /** Все катушки склада и сводка по нему. */
 export function getSpools(): Promise<SpoolsResponse> {
-  return request<SpoolsResponse>('/spools');
+  return request<SpoolsResponse>("/spools");
 }
 
 /** Добавление катушки. */
 export function createSpool(input: SpoolInput): Promise<Spool> {
-  return request<Spool>('/spools', { method: 'POST', body: input });
+  return request<Spool>("/spools", { method: "POST", body: input });
 }
 
 /** Полная замена содержимого катушки. */
 export function updateSpool(id: string, input: SpoolInput): Promise<Spool> {
   return request<Spool>(`/spools/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
+    method: "PATCH",
     body: input,
   });
 }
 
 /** Удаление катушки. */
 export async function deleteSpool(id: string): Promise<void> {
-  await request<void>(`/spools/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await request<void>(`/spools/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 /** Раскладка рабочего пространства и метаданные библиотеки виджетов. */
 export function getDashboardLayout(): Promise<DashboardView> {
-  return request<DashboardView>('/dashboard/layout');
+  return request<DashboardView>("/dashboard/layout");
 }
 
 /** Полное сохранение раскладки рабочего пространства. */
-export function saveDashboardLayout(layout: DashboardLayoutInput): Promise<DashboardView> {
-  return request<DashboardView>('/dashboard/layout', { method: 'PUT', body: layout });
+export function saveDashboardLayout(
+  layout: DashboardLayoutInput,
+): Promise<DashboardView> {
+  return request<DashboardView>("/dashboard/layout", {
+    method: "PUT",
+    body: layout,
+  });
 }
 
 /** Возврат активного профиля к стандартной компоновке. */
 export function resetDashboardLayout(): Promise<DashboardView> {
-  return request<DashboardView>('/dashboard/layout/reset', { method: 'POST' });
+  return request<DashboardView>("/dashboard/layout/reset", { method: "POST" });
 }
 
 /** Корректное завершение ядра (dev/e2e). */
 export function shutdownCore(): Promise<{ status: string }> {
-  return request<{ status: string }>('/app/shutdown', { method: 'POST' });
+  return request<{ status: string }>("/app/shutdown", { method: "POST" });
 }
 
 export function checkPrinter(input: PrinterInput): Promise<void> {
-  return request('/printers/check', { method: 'POST', body: input, timeoutMs: 14_000 });
+  return request("/printers/check", {
+    method: "POST",
+    body: input,
+    timeoutMs: 14_000,
+  });
 }
 
-export function savePrinter(input: PrinterInput, id?: string): Promise<Printer> {
-  const path = id ? `/printers/${encodeURIComponent(id)}` : '/printers';
-  return request(path, { method: id ? 'PATCH' : 'POST', body: input });
+export function savePrinter(
+  input: PrinterInput,
+  id?: string,
+): Promise<Printer> {
+  const path = id ? `/printers/${encodeURIComponent(id)}` : "/printers";
+  return request(path, { method: id ? "PATCH" : "POST", body: input });
 }
 
 export function deletePrinter(id: string): Promise<void> {
-  return request(`/printers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return request(`/printers/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function getPrinterCertificate(address: string): Promise<PrinterCertificate> {
+export function getPrinterCertificate(
+  address: string,
+): Promise<PrinterCertificate> {
   return request(`/printers/certificate/${encodeURIComponent(address)}`);
 }
 
 /** Ищет принтеры Bambu Lab в локальной сети (около 11 секунд). */
 export function discoverPrinters(): Promise<DiscoveredPrinter[]> {
-  return request('/printers/discover', { timeoutMs: 14_000 });
+  return request("/printers/discover", { timeoutMs: 14_000 });
 }
 
 export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
-  return request('/printers/cloud/login', { method: 'POST', body: input, timeoutMs: 14_000 });
+  return request("/printers/cloud/login", {
+    method: "POST",
+    body: input,
+    timeoutMs: 14_000,
+  });
 }
 
 /** Один принтер по идентификатору. */
@@ -223,10 +256,17 @@ export function getAmsImportPlan(id: string): Promise<AmsImportView> {
 }
 
 /** Снятие привязки слота AMS к катушке склада. */
-export function unlinkAmsSlot(id: string, unit: number, slot: number): Promise<void> {
-  return request(`/printers/${encodeURIComponent(id)}/ams/links/${unit}/${slot}`, {
-    method: 'DELETE',
-  });
+export function unlinkAmsSlot(
+  id: string,
+  unit: number,
+  slot: number,
+): Promise<void> {
+  return request(
+    `/printers/${encodeURIComponent(id)}/ams/links/${unit}/${slot}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 /** Подтверждение импорта катушек из AMS принтера. */
@@ -235,16 +275,19 @@ export function confirmAmsImport(
   decisions: AmsImportDecision[],
 ): Promise<AmsImportResultView> {
   return request(`/printers/${encodeURIComponent(id)}/ams/import`, {
-    method: 'POST',
+    method: "POST",
     body: { decisions },
     timeoutMs: 14_000,
   });
 }
 
 /** Отправка типизированной команды принтеру. */
-export async function sendPrinterCommand(id: string, command: PrinterCommand): Promise<void> {
+export async function sendPrinterCommand(
+  id: string,
+  command: PrinterCommand,
+): Promise<void> {
   await request(`/printers/${encodeURIComponent(id)}/command`, {
-    method: 'POST',
+    method: "POST",
     body: command,
     timeoutMs: 14_000,
   });
@@ -252,7 +295,9 @@ export async function sendPrinterCommand(id: string, command: PrinterCommand): P
 
 /** Переподключает принтер сразу, не дожидаясь паузы между повторами. */
 export async function reconnectPrinter(id: string): Promise<void> {
-  await request(`/printers/${encodeURIComponent(id)}/reconnect`, { method: 'POST' });
+  await request(`/printers/${encodeURIComponent(id)}/reconnect`, {
+    method: "POST",
+  });
 }
 
 /** Модель помощника. */
@@ -273,14 +318,14 @@ export type AssistantStatus = {
   running: string | null;
   voice_installed: boolean;
 } & (
-  | { phase: 'idle' | 'starting' }
-  | { phase: 'downloading'; done: number; total: number }
-  | { phase: 'failed'; message: string }
+  | { phase: "idle" | "starting" }
+  | { phase: "downloading"; done: number; total: number }
+  | { phase: "failed"; message: string }
 );
 
 /** Реплика переписки с помощником. */
 export interface ChatTurn {
-  role: 'user' | 'assistant';
+  role: "user" | "assistant";
   content: string;
 }
 
@@ -288,57 +333,102 @@ export interface ChatTurn {
 export interface ChatReply {
   reply: string;
   steps: { tool: string; ok: boolean }[];
-  actions: { kind: 'navigate'; screen: string }[];
+  actions: { kind: "navigate"; screen: string }[];
   pending: { id: string; summary: string }[];
 }
 
 /** Разрешает или отклоняет действие, предложенное помощником. */
-export function confirmAssistant(id: string, approve: boolean): Promise<{ message: string }> {
+/** Факт из долговременной памяти помощника. */
+export interface MemoryFact {
+  id: number;
+  text: string;
+  created_at: string;
+}
+
+export function getMemory(): Promise<MemoryFact[]> {
+  return request("/assistant/memory");
+}
+
+export async function rememberFact(text: string): Promise<void> {
+  await request("/assistant/memory", { method: "POST", body: { text } });
+}
+
+export async function editFact(id: number, text: string): Promise<void> {
+  await request(`/assistant/memory/${id}`, { method: "PATCH", body: { text } });
+}
+
+/** Забывает факт или, без `id`, всю память. */
+export async function forgetMemory(id?: number): Promise<void> {
+  await request(
+    id === undefined ? "/assistant/memory" : `/assistant/memory/${id}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function confirmAssistant(
+  id: string,
+  approve: boolean,
+): Promise<{ message: string }> {
   return request(`/assistant/actions/${encodeURIComponent(id)}`, {
-    method: 'POST',
+    method: "POST",
     body: { approve },
   });
 }
 
 export function getAssistant(): Promise<AssistantStatus> {
-  return request('/assistant');
+  return request("/assistant");
 }
 
 export async function installAssistant(model: string): Promise<void> {
-  await request('/assistant/install', { method: 'POST', body: { model } });
+  await request("/assistant/install", { method: "POST", body: { model } });
 }
 
-export function chatAssistant(model: string, messages: ChatTurn[]): Promise<ChatReply> {
+export function chatAssistant(
+  model: string,
+  messages: ChatTurn[],
+): Promise<ChatReply> {
   // Первая загрузка модели в память занимает до нескольких минут.
-  return request('/assistant/chat', { method: 'POST', body: { model, messages }, timeoutMs: 360_000 });
+  return request("/assistant/chat", {
+    method: "POST",
+    body: { model, messages },
+    timeoutMs: 360_000,
+  });
 }
 
 export async function installVoice(): Promise<void> {
-  await request('/assistant/voice/install', { method: 'POST' });
+  await request("/assistant/voice/install", { method: "POST" });
 }
 
 /** Распознаёт речь на этом ПК; звук не сохраняется. */
 export function transcribeVoice(wav: Uint8Array): Promise<{ text: string }> {
-  return request('/assistant/transcribe', { method: 'POST', body: wav, timeoutMs: 120_000 });
+  return request("/assistant/transcribe", {
+    method: "POST",
+    body: wav,
+    timeoutMs: 120_000,
+  });
 }
 
 export async function stopAssistant(): Promise<void> {
-  await request('/assistant/stop', { method: 'POST' });
+  await request("/assistant/stop", { method: "POST" });
 }
 
 /** Компоновка рабочего места принтера. */
 export function getPrinterWorkspace(): Promise<PrinterWorkspace> {
-  return request('/printers/workspace');
+  return request("/printers/workspace");
 }
 
 /** Полное сохранение компоновки рабочего места принтера. */
-export function savePrinterWorkspace(workspace: PrinterWorkspace): Promise<PrinterWorkspace> {
-  return request('/printers/workspace', { method: 'PUT', body: workspace });
+export function savePrinterWorkspace(
+  workspace: PrinterWorkspace,
+): Promise<PrinterWorkspace> {
+  return request("/printers/workspace", { method: "PUT", body: workspace });
 }
 
 /** Возврат рабочего места принтера к компоновке по умолчанию. */
 export function resetPrinterWorkspace(): Promise<PrinterWorkspace> {
-  return request('/printers/workspace/reset', { method: 'POST' });
+  return request("/printers/workspace/reset", { method: "POST" });
 }
 
 /** Отпечаток сертификата камеры: показывается пользователю до доверия. */
@@ -349,9 +439,12 @@ export function getCameraCertificate(id: string): Promise<string> {
 }
 
 /** Подтверждение отпечатка сертификата камеры. */
-export async function trustCameraCertificate(id: string, fingerprint: string): Promise<void> {
+export async function trustCameraCertificate(
+  id: string,
+  fingerprint: string,
+): Promise<void> {
   await request(`/printers/${encodeURIComponent(id)}/camera/trust`, {
-    method: 'POST',
+    method: "POST",
     body: { fingerprint },
     timeoutMs: 20_000,
   });
@@ -367,27 +460,39 @@ export async function fetchPrinterFrame(id: string): Promise<Blob> {
   const { baseUrl, token } = await ensureEndpoint();
   const response = await fetch(
     `${baseUrl}${API_PREFIX}/printers/${encodeURIComponent(id)}/camera/frame`,
-    { headers: { [SESSION_HEADER]: token }, cache: 'no-store' },
+    { headers: { [SESSION_HEADER]: token }, cache: "no-store" },
   );
   if (!response.ok) {
     const payload = await safeJson(response);
-    const body = payload as { error?: { code?: string; message?: string } } | null;
-    throw errorFromResponse(response.status, body?.error?.code, body?.error?.message);
+    const body = payload as {
+      error?: { code?: string; message?: string };
+    } | null;
+    throw errorFromResponse(
+      response.status,
+      body?.error?.code,
+      body?.error?.message,
+    );
   }
   return response.blob();
 }
 
-export async function watchPrinters(signal: AbortSignal, update: (value: PrinterSnapshot[] | null) => void): Promise<void> {
+export async function watchPrinters(
+  signal: AbortSignal,
+  update: (value: PrinterSnapshot[] | null) => void,
+): Promise<void> {
   while (!signal.aborted) {
     try {
       const { baseUrl, token } = await ensureEndpoint();
       const response = await fetch(`${baseUrl}${API_PREFIX}/printers/events`, {
         signal,
         headers: { [SESSION_HEADER]: token },
-        cache: 'no-store',
+        cache: "no-store",
       });
-      if (!response.ok || !response.body) throw new Error('Printer stream unavailable');
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      if (!response.ok || !response.body)
+        throw new Error("Printer stream unavailable");
+      const reader = response.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
       const push = createSseParser((payload) => {
         try {
           update(JSON.parse(payload) as PrinterSnapshot[]);

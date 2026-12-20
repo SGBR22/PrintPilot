@@ -41,6 +41,7 @@
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
+  import MemoryPanel from './MemoryPanel.svelte';
 
   let status = $state<AssistantStatus | null>(null);
   let choice = $state<string | null>(null);
@@ -50,6 +51,7 @@
   let log = $state<HTMLElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let recording: Recording | null = null;
+  let memoryVersion = $state(0);
   let listening = $state<'idle' | 'starting' | 'recording' | 'recognizing'>('idle');
 
   const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
@@ -105,6 +107,7 @@
         steps: reply.steps,
         cards: reply.pending.map((item) => ({ ...item, state: 'waiting' })),
       });
+      if (reply.steps.some((step) => step.tool === 'remember' && step.ok)) memoryVersion += 1;
       for (const action of reply.actions) {
         if (action.kind === 'navigate') navigate(action.screen as RouteId);
       }
@@ -390,6 +393,7 @@
         </Button>
       </form>
     </section>
+    <MemoryPanel version={memoryVersion} />
   {/if}
 </div>
 
