@@ -249,6 +249,58 @@ export async function reconnectPrinter(id: string): Promise<void> {
   await request(`/printers/${encodeURIComponent(id)}/reconnect`, { method: 'POST' });
 }
 
+/** Модель помощника. */
+export interface AssistantModel {
+  id: string;
+  label: string;
+  min_vram_mib: number;
+  size: number;
+  installed: boolean;
+}
+
+/** Состояние встроенного помощника. */
+export type AssistantStatus = {
+  supported: boolean;
+  vram_mib: number | null;
+  recommended: string;
+  models: AssistantModel[];
+  running: string | null;
+} & (
+  | { phase: 'idle' | 'starting' }
+  | { phase: 'downloading'; done: number; total: number }
+  | { phase: 'failed'; message: string }
+);
+
+/** Реплика переписки с помощником. */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** Ответ помощника. */
+export interface ChatReply {
+  reply: string;
+  steps: { tool: string; ok: boolean }[];
+  actions: { kind: 'navigate'; screen: string }[];
+}
+
+export function getAssistant(): Promise<AssistantStatus> {
+  return request('/assistant');
+}
+
+export async function installAssistant(model: string): Promise<void> {
+  await request('/assistant/install', { method: 'POST', body: { model } });
+}
+
+export function chatAssistant(model: string, messages: ChatTurn[]): Promise<ChatReply> {
+  // Первая загрузка модели в память занимает до нескольких минут.
+  return request('/assistant/chat', { method: 'POST', body: { model, messages }, timeoutMs: 360_000 });
+}
+
+export async function stopAssistant(): Promise<void> {
+  await request('/assistant/stop', { method: 'POST' });
+}
+
 /** Компоновка рабочего места принтера. */
 export function getPrinterWorkspace(): Promise<PrinterWorkspace> {
   return request('/printers/workspace');

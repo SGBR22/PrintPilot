@@ -32,6 +32,11 @@
       icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9',
     },
     {
+      route: 'assistant',
+      labelKey: 'nav.assistant',
+      icon: 'M4 5h16v11H10l-5 4v-4H4z M8 9.5h8 M8 12.5h5',
+    },
+    {
       route: 'settings',
       labelKey: 'nav.settings',
       icon: 'M4 7h9 M17 7h3 M4 17h5 M13 17h7 M15 4v6 M9 14v6',

@@ -1,0 +1,395 @@
+<script lang="ts" module>
+  import type { ChatReply, ChatTurn } from '$lib/api/client';
+
+  type Message = ChatTurn & { steps?: ChatReply['steps'] };
+
+  // Переписка живёт, пока открыто приложение: переход на другой экран её не теряет.
+  const chat = $state<{ messages: Message[] }>({ messages: [] });
+</script>
+
+<script lang="ts">
+  /**
+   * Встроенный ИИ-помощник: установка модели и чат.
+   *
+   * Модель работает в ядре на этом ПК; экран только показывает переписку
+   * и шаги агента.
+   */
+
+  import { onDestroy, onMount, tick } from 'svelte';
+
+  import { navigate } from '$app/router.svelte';
+  import type { RouteId } from '$app/router';
+  import type { AssistantStatus } from '$lib/api/client';
+  import { chatAssistant, getAssistant, installAssistant, stopAssistant } from '$lib/api/client';
+  import { t } from '$lib/i18n';
+  import type { TranslationKey } from '$lib/i18n';
+  import Button from '$lib/ui/Button.svelte';
+
+  let status = $state<AssistantStatus | null>(null);
+  let choice = $state<string | null>(null);
+  let draft = $state('');
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let log = $state<HTMLElement | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
+  const installed = $derived(status?.models.filter((model) => model.installed) ?? []);
+  const model = $derived(
+    installed.find((item) => item.id === status?.running) ??
+      installed.find((item) => item.id === status?.recommended) ??
+      installed[0] ??
+      null,
+  );
+  const selected = $derived(choice ?? status?.recommended ?? null);
+
+  async function refresh(): Promise<void> {
+    try {
+      status = await getAssistant();
+    } catch (cause) {
+      console.warn('[assistant] status failed', cause);
+    }
+    clearTimeout(timer);
+    // Пока идёт скачивание или загрузка, состояние меняется каждую секунду.
+    if (status && (status.phase === 'downloading' || status.phase === 'starting' || busy)) {
+      timer = setTimeout(() => void refresh(), 1000);
+    }
+  }
+
+  async function install(): Promise<void> {
+    if (!selected) return;
+    error = null;
+    try {
+      await installAssistant(selected);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
+    await refresh();
+  }
+
+  async function send(): Promise<void> {
+    const text = draft.trim();
+    if (!text || busy || !model) return;
+    error = null;
+    draft = '';
+    chat.messages.push({ role: 'user', content: text });
+    busy = true;
+    void refresh();
+    await scrollDown();
+    try {
+      // Модели уходит только текст: шаги агента — для показа.
+      const history = chat.messages.slice(-40).map(({ role, content }) => ({ role, content }));
+      const reply = await chatAssistant(model.id, history);
+      chat.messages.push({ role: 'assistant', content: reply.reply, steps: reply.steps });
+      for (const action of reply.actions) {
+        if (action.kind === 'navigate') navigate(action.screen as RouteId);
+      }
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = false;
+      await refresh();
+      await scrollDown();
+    }
+  }
+
+  async function unload(): Promise<void> {
+    await stopAssistant().catch((cause) => console.warn('[assistant] stop failed', cause));
+    await refresh();
+  }
+
+  async function scrollDown(): Promise<void> {
+    await tick();
+    log?.scrollTo({ top: log.scrollHeight });
+  }
+
+  function onKey(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void send();
+    }
+  }
+
+  function toolLabel(tool: string): string {
+    const key = `assistant.tool.${tool}` as TranslationKey;
+    const label = t(key);
+    return label === key ? tool : label;
+  }
+
+  onMount(() => {
+    void refresh().then(scrollDown);
+  });
+  onDestroy(() => clearTimeout(timer));
+</script>
+
+<div class="pp-page assistant">
+  <header class="pp-page__header">
+    <span class="pp-label">{t('assistant.kicker')}</span>
+    <h1 class="pp-page__title">{t('assistant.title')}</h1>
+    <p class="pp-page__subtitle">{t('assistant.subtitle')}</p>
+  </header>
+
+  {#if status && !status.supported}
+    <p class="note">{t('assistant.unsupported')}</p>
+  {:else if status && !model}
+    <section class="setup surface">
+      <h2>{t('assistant.setup.title')}</h2>
+      <p class="muted">{t('assistant.setup.text')}</p>
+      <p class="muted">
+        {status.vram_mib
+          ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(0) })
+          : t('assistant.setup.novram')}
+      </p>
+      <div class="models" role="radiogroup" aria-label={t('assistant.model')}>
+        {#each status.models as item (item.id)}
+          <label class="model" class:is-selected={selected === item.id}>
+            <input
+              type="radio"
+              name="model"
+              value={item.id}
+              checked={selected === item.id}
+              disabled={status.phase === 'downloading'}
+              onchange={() => (choice = item.id)}
+            />
+            <span class="model__name">{item.label}</span>
+            <span class="muted">{gb(item.size)} ГБ</span>
+            {#if item.id === status.recommended}
+              <span class="badge">{t('assistant.setup.recommended')}</span>
+            {/if}
+          </label>
+        {/each}
+      </div>
+      {#if status.phase === 'downloading'}
+        <progress max={status.total || 1} value={status.done}></progress>
+        <p class="muted">
+          {t('assistant.setup.downloading', { done: gb(status.done), total: gb(status.total) })}
+        </p>
+      {:else}
+        <div><Button variant="solid" onclick={install}>{t('assistant.setup.install')}</Button></div>
+      {/if}
+      {#if status.phase === 'failed'}
+        <p class="error" role="alert">{status.message}</p>
+      {/if}
+      {#if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
+    </section>
+  {:else if status && model}
+    <section class="chat surface">
+      <div class="chat__bar">
+        <span class="muted">{t('assistant.model')}: {model.label}</span>
+        <span class="spacer"></span>
+        <Button onclick={() => (chat.messages = [])} disabled={busy || chat.messages.length === 0}>
+          {t('assistant.clear')}
+        </Button>
+        <Button onclick={unload} disabled={busy || !status.running}>{t('assistant.unload')}</Button>
+      </div>
+      <div class="chat__log" bind:this={log} aria-live="polite">
+        {#if chat.messages.length === 0}
+          <p class="muted empty">{t('assistant.empty')}</p>
+          <p class="muted empty">{t('assistant.readonly')}</p>
+        {/if}
+        {#each chat.messages as message, index (index)}
+          <div class="msg" data-role={message.role}>
+            <p>{message.content}</p>
+            {#if message.steps?.length}
+              <div class="steps">
+                {#each message.steps as step, stepIndex (stepIndex)}
+                  <span class="step" class:is-failed={!step.ok}>{toolLabel(step.tool)}</span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#if busy}
+          <p class="muted">
+            {status.phase === 'starting' ? t('assistant.setup.starting') : t('assistant.thinking')}
+          </p>
+        {/if}
+      </div>
+      {#if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
+      <form
+        class="chat__input"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          bind:value={draft}
+          rows="2"
+          maxlength="4000"
+          placeholder={t('assistant.placeholder')}
+          onkeydown={onKey}
+          aria-label={t('assistant.placeholder')}
+        ></textarea>
+        <Button variant="solid" type="submit" disabled={busy || draft.trim() === ''}>
+          {t('assistant.send')}
+        </Button>
+      </form>
+    </section>
+  {/if}
+</div>
+
+<style>
+  .assistant {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .surface {
+    background: var(--pp-surface);
+    border: 1px solid var(--pp-line);
+    border-radius: var(--pp-radius-lg);
+    padding: 20px;
+  }
+
+  .setup {
+    display: grid;
+    gap: 12px;
+    max-width: 560px;
+  }
+
+  .setup h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  .models {
+    display: grid;
+    gap: 8px;
+  }
+
+  .model {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--pp-line);
+    border-radius: var(--pp-radius);
+    cursor: pointer;
+  }
+
+  .model.is-selected {
+    border-color: var(--pp-accent);
+  }
+
+  .model__name {
+    font-weight: 600;
+  }
+
+  .badge {
+    margin-left: auto;
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--pp-accent);
+    color: var(--pp-accent-ink);
+  }
+
+  progress {
+    width: 100%;
+  }
+
+  .chat {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 420px;
+  }
+
+  .chat__bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .chat__log {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    max-height: 60vh;
+  }
+
+  .msg {
+    max-width: 78%;
+    padding: 10px 14px;
+    border-radius: var(--pp-radius-lg);
+    background: var(--pp-surface-2);
+  }
+
+  .msg[data-role='user'] {
+    align-self: flex-end;
+    background: var(--pp-accent);
+    color: var(--pp-accent-ink);
+  }
+
+  .msg p {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .step {
+    font-size: 0.72rem;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--pp-line);
+    opacity: 0.8;
+  }
+
+  .step.is-failed {
+    text-decoration: line-through;
+  }
+
+  .chat__input {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  textarea {
+    flex: 1;
+    resize: vertical;
+    font: inherit;
+    padding: 10px 12px;
+    border-radius: var(--pp-radius);
+    border: 1px solid var(--pp-line);
+    background: transparent;
+    color: inherit;
+  }
+
+  .muted {
+    opacity: 0.7;
+    margin: 0;
+  }
+
+  .empty {
+    max-width: 60ch;
+  }
+
+  .error {
+    color: var(--pp-danger);
+    margin: 0;
+  }
+
+  .note {
+    opacity: 0.8;
+  }
+</style>
