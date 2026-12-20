@@ -491,7 +491,15 @@ async fn lab_is_searched_and_notes_are_only_proposed() {
     // Неизвестный проект — ошибка с подсказкой, а не новая запись.
     assert!(!reply.steps[1].ok);
     assert_eq!(reply.proposals.len(), 1);
-    assert!(reply.proposals[0].summary.contains("Мост 60 мм"));
+    let summary = &reply.proposals[0].summary;
+    assert!(
+        summary.starts_with("Записать эксперимент «Мост 60 мм»"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("обдув = 100%") && summary.contains("оценка 5/5"),
+        "{summary}"
+    );
     let notes = lab
         .notes(&pp_service::NoteFilter::default())
         .await

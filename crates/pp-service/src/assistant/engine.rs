@@ -172,10 +172,13 @@ pub fn recommended(vram_mib: Option<u32>) -> &'static ModelInfo {
         .unwrap_or(&MODELS[MODELS.len() - 1])
 }
 
-/// Объём видеопамяти NVIDIA, МиБ; `None`, если карты NVIDIA нет.
+/// Свободная видеопамять NVIDIA, МиБ; `None`, если карты NVIDIA нет.
+///
+/// Считается свободная, а не вся: Bambu Studio, браузер и игры держат
+/// гигабайты, и модель, которая не влезла целиком, работает в разы медленнее.
 pub async fn nvidia_vram_mib() -> Option<u32> {
     let output = quiet(Command::new("nvidia-smi"))
-        .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
         .output()
         .await
         .ok()?;

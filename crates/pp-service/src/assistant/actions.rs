@@ -100,14 +100,15 @@ pub fn tools() -> Vec<Value> {
         }}),
         json!({"type": "function", "function": {
             "name": "add_note",
-            "description": "Предложить запись в лабораторию: заметку или эксперимент (что меняли, итог, оценка). Выполнится после подтверждения.",
+            "description": "Предложить запись в лабораторию. Проба или калибровка — kind=experiment с params, result и rating; \
+        просто мысль — kind=note с body. Пиши только то, что сказал пользователь, ничего не додумывай. Выполнится после подтверждения.",
             "parameters": {"type": "object", "properties": {
                 "kind": {"type": "string", "enum": ["note", "experiment"]},
                 "title": {"type": "string", "maxLength": 200},
                 "body": {"type": "string"},
                 "project": {"type": "string", "description": "Название проекта, если запись к нему"},
-                "params": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Что меняли: параметр → значение"},
-                "result": {"type": "string"},
+                "params": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Что меняли: параметр → значение, например {\"обдув\": \"60%\"}"},
+                "result": {"type": "string", "description": "Итог словами пользователя"},
                 "rating": {"type": "integer", "minimum": 1, "maximum": 5}
             }, "required": ["title"]}
         }}),
@@ -197,27 +198,31 @@ pub async fn propose(name: &str, args: &Value, context: &ToolContext) -> Result<
                 None | Some("") => None,
                 Some(name) => Some(project_by_name(name, context).await?),
             };
+            let params: std::collections::BTreeMap<String, String> =
+                serde_json::from_value(args["params"].clone()).unwrap_or_default();
+            // Параметры или оценка — это эксперимент, как бы модель его ни назвала.
+            let kind = if !params.is_empty() || args["rating"].is_u64() {
+                NoteKind::Experiment
+            } else {
+                serde_json::from_value(args["kind"].clone()).unwrap_or(NoteKind::Note)
+            };
             let input = NoteInput {
-                kind: serde_json::from_value(args["kind"].clone()).unwrap_or(NoteKind::Note),
+                kind,
                 title: args["title"].as_str().unwrap_or_default().to_owned(),
                 body: args["body"].as_str().unwrap_or_default().to_owned(),
                 tags: Vec::new(),
                 project_id,
                 printer_id: None,
                 spool_id: None,
-                params: serde_json::from_value(args["params"].clone()).unwrap_or_default(),
+                params,
                 result: args["result"].as_str().unwrap_or_default().to_owned(),
                 rating: args["rating"]
                     .as_u64()
                     .map(|rating| u8::try_from(rating).unwrap_or(u8::MAX)),
             };
             let note = Note::create(input.clone()).map_err(|error| error.to_string())?;
-            let what = match note.kind {
-                NoteKind::Note => "заметку",
-                NoteKind::Experiment => "эксперимент",
-            };
             Ok(Proposal {
-                summary: format!("Записать {what} в лабораторию: «{}»", note.title),
+                summary: note_summary(&note),
                 action: Action::AddNote(input),
             })
         }
@@ -426,4 +431,36 @@ async fn project_by_name(name: &str, context: &ToolContext) -> Result<String, St
                 .collect();
             format!("проекта «{name}» нет; есть: {}", names.join(", "))
         })
+}
+
+/// Что именно будет записано: пользователь подтверждает содержание, а не только заголовок.
+fn note_summary(note: &Note) -> String {
+    let mut parts = vec![match note.kind {
+        NoteKind::Note => format!("Записать заметку «{}»", note.title),
+        NoteKind::Experiment => format!("Записать эксперимент «{}»", note.title),
+    }];
+    if !note.params.is_empty() {
+        let params: Vec<String> = note
+            .params
+            .iter()
+            .map(|(key, value)| format!("{key} = {value}"))
+            .collect();
+        parts.push(params.join(", "));
+    }
+    for (label, text) in [("итог", &note.result), ("текст", &note.body)] {
+        if !text.is_empty() {
+            parts.push(format!("{label}: {}", short(text, 160)));
+        }
+    }
+    if let Some(rating) = note.rating {
+        parts.push(format!("оценка {rating}/5"));
+    }
+    parts.join("; ")
+}
+
+fn short(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }

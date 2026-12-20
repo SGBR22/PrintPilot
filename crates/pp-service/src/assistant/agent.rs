@@ -236,6 +236,8 @@ pub async fn converse(
             "tools": tools(),
             "temperature": 0.7,
             "top_p": 0.8,
+            // Предел ответа: зациклившаяся модель не держит чат минутами.
+            "max_tokens": 1024,
             // Qwen3: без режима размышлений ответ приходит в разы быстрее.
             "chat_template_kwargs": {"enable_thinking": false},
         });

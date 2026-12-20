@@ -254,7 +254,7 @@
       <p class="muted">{t('assistant.setup.text')}</p>
       <p class="muted">
         {status.vram_mib
-          ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(0) })
+          ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(1) })
           : t('assistant.setup.novram')}
       </p>
       <div class="models" role="radiogroup" aria-label={t('assistant.model')}>

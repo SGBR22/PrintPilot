@@ -70,7 +70,7 @@
     "assistant.setup.title": "Turn on the assistant",
     "assistant.setup.text": "We download the engine and the model once. After that everything works offline.",
     "assistant.setup.recommended": "recommended",
-    "assistant.setup.vram": "Video memory: {gb} GB",
+    "assistant.setup.vram": "Free video memory: {gb} GB",
     "assistant.setup.novram": "No NVIDIA GPU found: the model will run slower.",
     "assistant.setup.install": "Download and enable",
     "assistant.setup.downloading": "Downloading: {done} of {total} GB",

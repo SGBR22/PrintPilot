@@ -70,7 +70,7 @@
     "assistant.setup.title": "Включите помощника",
     "assistant.setup.text": "Один раз скачаем движок и модель. Дальше всё работает без интернета.",
     "assistant.setup.recommended": "рекомендуем",
-    "assistant.setup.vram": "Видеопамять: {gb} ГБ",
+    "assistant.setup.vram": "Свободно видеопамяти: {gb} ГБ",
     "assistant.setup.novram": "Видеокарта NVIDIA не найдена: модель будет работать медленнее.",
     "assistant.setup.install": "Скачать и включить",
     "assistant.setup.downloading": "Скачивание: {done} из {total} ГБ",
