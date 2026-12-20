@@ -401,6 +401,19 @@ impl PrinterService {
         Ok(printer)
     }
 
+    /// Переподключает принтер сейчас, не дожидаясь паузы между повторами (#63).
+    ///
+    /// # Errors
+    ///
+    /// [`PrinterError::NotFound`], если принтер не зарегистрирован.
+    pub async fn reconnect(&self, id: &str) -> Result<(), PrinterError> {
+        let mut jobs = self.jobs.lock().await;
+        let row = self.row(id).await?;
+        stop_job(jobs.remove(id)).await;
+        self.launch(&mut jobs, row);
+        Ok(())
+    }
+
     /// Удаляет регистрацию и завершает её подключение.
     pub async fn remove(&self, id: &str) -> Result<(), PrinterError> {
         let mut jobs = self.jobs.lock().await;

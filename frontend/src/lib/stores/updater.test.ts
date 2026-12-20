@@ -87,6 +87,19 @@ describe('состояние обновлений', () => {
     expect(updaterState.errorDetails).toContain('error sending request');
   });
 
+  it('при выключенной автопроверке сообщает только о крупном обновлении', async () => {
+    const offer = (version: string) => ({ version, currentVersion: '0.6.3', releasedAt: null, notes: [] });
+    setUpdateDriver(fakeDriver({ check: vi.fn(async () => offer('0.6.4')) }));
+    await checkForUpdates({ silent: true, majorOnly: true });
+    expect(updaterState.stage).toBe('up-to-date');
+    expect(updaterState.available).toBeNull();
+
+    setUpdateDriver(fakeDriver({ check: vi.fn(async () => offer('0.7.0')) }));
+    await checkForUpdates({ silent: true, majorOnly: true });
+    expect(updaterState.stage).toBe('available');
+    expect(updaterState.available?.version).toBe('0.7.0');
+  });
+
   it('скрывает баннер по кнопке «Позже» до следующей проверки', async () => {
     setUpdateDriver(fakeDriver());
     await checkForUpdates();

@@ -109,6 +109,14 @@ pub(crate) async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub(crate) async fn reconnect(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?.reconnect(&id).await.map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(crate) async fn check(
     State(state): State<ApiState>,
     input: Result<Json<PrinterInput>, axum::extract::rejection::JsonRejection>,

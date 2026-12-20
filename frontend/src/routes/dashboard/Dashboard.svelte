@@ -130,7 +130,8 @@
   }
 
   function openSettings(widget: WidgetInstance): void {
-    if (!isEditing()) beginEdit();
+    // Вне режима редактирования выбор сохраняется сразу: раньше он молча уходил
+    // в черновик и терялся при перезапуске, если не нажать «Сохранить».
     settingsFor = widget;
   }
 

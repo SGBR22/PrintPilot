@@ -5,6 +5,7 @@ import {
   describeError,
   describeReleaseNotes,
   downloadRatio,
+  isMajorUpdate,
   isNewerVersion,
 } from './logic';
 
@@ -111,5 +112,15 @@ describe('isNewerVersion', () => {
   it('стабильная версия новее предварительной', () => {
     expect(isNewerVersion('0.2.0', '0.2.0-alpha')).toBe(true);
     expect(isNewerVersion('0.2.0-alpha', '0.2.0')).toBe(false);
+  });
+});
+
+describe('isMajorUpdate', () => {
+  it('крупное — смена первой или второй цифры', () => {
+    expect(isMajorUpdate('0.7.0', '0.6.3')).toBe(true);
+    expect(isMajorUpdate('1.0.0', '0.9.9')).toBe(true);
+    expect(isMajorUpdate('v0.7.0-rc.1', '0.6.3')).toBe(true);
+    expect(isMajorUpdate('0.6.4', '0.6.3')).toBe(false);
+    expect(isMajorUpdate('0.6.3', '0.7.0')).toBe(false);
   });
 });

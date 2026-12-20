@@ -9,7 +9,7 @@
 import type { AvailableUpdate, UpdateDriver } from '$lib/updater/client';
 import { createTauriUpdateDriver } from '$lib/updater/client';
 import type { DownloadProgress, UpdateErrorKind } from '$lib/updater/logic';
-import { classifyUpdateError } from '$lib/updater/logic';
+import { classifyUpdateError, isMajorUpdate } from '$lib/updater/logic';
 
 /** Этап жизненного цикла обновления. */
 export type UpdateStage =
@@ -72,8 +72,9 @@ async function ensureDriver(): Promise<UpdateDriver | null> {
  *
  * `silent` — автоматическая проверка при старте: ошибки не показываются,
  * чтобы отсутствие интернета не выглядело поломкой приложения.
+ * `majorOnly` — автопроверка выключена: сообщаем только о крупном обновлении.
  */
-export async function checkForUpdates(options: { silent?: boolean } = {}): Promise<void> {
+export async function checkForUpdates(options: { silent?: boolean; majorOnly?: boolean } = {}): Promise<void> {
   const silent = options.silent ?? false;
   if (inFlight) return;
 
@@ -90,7 +91,8 @@ export async function checkForUpdates(options: { silent?: boolean } = {}): Promi
   updaterState.dismissed = false;
 
   try {
-    const update = await active.check();
+    const found = await active.check();
+    const update = found && options.majorOnly && !isMajorUpdate(found.version, found.currentVersion) ? null : found;
     updaterState.checkedAt = Date.now();
     updaterState.available = update;
     updaterState.stage = update ? 'available' : 'up-to-date';

@@ -123,3 +123,15 @@ export function isNewerVersion(next: string, current: string): boolean {
   if (right.prerelease === '') return false;
   return left.prerelease > right.prerelease;
 }
+
+/**
+ * Крупное обновление: сменилась первая или вторая цифра версии (0.6.x → 0.7.0, 0.x → 1.0).
+ * О нём сообщаем даже при выключенной автопроверке.
+ */
+export function isMajorUpdate(next: string, current: string): boolean {
+  const head = (value: string) =>
+    value.trim().replace(/^v/, '').split('-')[0]!.split('.').slice(0, 2).map((part) => Number.parseInt(part, 10) || 0);
+  const [a0, a1] = head(next);
+  const [b0, b1] = head(current);
+  return a0! > b0! || (a0 === b0 && a1! > b1!);
+}

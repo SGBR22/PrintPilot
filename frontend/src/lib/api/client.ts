@@ -244,6 +244,11 @@ export async function sendPrinterCommand(id: string, command: PrinterCommand): P
   });
 }
 
+/** Переподключает принтер сразу, не дожидаясь паузы между повторами. */
+export async function reconnectPrinter(id: string): Promise<void> {
+  await request(`/printers/${encodeURIComponent(id)}/reconnect`, { method: 'POST' });
+}
+
 /** Компоновка рабочего места принтера. */
 export function getPrinterWorkspace(): Promise<PrinterWorkspace> {
   return request('/printers/workspace');

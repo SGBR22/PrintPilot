@@ -17,12 +17,10 @@
   onMount(() => {
     const stopRouter = initRouter();
     const stopPolling = startSystemPolling();
-    // Проверка обновлений при запуске зависит от настройки, поэтому ждём её
-    // загрузки: иначе приложение сходило бы в сеть вопреки выбору пользователя.
+    // Проверка при запуске идёт всегда, но при выключенной автопроверке
+    // баннер появляется только для крупного обновления (смена X или Y в X.Y.Z).
     void loadSettings().then(() => {
-      if (settingsState.values.auto_update_check) {
-        void checkForUpdates({ silent: true });
-      }
+      void checkForUpdates({ silent: true, majorOnly: !settingsState.values.auto_update_check });
     });
 
     return () => {

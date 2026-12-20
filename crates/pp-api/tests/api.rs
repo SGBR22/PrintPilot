@@ -206,6 +206,26 @@ async fn patch_updates_settings_and_persists_them() {
 }
 
 #[tokio::test]
+async fn patch_with_only_heat_presets_persists_them() {
+    // Регрессия #61: патч из одних пресетов отвечал 200, но ничего не сохранял.
+    let harness = harness().await;
+    let (status, body) = send(
+        &harness.app,
+        request(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(r#"{"heat_presets":[{"material":"PLA","nozzle":215,"bed":60}]}"#),
+            Some(TOKEN),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["values"]["heat_presets"][0]["nozzle"], 215);
+    let stored = settings::load(&harness.pool).await.expect("reload");
+    assert_eq!(stored.heat_presets.as_slice().len(), 1);
+}
+
+#[tokio::test]
 async fn patch_rejects_invalid_enum_in_standard_error_format() {
     let harness = harness().await;
     let (status, body) = send(

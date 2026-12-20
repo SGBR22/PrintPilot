@@ -1,6 +1,7 @@
 <script lang="ts">
   import { navigate } from '$app/router.svelte';
   import type { PrinterSnapshot, PrinterWidget } from '$lib/api/printers';
+  import { reconnectPrinter } from '$lib/api/client';
   import { t } from '$lib/i18n';
 
   import { connectionLabel, duration, stateLabel, widgetAvailable } from '../format';
@@ -45,6 +46,20 @@
   let editing = $state(false);
   let library = $state(false);
   let confirming = $state(false);
+  let reconnecting = $state(false);
+
+  // Переподключение по кнопке: при любом состоянии, без ожидания паузы повтора (#63).
+  async function reconnect() {
+    if (reconnecting) return;
+    reconnecting = true;
+    try {
+      await reconnectPrinter(snapshot.printer.id);
+    } catch (cause) {
+      console.warn('[printers] reconnect failed', cause);
+    } finally {
+      reconnecting = false;
+    }
+  }
 
   const workspace = $derived(printersState.workspace);
   const points = $derived(historyFor(snapshot.printer.id));
@@ -107,6 +122,9 @@
       {#if snapshot.printer.connection.type === 'cloud' && snapshot.connection === 'authentication_required'}
         <button type="button" class="pill" onclick={onreauth}>{t('printers.login')}</button>
       {/if}
+      <button type="button" class="pill" disabled={reconnecting} onclick={reconnect} title={t('printers.reconnect.hint')}>
+        ↻ {t('printers.reconnect')}
+      </button>
       <button type="button" class="pill" onclick={onedit}>{t('printers.edit')}</button>
       {#if confirming}
         <button type="button" class="pill" onclick={ondelete}>{t('printers.confirm_delete')}</button>
