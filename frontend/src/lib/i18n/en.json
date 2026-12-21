@@ -125,6 +125,7 @@
     "assistant.note.whisper-medium": "medium",
     "assistant.note.whisper-small": "light, for weak PCs",
     "assistant.note.whisper-base": "fastest, more mistakes",
+    "assistant.pending": "The assistant is waiting for you",
     "assistant.kicker": "AI on this PC",
     "assistant.title": "Assistant",
     "assistant.subtitle": "Ask about stock, printers and usage. The model runs on your computer; your data never leaves it.",

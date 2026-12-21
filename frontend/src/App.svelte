@@ -9,6 +9,7 @@
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
+  import PendingActions from '$routes/assistant/PendingActions.svelte';
   import Lab from '$routes/lab/Lab.svelte';
   import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
@@ -63,5 +64,7 @@
     <NotFound />
   {/if}
 </MainLayout>
+
+{#if routerState.route !== 'assistant'}<PendingActions />{/if}
 
 <WhatsNewDialog />

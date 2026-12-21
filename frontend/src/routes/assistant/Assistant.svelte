@@ -1,7 +1,8 @@
 <script lang="ts" module>
   import type { ChatReply, ChatTurn } from '$lib/api/client';
+  import { confirmAssistant } from '$lib/api/client';
 
-  type Card = ChatReply['pending'][number] & {
+  export type Card = ChatReply['pending'][number] & {
     state: 'waiting' | 'running' | 'done' | 'failed';
     result?: string;
   };
@@ -16,7 +17,29 @@
   };
 
   // Переписка живёт, пока открыто приложение: переход на другой экран её не теряет.
-  const chat = $state<{ messages: Message[]; think: boolean }>({ messages: [], think: false });
+  // Ответ тоже продолжает идти, поэтому и признак занятости общий.
+  export const chat = $state<{ messages: Message[]; think: boolean; busy: boolean }>({
+    messages: [],
+    think: false,
+    busy: false,
+  });
+  let answering: AbortController | null = null;
+
+  // Подтверждение уходит в ядро напрямую: модель в нём не участвует.
+  export async function decide(card: Card, approve: boolean): Promise<void> {
+    if (card.state !== 'waiting') return;
+    card.state = 'running';
+    try {
+      const { message } = await confirmAssistant(card.id, approve);
+      card.state = 'done';
+      card.result = message;
+    } catch (cause) {
+      card.state = 'failed';
+      card.result = cause instanceof Error ? cause.message : String(cause);
+    }
+    // Итог видит и модель: он уходит в историю как реплика помощника.
+    chat.messages.push({ role: 'assistant', content: card.result ?? '' });
+  }
 
   /** Ctrl+Пробел на другом экране: открыть помощника и сразу слушать. */
   export const voice = $state({ armed: false });
@@ -37,7 +60,6 @@
   import type { AssistantStatus } from '$lib/api/client';
   import {
     chatAssistant,
-    confirmAssistant,
     getAssistant,
     rateAnswer,
     selectModel,
@@ -56,9 +78,8 @@
   let status = $state<AssistantStatus | null>(null);
   let showModels = $state(false);
   let correction = $state('');
-  let answering: AbortController | null = null;
   let draft = $state('');
-  let busy = $state(false);
+  const busy = $derived(chat.busy);
   let error = $state<string | null>(null);
   let log = $state<HTMLElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -129,7 +150,7 @@
     draft = '';
     for (const message of chat.messages) message.fresh = false;
     chat.messages.push({ role: 'user', content: text });
-    busy = true;
+    chat.busy = true;
     const current = new AbortController();
     answering = current;
     void refresh();
@@ -163,28 +184,11 @@
         if (!current.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
       }
     } finally {
-      busy = false;
+      chat.busy = false;
       answering = null;
       await refresh();
       await scrollDown();
     }
-  }
-
-  // Подтверждение уходит в ядро напрямую: модель в нём не участвует.
-  async function decide(card: Card, approve: boolean): Promise<void> {
-    if (card.state !== 'waiting') return;
-    card.state = 'running';
-    try {
-      const { message } = await confirmAssistant(card.id, approve);
-      card.state = 'done';
-      card.result = message;
-    } catch (cause) {
-      card.state = 'failed';
-      card.result = cause instanceof Error ? cause.message : String(cause);
-    }
-    // Итог видит и модель: он уходит в историю как реплика помощника.
-    chat.messages.push({ role: 'assistant', content: card.result ?? '' });
-    await scrollDown();
   }
 
   async function startVoice(): Promise<void> {
@@ -396,12 +400,12 @@
                     <div class="card__buttons">
                       <Button
                         variant="solid"
-                        onclick={() => decide(card, true)}
+                        onclick={() => void decide(card, true).then(scrollDown)}
                         disabled={card.state === 'running'}
                       >
                         {t('assistant.allow')}
                       </Button>
-                      <Button onclick={() => decide(card, false)} disabled={card.state === 'running'}>
+                      <Button onclick={() => void decide(card, false).then(scrollDown)} disabled={card.state === 'running'}>
                         {t('assistant.deny')}
                       </Button>
                     </div>

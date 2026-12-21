@@ -416,7 +416,7 @@ pub async fn converse(
     let mut steps = Vec::new();
     let mut actions = Vec::new();
     let mut proposals: Vec<Proposal> = Vec::new();
-    let mut insist = false;
+    let (mut insist, mut insisted) = (false, false);
     for _ in 0..MAX_ROUNDS {
         let body = json!({
             "model": "local",
@@ -438,15 +438,28 @@ pub async fn converse(
             .unwrap_or_default();
         // Просьба что-то сделать, а модель лишь рассказала об этом: просим ещё раз,
         // уже с обязательным вызовом инструмента.
-        if calls.is_empty() && steps.is_empty() && !insist && is_request(question) {
-            insist = true;
+        let text = strip_thinking(message["content"].as_str().unwrap_or_default());
+        // Без предложения в интерфейсе нет кнопок «Разрешить» и «Отклонить».
+        let promised = proposals.is_empty() && promises_buttons(&text);
+        let acted = steps.iter().any(|step: &Step| {
+            actions::NAMES.contains(&step.tool.as_str())
+                || ["remember", "open_screen"].contains(&step.tool.as_str())
+        });
+        if calls.is_empty() && !insisted && (promised || (!acted && is_request(question))) {
+            (insist, insisted) = (true, true);
             continue;
         }
         insist = false;
         if calls.is_empty() {
-            let text = message["content"].as_str().unwrap_or_default();
+            let reply = if promised {
+                format!(
+                    "{text}\n\nКоманду подготовить не удалось, поэтому кнопок нет. Уточните просьбу: что сделать и на каком принтере."
+                )
+            } else {
+                text
+            };
             return Ok(ChatReply {
-                reply: strip_thinking(text),
+                reply,
                 steps,
                 actions,
                 pending: Vec::new(),
@@ -494,7 +507,33 @@ pub async fn converse(
             }));
         }
     }
+    // Предложения уже готовы: кнопки важнее заключительных слов модели.
+    if !proposals.is_empty() {
+        return Ok(ChatReply {
+            reply: "Подготовил, жду вашего решения.".to_owned(),
+            steps,
+            actions,
+            pending: Vec::new(),
+            proposals,
+            episode: None,
+            facts,
+        });
+    }
     Err(AssistantError::TooManySteps)
+}
+
+/// Ответ обещает кнопки подтверждения.
+fn promises_buttons(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "«разрешить»",
+        "\"разрешить\"",
+        "нажмите разреш",
+        "подтвержден",
+        "подтвердите",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
 }
 
 /// Просьба выполнить действие, а не вопрос о нём.

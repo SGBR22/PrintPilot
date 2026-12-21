@@ -333,6 +333,37 @@ async fn request_without_a_tool_call_is_asked_again_once() {
 }
 
 #[tokio::test]
+async fn promised_buttons_always_have_a_proposal_behind_them() {
+    let promise = text("Жду подтверждения, нажмите «Разрешить».");
+    // Просьба не похожа на команду, но модель пообещала кнопки после чтения данных.
+    let replies = vec![
+        tool_call("get_inventory", "{}"),
+        promise.clone(),
+        tool_call("add_spool", SPOOL_ARGS),
+        promise.clone(),
+    ];
+    let first = harness(replies).await;
+    let reply = run(&first, "да, давай").await.expect("reply");
+    assert_eq!(reply.proposals.len(), 1);
+
+    // Модель упорствует: пользователь видит, что команды нет.
+    let second = harness(vec![
+        promise.clone(),
+        tool_call("get_inventory", "{}"),
+        promise,
+    ])
+    .await;
+    let reply = run(&second, "да, давай").await.expect("reply");
+    assert!(reply.proposals.is_empty());
+    assert!(reply.reply.contains("кнопок нет"), "{}", reply.reply);
+
+    // Модель зациклилась уже после предложения: кнопки не теряются.
+    let third = harness(vec![tool_call("add_spool", SPOOL_ARGS)]).await;
+    let reply = run(&third, "добавь катушку").await.expect("reply");
+    assert_eq!(reply.proposals.len(), 1);
+}
+
+#[tokio::test]
 async fn motion_print_control_and_macros_are_not_tools() {
     let harness = harness(vec![
         tool_call("home", "{}"),

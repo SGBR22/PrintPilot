@@ -65,7 +65,7 @@
   outline-offset: 3px;
 }
 
-/* ===== Лист чертежа: рамка с линейками, метки совмещения и чертёж хотэнда ===== */
+/* ===== Лист чертежа: рамка с линейками и метки совмещения ===== */
 
 [data-palette='blueprint'] .workspace {
   position: relative;
@@ -95,7 +95,7 @@
   animation: pp-bp-sheet 520ms var(--pp-ease-out) both;
 }
 
-/* Метки совмещения в углах листа и чертёж хотэнда в правом нижнем углу.
+/* Метки совмещения в углах листа.
    Цвет берётся из токена: SVG служит только маской. */
 [data-palette='blueprint'] .workspace::after {
   content: '';
@@ -105,17 +105,14 @@
   pointer-events: none;
   background: var(--pp-line-strong);
   -webkit-mask: var(--pp-bp-cross) 0 0 / 40px 40px no-repeat, var(--pp-bp-cross) 100% 0 / 40px 40px no-repeat,
-    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat,
-    var(--pp-bp-hotend) right 48px bottom 28px / min(34vw, 420px) auto no-repeat;
+    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat;
   mask: var(--pp-bp-cross) 0 0 / 40px 40px no-repeat, var(--pp-bp-cross) 100% 0 / 40px 40px no-repeat,
-    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat,
-    var(--pp-bp-hotend) right 48px bottom 28px / min(34vw, 420px) auto no-repeat;
+    var(--pp-bp-cross) 0 100% / 40px 40px no-repeat, var(--pp-bp-cross) 100% 100% / 40px 40px no-repeat;
   animation: pp-bp-drawing 900ms var(--pp-ease-out) 120ms both;
 }
 
 [data-palette='blueprint'] {
   --pp-bp-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23000' stroke-width='1'%3E%3Ccircle cx='20' cy='20' r='9'/%3E%3Cpath d='M20 0v40M0 20h40'/%3E%3C/svg%3E");
-  --pp-bp-hotend: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 520' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Cpath d='M120 40h160v10h-160zM120 58h160v10h-160zM120 76h160v10h-160zM120 94h160v10h-160zM120 112h160v10h-160zM120 130h160v10h-160zM120 148h160v10h-160zM120 166h160v10h-160z'/%3E%3Cpath d='M185 28v162M215 28v162M190 190h20v40h-20z'/%3E%3Cpath d='M110 230h180v90h-180z'/%3E%3Ccircle cx='250' cy='275' r='18'/%3E%3Ccircle cx='250' cy='275' r='9'/%3E%3Ccircle cx='150' cy='298' r='6'/%3E%3Cpath d='M170 320h60v20l-18 40h-24l-18-40z M196 380h8v8h-8z'/%3E%3Cpath d='M200 8v420' stroke-dasharray='16 4 2 4' stroke-width='1'/%3E%3Cpath d='M290 230h56M290 320h56M334 236v78' stroke-width='1'/%3E%3Cpath d='M334 230l-4 11h8zM334 320l-4-11h8z' fill='%23000' stroke='none'/%3E%3Cpath d='M110 326v120M290 326v120M116 440h168' stroke-width='1'/%3E%3Cpath d='M110 440l11-4v8zM290 440l-11-4v8z' fill='%23000' stroke='none'/%3E%3Cpath d='M214 366l58 44h52' stroke-width='1'/%3E%3Ccircle cx='338' cy='410' r='14' stroke-width='1'/%3E%3Cpath d='M60 60h40M60 60v40M340 470h40M380 470v-40' stroke-width='1'/%3E%3C/svg%3E");
 }
 
 @keyframes pp-bp-sheet {
