@@ -416,11 +416,13 @@ pub async fn converse(
     let mut steps = Vec::new();
     let mut actions = Vec::new();
     let mut proposals: Vec<Proposal> = Vec::new();
+    let mut insist = false;
     for _ in 0..MAX_ROUNDS {
         let body = json!({
             "model": "local",
             "messages": messages,
             "tools": tools(),
+            "tool_choice": if insist { "required" } else { "auto" },
             // Низкая температура: точные вызовы инструментов важнее разнообразия.
             "temperature": if think { 0.6 } else { 0.3 },
             "top_p": 0.9,
@@ -434,6 +436,13 @@ pub async fn converse(
             .as_array()
             .cloned()
             .unwrap_or_default();
+        // Просьба что-то сделать, а модель лишь рассказала об этом: просим ещё раз,
+        // уже с обязательным вызовом инструмента.
+        if calls.is_empty() && steps.is_empty() && !insist && is_request(question) {
+            insist = true;
+            continue;
+        }
+        insist = false;
         if calls.is_empty() {
             let text = message["content"].as_str().unwrap_or_default();
             return Ok(ChatReply {
@@ -486,6 +495,49 @@ pub async fn converse(
         }
     }
     Err(AssistantError::TooManySteps)
+}
+
+/// Просьба выполнить действие, а не вопрос о нём.
+fn is_request(text: &str) -> bool {
+    const STEMS: [&str; 22] = [
+        "включ",
+        "выключ",
+        "вруби",
+        "выруб",
+        "погас",
+        "нагре",
+        "разогре",
+        "остуд",
+        "охлад",
+        "постав",
+        "установ",
+        "убав",
+        "прибав",
+        "добав",
+        "запиш",
+        "созда",
+        "спиш",
+        "откро",
+        "запомни",
+        "turn",
+        "set",
+        "open",
+    ];
+    let text = text.to_lowercase();
+    let mut words = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let asks = text.contains('?')
+        || matches!(
+            words.clone().next(),
+            Some("как" | "почему" | "зачем" | "how" | "why")
+        );
+    // Глагол просьбы стоит в начале: «пожалуйста, включи свет».
+    !asks
+        && words
+            .by_ref()
+            .take(5)
+            .any(|word| STEMS.iter().any(|stem| word.starts_with(stem)))
 }
 
 /// Убирает блок размышлений, если модель его всё же прислала.

@@ -95,7 +95,8 @@ export function lightLabel(node: string): string {
     work_light: 'printers.light.work',
   };
   const key = known[node];
-  return key ? t(key) : node;
+  // У Klipper узел — полное имя объекта: «led LED0».
+  return key ? t(key) : node.replace(/^(led|neopixel|dotstar|pca\d+|output_pin) /, '');
 }
 
 /** ETA по остатку: «≈ 14:35». */

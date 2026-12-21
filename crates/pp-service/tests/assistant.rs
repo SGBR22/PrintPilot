@@ -301,6 +301,38 @@ async fn action_is_only_proposed_never_executed_by_model() {
 }
 
 #[tokio::test]
+async fn request_without_a_tool_call_is_asked_again_once() {
+    let words = text("Хорошо, добавляю катушку.");
+    let done = text("Ждёт подтверждения.");
+    let harness = harness(vec![
+        words.clone(),
+        tool_call("add_spool", SPOOL_ARGS),
+        done,
+    ])
+    .await;
+    let reply = run(&harness, "Добавь белый PLA Basic")
+        .await
+        .expect("reply");
+    assert_eq!(reply.proposals.len(), 1);
+    {
+        let mut fake = harness.fake.lock().expect("lock");
+        let choices: Vec<_> = fake
+            .requests
+            .iter()
+            .map(|r| r["tool_choice"].clone())
+            .collect();
+        assert_eq!(choices, ["auto", "required", "auto"]);
+        fake.requests.clear();
+        fake.replies = vec![words].into();
+    }
+    // На вопрос модель вправе ответить словами.
+    run(&harness, "Как включить подсветку?")
+        .await
+        .expect("reply");
+    assert_eq!(harness.fake.lock().expect("lock").requests.len(), 1);
+}
+
+#[tokio::test]
 async fn motion_print_control_and_macros_are_not_tools() {
     let harness = harness(vec![
         tool_call("home", "{}"),

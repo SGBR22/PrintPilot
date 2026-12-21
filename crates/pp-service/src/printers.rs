@@ -530,7 +530,12 @@ impl PrinterService {
             _ => {
                 // Живой MQTT-канал уже авторизован: без похода в хранилище ключей
                 // и без общей очереди — публикация QoS 0 занимает миллисекунды.
-                if let Some(link) = self.link(id) {
+                // Канал, который замолчал, мог уже оборваться: там команда пропала
+                // бы без ошибки, поэтому она идёт отдельным соединением с ответом.
+                if let Some(link) = self
+                    .link(id)
+                    .filter(|_| recently_heard(&snapshot, Utc::now()))
+                {
                     return bambu::command_via(&link, &command).await;
                 }
                 let secret = self
@@ -1070,6 +1075,14 @@ impl PrinterService {
                 _ => PrinterError::Vault,
             })
     }
+}
+
+/// Отвечал ли принтер недавно: полный отчёт запрашивается каждые 25 секунд.
+fn recently_heard(snapshot: &PrinterSnapshot, now: chrono::DateTime<Utc>) -> bool {
+    !snapshot.stale
+        && snapshot
+            .received_at
+            .is_some_and(|at| now - at < chrono::Duration::seconds(30))
 }
 
 /// Регистрация с новым адресом, если принтер с тем же серийным номером
