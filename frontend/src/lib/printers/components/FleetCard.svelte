@@ -2,7 +2,7 @@
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
 
-  import { connectionLabel, percent, segments, stateLabel, temperature } from '../format';
+  import { connectionLabel, linkProblem, percent, segments, stateLabel, temperature } from '../format';
 
   let {
     snapshot,
@@ -50,8 +50,8 @@
     {#if snapshot.telemetry.job}
       <span class="fleet-card__job" title={telemetry.job}>{telemetry.job}</span>
     {/if}
-    {#if snapshot.stale}
-      <span class="fleet-card__warn">{t('printers.stale')}</span>
+    {#if linkProblem(snapshot)}
+      <span class="fleet-card__warn">{linkProblem(snapshot)}</span>
     {/if}
   </button>
 
