@@ -388,7 +388,7 @@
       {/each}
     </div>
     {#if shownProjects.length === 0}
-      <p class="pp-muted">{t('lab.empty.projects')}</p>
+      <p class="pp-muted lab__empty">{t('lab.empty.projects')}</p>
     {:else}
       <div class="lab__grid">
         {#each shownProjects as project (project.id)}
@@ -432,7 +432,7 @@
       </div>
     {/if}
   {:else if notes.length === 0}
-    <p class="pp-muted">{t(tab === 'notes' ? 'lab.empty.notes' : 'lab.empty.experiments')}</p>
+    <p class="pp-muted lab__empty">{t(tab === 'notes' ? 'lab.empty.notes' : 'lab.empty.experiments')}</p>
   {:else if tab === 'notes'}
     <div class="lab__grid">
       {#each notes as note (note.id)}
@@ -570,6 +570,18 @@
   }
 
   .lab__form,
+  .lab__empty {
+    padding: var(--pp-space-6);
+    border: 1px dashed var(--pp-line-strong);
+    border-radius: var(--pp-radius);
+    text-align: center;
+  }
+
+  .lab__card,
+  .lab__empty {
+    animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
+  }
+
   .lab__card {
     background: var(--pp-surface);
     border: 1px solid var(--pp-line);

@@ -1202,9 +1202,11 @@ const SSDP_PORT: u16 = 2021;
 ///
 /// Принтеры периодически рассылают SSDP NOTIFY на порт 2021 и отвечают на
 /// M-SEARCH. Сокет слушает порт с SO_REUSEADDR, чтобы не мешать запущенной
-/// Bambu Studio, и собирает ответы в течение `window`.
+/// Bambu Studio, и собирает ответы в течение `window`; с `serial` поиск
+/// заканчивается, как только нашёлся этот принтер.
 pub(crate) async fn discover_lan(
     window: Duration,
+    serial: Option<&str>,
 ) -> Result<Vec<pp_domain::printers::DiscoveredPrinter>, PrinterError> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
@@ -1245,7 +1247,11 @@ pub(crate) async fn discover_lan(
         };
         if let Some(printer) = parse_ssdp(text, from.ip()) {
             if !found.iter().any(|known| known.serial == printer.serial) {
+                let wanted = serial.is_some_and(|serial| printer.serial == serial);
                 found.push(printer);
+                if wanted {
+                    break;
+                }
             }
         }
     }

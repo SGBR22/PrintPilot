@@ -12,6 +12,7 @@
   import { onMount, type Snippet } from 'svelte';
 
   import type { WidgetInstance } from '$lib/api/types';
+  import { contentWidth } from '$lib/dashboard/fit';
   import {
     CELL_WIDTH,
     clampRect,
@@ -80,7 +81,7 @@
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
     // Размер ячейки фиксирован: окно меняет только число колонок.
-    const fit = gridMetrics(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    const fit = gridMetrics(contentWidth(board.parentElement), safeGap);
     columns = fit.columns;
     metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
   }

@@ -222,7 +222,7 @@ impl PrinterService {
     pub async fn discover(
         &self,
     ) -> Result<Vec<pp_domain::printers::DiscoveredPrinter>, PrinterError> {
-        bambu::discover_lan(Duration::from_secs(11)).await
+        bambu::discover_lan(Duration::from_secs(11), None).await
     }
 
     /// Получает отпечаток и серийный номер из сертификата без передачи учётных данных.
@@ -530,7 +530,12 @@ impl PrinterService {
             _ => {
                 // Живой MQTT-канал уже авторизован: без похода в хранилище ключей
                 // и без общей очереди — публикация QoS 0 занимает миллисекунды.
-                if let Some(link) = self.link(id) {
+                // Канал, который замолчал, мог уже оборваться: там команда пропала
+                // бы без ошибки, поэтому она идёт отдельным соединением с ответом.
+                if let Some(link) = self
+                    .link(id)
+                    .filter(|_| recently_heard(&snapshot, Utc::now()))
+                {
                     return bambu::command_via(&link, &command).await;
                 }
                 let secret = self
@@ -761,7 +766,7 @@ impl PrinterService {
         snapshot_busy(self.snapshots.borrow().get(id))
     }
 
-    fn launch(&self, jobs: &mut HashMap<String, Job>, row: Registration) {
+    fn launch(&self, jobs: &mut HashMap<String, Job>, mut row: Registration) {
         let id = row.printer.id.clone();
         let mut snapshot = PrinterSnapshot {
             printer: row.printer.clone(),
@@ -785,6 +790,14 @@ impl PrinterService {
                     result = service.run(&row, &mut snapshot, &mut delay) => result,
                 };
                 snapshot.stale = true;
+                // Только первая неудача подряд: выключенный принтер не забивает журнал.
+                if let (1, Err(error)) = (delay, &result) {
+                    tracing::warn!(printer = %row.printer.id, %error, "printer connection lost");
+                }
+                let lost = matches!(
+                    result,
+                    Err(PrinterError::Network | PrinterError::Timeout | PrinterError::Tls)
+                );
                 snapshot.connection = match result {
                     Err(PrinterError::Authentication | PrinterError::Vault) => {
                         ConnectionState::AuthenticationRequired
@@ -792,6 +805,18 @@ impl PrinterService {
                     _ => ConnectionState::Disconnected,
                 };
                 service.publish(&snapshot);
+                if lost {
+                    let moved = tokio::select! {
+                        _ = task_stop.cancelled() => break,
+                        moved = service.relocate(&row) => moved,
+                    };
+                    if let Some(moved) = moved {
+                        row = moved;
+                        snapshot.printer = row.printer.clone();
+                        delay = 1;
+                        continue;
+                    }
+                }
                 let jitter = rand::random_range(0..500);
                 tokio::select! {
                     _ = task_stop.cancelled() => break,
@@ -801,6 +826,40 @@ impl PrinterService {
             }
         });
         jobs.insert(id, Job { stop, task });
+    }
+
+    /// Находит принтер Bambu, которому роутер выдал новый адрес.
+    ///
+    /// Адрес из сети принимается, только если по нему тот же TLS-сертификат,
+    /// что закреплён при добавлении: чужое объявление код доступа не получит.
+    async fn relocate(&self, row: &Registration) -> Option<Registration> {
+        let pin = row.tls_pin.as_deref()?;
+        if !matches!(
+            row.printer.connection,
+            PrinterConnection::Local {
+                protocol: PrinterProtocol::Bambu,
+                ..
+            }
+        ) {
+            return None;
+        }
+        let found = bambu::discover_lan(Duration::from_secs(11), Some(&row.printer.serial))
+            .await
+            .ok()?;
+        let moved = with_new_address(row, &found)?;
+        let PrinterConnection::Local { address, .. } = &moved.printer.connection else {
+            return None;
+        };
+        let certificate = self.certificate(*address).await.ok()?;
+        if !certificate.fingerprint.eq_ignore_ascii_case(pin) {
+            tracing::warn!(printer = %row.printer.id, "announced address has another certificate");
+            return None;
+        }
+        // Под замком задач удаление и правка принтера не разойдутся с записью.
+        let _jobs = self.jobs.lock().await;
+        store::save(&self.pool, &moved).await.ok()?;
+        tracing::info!(printer = %row.printer.id, "printer moved to a new address");
+        Some(moved)
     }
 
     async fn run(
@@ -1016,6 +1075,34 @@ impl PrinterService {
                 _ => PrinterError::Vault,
             })
     }
+}
+
+/// Отвечал ли принтер недавно: полный отчёт запрашивается каждые 25 секунд.
+fn recently_heard(snapshot: &PrinterSnapshot, now: chrono::DateTime<Utc>) -> bool {
+    !snapshot.stale
+        && snapshot
+            .received_at
+            .is_some_and(|at| now - at < chrono::Duration::seconds(30))
+}
+
+/// Регистрация с новым адресом, если принтер с тем же серийным номером
+/// объявил себя по другому адресу; остальное не меняется.
+fn with_new_address(
+    row: &Registration,
+    found: &[pp_domain::printers::DiscoveredPrinter],
+) -> Option<Registration> {
+    let announced = found
+        .iter()
+        .find(|printer| printer.serial.eq_ignore_ascii_case(&row.printer.serial))?;
+    let mut moved = row.clone();
+    let PrinterConnection::Local { address, .. } = &mut moved.printer.connection else {
+        return None;
+    };
+    if *address == announced.address {
+        return None;
+    }
+    *address = announced.address;
+    Some(moved)
 }
 
 /// Ссылка на API key Klipper, когда новый ключ не передан: пустое поле
@@ -1238,6 +1325,33 @@ mod tests {
             },
             capabilities: initial_capabilities(&row),
         }
+    }
+
+    #[test]
+    fn printer_is_followed_to_a_new_address_by_serial() {
+        let row = Registration {
+            printer: snapshot(false, None).printer,
+            secret_ref: Some("local-key".into()),
+            tls_pin: Some("pin".into()),
+        };
+        let announced = |serial: &str, ip: &str| pp_domain::printers::DiscoveredPrinter {
+            address: address(ip),
+            serial: serial.into(),
+            model: None,
+            name: None,
+        };
+        // Чужой принтер и прежний адрес ничего не меняют.
+        assert!(with_new_address(&row, &[announced("OTHER", "192.168.1.30")]).is_none());
+        assert!(with_new_address(&row, &[announced("S", "192.168.1.20")]).is_none());
+
+        let moved = with_new_address(&row, &[announced("S", "192.168.1.21")]).expect("moved");
+        assert!(matches!(
+            moved.printer.connection,
+            PrinterConnection::Local { address: ip, .. } if ip == address("192.168.1.21")
+        ));
+        // Код доступа и закреплённый сертификат остаются прежними.
+        assert_eq!(moved.secret_ref, row.secret_ref);
+        assert_eq!(moved.tls_pin, row.tls_pin);
     }
 
     #[test]

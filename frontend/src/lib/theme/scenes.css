@@ -1,0 +1,40 @@
+/**
+ * Сцена в правом нижнем углу каждой темы: рендер катушки или хотэнда
+ * в материалах палитры. У «Туши» — мазок кисти (`sumi.css`).
+ */
+
+.workspace {
+  background: var(--pp-scene, none) right 28px bottom 8px / min(34vw, 430px) auto no-repeat;
+}
+
+[data-palette='blueprint'] {
+  --pp-scene: url('./scenes/blueprint.webp');
+}
+
+[data-palette='atlas'] {
+  --pp-scene: url('./scenes/atlas.webp');
+}
+
+[data-palette='nothing'] {
+  --pp-scene: url('./scenes/nothing.webp');
+}
+
+[data-palette='glass'] {
+  --pp-scene: url('./scenes/glass.webp');
+}
+
+[data-palette='terminal'] {
+  --pp-scene: url('./scenes/terminal.webp');
+}
+
+[data-palette='concrete'] {
+  --pp-scene: url('./scenes/concrete.webp');
+}
+
+[data-palette='carbon'] {
+  --pp-scene: url('./scenes/carbon.webp');
+}
+
+[data-palette='clay'] {
+  --pp-scene: url('./scenes/clay.webp');
+}

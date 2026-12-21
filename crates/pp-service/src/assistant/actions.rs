@@ -6,7 +6,7 @@
 //! команды собрать отсюда нельзя.
 
 use pp_domain::lab::{Note, NoteInput, NoteKind, Project, ProjectInput, ProjectStatus};
-use pp_domain::printers::{Heater, PrinterCommand, PrinterSnapshot};
+use pp_domain::printers::{FanState, Heater, PrinterCommand, PrinterProtocol, PrinterSnapshot};
 use pp_domain::{Spool, SpoolInput};
 use serde_json::{Value, json};
 
@@ -61,7 +61,7 @@ pub fn tools() -> Vec<Value> {
         }}),
         json!({"type": "function", "function": {
             "name": "set_fan",
-            "description": "Предложить скорость вентилятора в процентах. Без fan — обдув модели; fan — id из get_printers. Выполнится после подтверждения.",
+            "description": "Предложить скорость вентилятора в процентах. Без fan — обдув модели; fan — part, auxiliary, chamber или id из get_printers. Выполнится после подтверждения.",
             "parameters": {"type": "object", "properties": {
                 "printer": printer,
                 "fan": {"type": "string"},
@@ -254,29 +254,147 @@ fn material_label(input: &SpoolInput) -> String {
         .unwrap_or_default()
 }
 
+/// Число от модели: `60`, `60.0`, `"60"` и `"60 %"` — одно и то же.
+fn number(value: &Value) -> Option<u32> {
+    let parsed = match value {
+        Value::String(text) => text
+            .trim()
+            .trim_end_matches(|c: char| !c.is_ascii_digit())
+            .parse()
+            .ok()?,
+        other => other.as_f64()?,
+    };
+    // Приведение насыщает: отрицательное отсекается, большое не пройдёт пределы.
+    (parsed >= 0.0).then(|| parsed.round() as u32)
+}
+
+/// Да или нет от модели, в том числе строкой.
+fn flag(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(on) => Some(*on),
+        Value::String(text) => match text.trim().to_lowercase().as_str() {
+            "true" | "on" | "1" | "да" | "вкл" => Some(true),
+            "false" | "off" | "0" | "нет" | "выкл" => Some(false),
+            _ => None,
+        },
+        other => other.as_f64().map(|value| value != 0.0),
+    }
+}
+
+/// Принтер по словам пользователя: имя, модель или марка без учёта регистра.
+fn find_printer<'a>(
+    snapshots: &[&'a PrinterSnapshot],
+    wanted: &str,
+) -> Result<&'a PrinterSnapshot, String> {
+    let wanted = wanted.trim().to_lowercase();
+    let names = || {
+        let names: Vec<&str> = snapshots.iter().map(|s| s.printer.name.as_str()).collect();
+        names.join(", ")
+    };
+    // Принтер один — ошибиться нечем: имя модель могла и перепутать.
+    if let [only] = snapshots {
+        return Ok(only);
+    }
+    let exact = |s: &&&PrinterSnapshot| {
+        s.printer.name.to_lowercase() == wanted || s.printer.id.to_lowercase() == wanted
+    };
+    if let Some(found) = snapshots.iter().find(exact) {
+        return Ok(found);
+    }
+    let close: Vec<_> = snapshots
+        .iter()
+        .filter(|s| {
+            let brand = match s.printer.connection.protocol() {
+                PrinterProtocol::Klipper => "klipper клиппер",
+                PrinterProtocol::Bambu => "bambu lab бамбу лаб",
+            };
+            let name = s.printer.name.to_lowercase();
+            let model = s
+                .printer
+                .model
+                .as_deref()
+                .unwrap_or_default()
+                .to_lowercase();
+            !wanted.is_empty()
+                && (name.contains(&wanted)
+                    || wanted.contains(&name)
+                    || model.contains(&wanted)
+                    || brand.contains(&wanted))
+        })
+        .collect();
+    match close[..] {
+        [found] => Ok(found),
+        _ if snapshots.is_empty() => Err("принтеров в программе нет".into()),
+        _ => Err(format!("непонятно, какой принтер; есть: {}", names())),
+    }
+}
+
+/// Вентилятор по id, имени или обычному названию; без указания — обдув модели.
+fn find_fan<'a>(fans: &'a [FanState], wanted: &str) -> Result<&'a FanState, String> {
+    let wanted = wanted.trim().to_lowercase();
+    let own = |fan: &&&FanState| {
+        fan.id.to_lowercase() == wanted
+            || fan
+                .name
+                .as_ref()
+                .is_some_and(|name| name.to_lowercase() == wanted)
+    };
+    let ids: &[&str] = if ["бок", "aux", "вспом"]
+        .iter()
+        .any(|word| wanted.contains(word))
+    {
+        &["auxiliary"]
+    } else if ["камер", "chamber", "вытяж"]
+        .iter()
+        .any(|word| wanted.contains(word))
+    {
+        &["chamber"]
+    } else if wanted.is_empty()
+        || ["обдув", "модел", "детал", "part"]
+            .iter()
+            .any(|word| wanted.contains(word))
+    {
+        &["part", "fan"]
+    } else {
+        &[]
+    };
+    let fans: Vec<&FanState> = fans.iter().filter(|fan| fan.controllable).collect();
+    fans.iter()
+        .find(own)
+        .or_else(|| fans.iter().find(|fan| ids.contains(&fan.id.as_str())))
+        .or(match &fans[..] {
+            [only] => Some(only),
+            _ => None,
+        })
+        .copied()
+        .ok_or_else(|| {
+            let names: Vec<&str> = fans.iter().map(|fan| fan.id.as_str()).collect();
+            format!("такого вентилятора нет; управляются: {}", names.join(", "))
+        })
+}
+
 fn propose_printer(name: &str, args: &Value, context: &ToolContext) -> Result<Proposal, String> {
     let printers = context.printers.as_ref().ok_or("принтеры не подключены")?;
     let snapshots = printers.subscribe().borrow().clone();
-    let wanted = args["printer"].as_str().map(str::trim).unwrap_or_default();
-    let mut matches: Vec<&PrinterSnapshot> = snapshots
-        .values()
-        .filter(|snapshot| {
-            wanted.is_empty()
-                || snapshot.printer.name.eq_ignore_ascii_case(wanted)
-                || snapshot.printer.id == wanted
-        })
-        .collect();
-    let snapshot = match (matches.len(), wanted.is_empty()) {
-        (1, _) => matches.remove(0),
-        (0, _) => return Err(format!("принтер «{wanted}» не найден")),
-        (_, true) => return Err("принтеров несколько: укажите имя".into()),
-        _ => return Err(format!("имя «{wanted}» подходит нескольким принтерам")),
-    };
+    let snapshots: Vec<&PrinterSnapshot> = snapshots.values().collect();
+    printer_proposal(name, args, &snapshots)
+}
+
+fn printer_proposal(
+    name: &str,
+    args: &Value,
+    snapshots: &[&PrinterSnapshot],
+) -> Result<Proposal, String> {
+    let snapshot = find_printer(snapshots, args["printer"].as_str().unwrap_or_default())?;
     let printer_name = &snapshot.printer.name;
+    if snapshot.stale {
+        return Err(format!(
+            "с принтером {printer_name} сейчас нет связи, команда не дойдёт: скажи об этом пользователю"
+        ));
+    }
     let (command, summary) = match name {
         "set_temperature" => {
-            let celsius = u32::try_from(args["celsius"].as_u64().ok_or("нужна температура")?)
-                .map_err(|_| "слишком большая температура")?;
+            let celsius = number(&args["celsius"]).ok_or("нужна температура числом")?;
             let (heater, what) = match args["heater"].as_str() {
                 Some("nozzle") => (Heater::Nozzle, "сопло"),
                 Some("bed") => (Heater::Bed, "стол"),
@@ -290,53 +408,51 @@ fn propose_printer(name: &str, args: &Value, context: &ToolContext) -> Result<Pr
             (PrinterCommand::SetTemperature { heater, celsius }, summary)
         }
         "set_fan" => {
-            let percent = u32::try_from(args["percent"].as_u64().ok_or("нужен percent")?)
-                .map_err(|_| "неверный percent")?;
-            match args["fan"].as_str() {
-                Some(fan) => {
-                    let state = snapshot
-                        .telemetry
-                        .fans
-                        .iter()
-                        .find(|state| state.id == fan && state.controllable)
-                        .ok_or_else(|| {
-                            format!("вентилятор «{fan}» не найден или не управляется")
-                        })?;
-                    let label = state.name.clone().unwrap_or_else(|| fan.to_owned());
-                    (
-                        PrinterCommand::SetFanSpeed {
-                            fan: fan.to_owned(),
-                            percent,
-                        },
-                        format!("Вентилятор «{label}» принтера {printer_name}: {percent} %"),
-                    )
-                }
-                None => (
-                    PrinterCommand::SetFan { percent },
-                    format!("Обдув модели принтера {printer_name}: {percent} %"),
-                ),
-            }
+            let percent = number(&args["percent"]).ok_or("нужен percent от 0 до 100")?;
+            let fan = find_fan(
+                &snapshot.telemetry.fans,
+                args["fan"].as_str().unwrap_or_default(),
+            )?;
+            let label = match fan.id.as_str() {
+                "part" | "fan" => "обдув модели",
+                "auxiliary" => "боковой",
+                "chamber" => "вентилятор камеры",
+                id => fan.name.as_deref().unwrap_or(id),
+            };
+            (
+                PrinterCommand::SetFanSpeed {
+                    fan: fan.id.clone(),
+                    percent,
+                },
+                format!("Вентилятор «{label}» принтера {printer_name}: {percent} %"),
+            )
         }
         _ => {
-            let on = args["on"].as_bool().ok_or("нужно on: true или false")?;
+            let on = flag(&args["on"]).ok_or("нужно on: true или false")?;
             let lights = &snapshot.telemetry.lights;
-            let node = match args["light"].as_str() {
-                Some(node) => lights
-                    .iter()
-                    .find(|light| light.node == node)
-                    .ok_or_else(|| format!("подсветка «{node}» не найдена"))?,
-                None => lights.first().ok_or("у принтера нет подсветки")?,
-            }
-            .node
-            .clone();
+            let wanted = args["light"].as_str().unwrap_or_default().to_lowercase();
+            // «Свет», «фонарик» — это основная подсветка; что включится, видно в карточке.
+            let light = lights
+                .iter()
+                .find(|light| light.node.to_lowercase() == wanted)
+                .or(lights.first())
+                .ok_or("у принтера нет подсветки, которой можно управлять")?;
             let verb = if on {
                 "Включить"
             } else {
                 "Выключить"
             };
+            let which = if lights.len() > 1 {
+                format!(" «{}»", light.node)
+            } else {
+                String::new()
+            };
             (
-                PrinterCommand::SetLight { node, on },
-                format!("{verb} подсветку принтера {printer_name}"),
+                PrinterCommand::SetLight {
+                    node: light.node.clone(),
+                    on,
+                },
+                format!("{verb} подсветку{which} принтера {printer_name}"),
             )
         }
     };
@@ -462,5 +578,92 @@ fn short(text: &str, chars: usize) -> String {
     match text.char_indices().nth(chars) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn printer(name: &str, protocol: &str, stale: bool) -> PrinterSnapshot {
+        serde_json::from_value(json!({
+            "printer": {"id": name, "name": name, "serial": "S", "model": null, "connection":
+                {"type": "local", "protocol": protocol, "address": "127.0.0.1"}},
+            "connection": "connected", "stale": stale, "received_at": null,
+            "telemetry": {
+                "fans": [{"id": "part", "percent": 0, "controllable": true},
+                         {"id": "auxiliary", "percent": 0, "controllable": true},
+                         {"id": "heatbreak", "percent": 0, "controllable": false}],
+                "lights": [{"node": "chamber_light", "mode": "off"}]
+            }
+        }))
+        .expect("snapshot")
+    }
+
+    #[test]
+    fn commands_are_understood_however_the_model_words_them() {
+        let (bambu, klipper) = (
+            printer("Васин P1S", "bambu", false),
+            printer("Воронин", "klipper", false),
+        );
+        let both = [&bambu, &klipper];
+        let propose =
+            |name: &str, args: Value| printer_proposal(name, &args, &both).map(|p| p.summary);
+
+        assert_eq!(
+            propose(
+                "set_light",
+                json!({"printer": "васин p1s", "light": "фонарик", "on": "true"})
+            )
+            .as_deref(),
+            Ok("Включить подсветку принтера Васин P1S")
+        );
+        assert_eq!(
+            propose(
+                "set_fan",
+                json!({"printer": "клиппер", "fan": "боковой", "percent": "40%"})
+            )
+            .as_deref(),
+            Ok("Вентилятор «боковой» принтера Воронин: 40 %")
+        );
+        assert_eq!(
+            propose(
+                "set_temperature",
+                json!({"printer": "бамбу", "heater": "bed", "celsius": 60.0})
+            )
+            .as_deref(),
+            Ok("Нагреть стол принтера Васин P1S до 60 °C")
+        );
+        // Неоднозначное, запрещённое и опасное по-прежнему не проходит.
+        assert!(propose("set_light", json!({"on": true})).is_err());
+        assert!(
+            propose(
+                "set_fan",
+                json!({"printer": "бамбу", "fan": "heatbreak", "percent": 0})
+            )
+            .is_err()
+        );
+        assert!(
+            propose(
+                "set_temperature",
+                json!({"printer": "бамбу", "heater": "nozzle", "celsius": 900})
+            )
+            .is_err()
+        );
+        assert!(
+            propose(
+                "set_temperature",
+                json!({"printer": "бамбу", "heater": "bed", "celsius": -5})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn command_is_not_offered_without_connection() {
+        let offline = printer("P1S", "bambu", true);
+        let error =
+            printer_proposal("set_light", &json!({"on": true}), &[&offline]).expect_err("offline");
+        assert!(error.contains("нет связи"), "{error}");
     }
 }

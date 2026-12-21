@@ -245,7 +245,8 @@
         </section>
       {/each}
       <div class="chart__times">
-        {#each xTicks as tick (tick.at)}
+        <!-- Подпись у самого края легла бы на «сейчас». -->
+        {#each xTicks.filter((tick) => tick.x < 0.84) as tick (tick.at)}
           <span style="left: {tick.x * 100}%">{tick.label}</span>
         {/each}
         <span class="is-now">{t('printers.chart_now')}</span>

@@ -55,18 +55,69 @@ pub const WHISPER: EngineBuild = EngineBuild {
     }],
 };
 
-/// Модель речи: Whisper large-v3-turbo, квантование q5_0 (MIT).
-pub const VOICE_MODEL: Artifact = Artifact {
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
-    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-    size: 574_041_195,
-};
-
-/// Путь к модели речи.
-#[must_use]
-pub fn voice_model_path(root: &Path) -> PathBuf {
-    root.join("models").join(file_name(VOICE_MODEL.url))
-}
+/// Каталог моделей речи: Whisper (MIT); первая — рекомендуемая.
+pub const VOICES: &[ModelInfo] = &[
+    ModelInfo {
+        id: "whisper-turbo",
+        label: "Whisper Turbo",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+            sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+            size: 574_041_195,
+        },
+    },
+    ModelInfo {
+        id: "whisper-large",
+        label: "Whisper Large v3",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
+            sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+            size: 1_081_140_203,
+        },
+    },
+    ModelInfo {
+        id: "whisper-turbo-q8",
+        label: "Whisper Turbo HQ",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
+            sha256: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+            size: 874_188_075,
+        },
+    },
+    ModelInfo {
+        id: "whisper-medium",
+        label: "Whisper Medium",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
+            sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+            size: 539_212_467,
+        },
+    },
+    ModelInfo {
+        id: "whisper-small",
+        label: "Whisper Small",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+            sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+            size: 190_085_487,
+        },
+    },
+    ModelInfo {
+        id: "whisper-base",
+        label: "Whisper Base",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+            sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+            size: 59_707_625,
+        },
+    },
+];
 
 /// Исполняемый файл распознавания.
 #[must_use]
@@ -78,13 +129,13 @@ pub fn whisper_exe(root: &Path) -> PathBuf {
 }
 
 /// Распознаёт русскую речь из WAV-файла.
-pub async fn transcribe(root: &Path, wav: &Path) -> Result<String, AssistantError> {
+pub async fn transcribe(root: &Path, model: &Path, wav: &Path) -> Result<String, AssistantError> {
     let threads = std::thread::available_parallelism()
         .map_or(4, |count| count.get().min(8))
         .to_string();
     let output = quiet(Command::new(whisper_exe(root)))
         .arg("-m")
-        .arg(voice_model_path(root))
+        .arg(model)
         .arg("-f")
         .arg(wav)
         .args(["-l", "ru", "-nt", "-np", "-t", &threads])
@@ -122,8 +173,82 @@ pub struct ModelInfo {
     pub file: Artifact,
 }
 
-/// Каталог моделей: Qwen3, Apache-2.0, квантование Q4_K_M.
+/// Каталог моделей чата, квантование Q4_K_M.
+///
+/// Рекомендуется первая, что помещается в видеопамять: после третьей (ей
+/// хватает любой) идут варианты на выбор. Id и имена файлов не меняются:
+/// по ним находятся уже скачанные модели.
 pub const MODELS: &[ModelInfo] = &[
+    ModelInfo {
+        id: "qwen3.5-9b",
+        label: "Qwen3.5 9B",
+        min_vram_mib: 7_500,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+            sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+            size: 5_680_522_464,
+        },
+    },
+    ModelInfo {
+        id: "qwen3.5-4b",
+        label: "Qwen3.5 4B",
+        min_vram_mib: 4_000,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+            sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+            size: 2_740_937_888,
+        },
+    },
+    ModelInfo {
+        id: "qwen3.5-2b",
+        label: "Qwen3.5 2B",
+        min_vram_mib: 0,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+            sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+            size: 1_280_835_840,
+        },
+    },
+    ModelInfo {
+        id: "gpt-oss-20b",
+        label: "GPT-OSS 20B",
+        min_vram_mib: 14_000,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-Q4_K_M.gguf",
+            sha256: "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f",
+            size: 11_624_759_488,
+        },
+    },
+    ModelInfo {
+        id: "gemma4-12b",
+        label: "Gemma 4 12B",
+        min_vram_mib: 9_500,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf",
+            sha256: "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+            size: 7_121_861_440,
+        },
+    },
+    ModelInfo {
+        id: "gemma4-e4b",
+        label: "Gemma 4 E4B",
+        min_vram_mib: 6_500,
+        file: Artifact {
+            url: "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf",
+            sha256: "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+            size: 4_977_171_584,
+        },
+    },
+    ModelInfo {
+        id: "t-lite-2.1",
+        label: "T-lite 2.1 8B",
+        min_vram_mib: 7_000,
+        file: Artifact {
+            url: "https://huggingface.co/t-tech/T-lite-it-2.1-GGUF/resolve/main/T-lite-it-2.1-Q4_K_M.gguf",
+            sha256: "68c75f5940c36baca18113058ad3d55f6d1d3e1123a8053bb4bba8481805c960",
+            size: 5_027_750_240,
+        },
+    },
     ModelInfo {
         id: "qwen3-14b",
         label: "Qwen3 14B",
@@ -147,7 +272,7 @@ pub const MODELS: &[ModelInfo] = &[
     ModelInfo {
         id: "qwen3-4b",
         label: "Qwen3 4B",
-        min_vram_mib: 0,
+        min_vram_mib: 4_000,
         file: Artifact {
             url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
             sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
@@ -156,13 +281,13 @@ pub const MODELS: &[ModelInfo] = &[
     },
 ];
 
-/// Модель по идентификатору.
+/// Модель чата или речи по идентификатору.
 #[must_use]
 pub fn model(id: &str) -> Option<&'static ModelInfo> {
-    MODELS.iter().find(|model| model.id == id)
+    MODELS.iter().chain(VOICES).find(|model| model.id == id)
 }
 
-/// Самая сильная модель, которая помещается в видеопамять.
+/// Лучшая модель, которая помещается в видеопамять.
 #[must_use]
 pub fn recommended(vram_mib: Option<u32>) -> &'static ModelInfo {
     let vram = vram_mib.unwrap_or(0);
@@ -318,7 +443,7 @@ pub struct Server {
     /// Ключ доступа к серверу.
     pub key: String,
     /// Идентификатор модели.
-    pub model: &'static str,
+    pub model: String,
     child: Child,
     pid_file: PathBuf,
 }
@@ -336,12 +461,37 @@ impl Server {
     }
 }
 
-/// Запускает `llama-server` и ждёт загрузки модели.
+/// Контекст 16K в той же видеопамяти, что 8K без сжатия кэша.
+const TUNED: &[&str] = &[
+    "-c", "16384", "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+];
+/// Настройки, с которыми запускается любая модель.
+const PLAIN: &[&str] = &["-c", "8192", "-np", "1"];
+
+/// Запускает `llama-server`; модель без сжатого кэша — с простыми настройками.
 pub async fn start(
     root: &Path,
     exe: &Path,
-    model: &'static ModelInfo,
+    id: &str,
+    model: &Path,
     http: &reqwest::Client,
+) -> Result<Server, AssistantError> {
+    match launch(root, exe, id, model, http, TUNED).await {
+        Err(AssistantError::Install(message)) => {
+            tracing::warn!(%message, model = id, "retrying the model with plain settings");
+            launch(root, exe, id, model, http, PLAIN).await
+        }
+        other => other,
+    }
+}
+
+async fn launch(
+    root: &Path,
+    exe: &Path,
+    id: &str,
+    model: &Path,
+    http: &reqwest::Client,
+    tuning: &[&str],
 ) -> Result<Server, AssistantError> {
     let pid_file = root.join("llama-server.pid");
     kill_stale(&pid_file).await;
@@ -351,11 +501,12 @@ pub async fn start(
     let key = hex(&rand::random::<[u8; 24]>());
     let child = quiet(Command::new(exe))
         .arg("-m")
-        .arg(model_path(root, model))
+        .arg(model)
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .args(["--api-key", &key])
         // --jinja включает шаблон модели с вызовом инструментов.
-        .args(["--jinja", "-ngl", "999", "-c", "8192", "--no-webui"])
+        .args(["--jinja", "-ngl", "999", "--no-webui"])
+        .args(tuning)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -367,7 +518,7 @@ pub async fn start(
     let mut server = Server {
         base: format!("http://127.0.0.1:{port}"),
         key,
-        model: model.id,
+        model: id.to_owned(),
         child,
         pid_file,
     };
@@ -436,11 +587,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recommends_strongest_model_that_fits() {
-        assert_eq!(recommended(Some(12_227)).id, "qwen3-14b");
-        assert_eq!(recommended(Some(8_192)).id, "qwen3-8b");
-        assert_eq!(recommended(Some(4_096)).id, "qwen3-4b");
-        assert_eq!(recommended(None).id, "qwen3-4b");
+    fn recommends_best_model_that_fits() {
+        assert_eq!(recommended(Some(24_000)).id, "qwen3.5-9b");
+        assert_eq!(recommended(Some(7_700)).id, "qwen3.5-9b");
+        assert_eq!(recommended(Some(5_000)).id, "qwen3.5-4b");
+        assert_eq!(recommended(None).id, "qwen3.5-2b");
+    }
+
+    #[test]
+    fn catalog_ids_and_files_are_unique() {
+        let all: Vec<_> = MODELS.iter().chain(VOICES).collect();
+        let ids: std::collections::HashSet<_> = all.iter().map(|model| model.id).collect();
+        let files: std::collections::HashSet<_> =
+            all.iter().map(|model| file_name(model.file.url)).collect();
+        assert_eq!((ids.len(), files.len()), (all.len(), all.len()));
+        assert!(all.iter().all(|model| model.file.sha256.len() == 64));
+        // Файлы, которые уже скачаны версией 0.7.0.
+        assert!(files.contains("Qwen3-8B-Q4_K_M.gguf"));
+        assert!(files.contains("ggml-large-v3-turbo-q5_0.bin"));
     }
 
     #[tokio::test]

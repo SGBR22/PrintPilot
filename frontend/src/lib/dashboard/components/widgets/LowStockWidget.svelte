@@ -138,14 +138,6 @@
       </span>
     {/if}
   {/if}
-
-  <div class="pp-widget__strip" data-state={items.length > 0 ? 'alert' : 'ok'}>
-    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{t('dashboard.widget.lowStock.threshold', { value: thresholdLabel })}</span>
-    <span class="pp-widget__strip-value">
-      {formatNumber(items.length, locale)} / {formatNumber(spoolsState.items.length, locale)}
-    </span>
-  </div>
 </div>
 
 <style>

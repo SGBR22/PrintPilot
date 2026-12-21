@@ -5,8 +5,9 @@ pub mod actions;
 pub mod agent;
 pub mod engine;
 pub mod memory;
+pub mod models;
 
-pub use pp_store::memory::Fact;
+pub use pp_store::memory::{Episode, Fact};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,7 +19,8 @@ use thiserror::Error;
 use tokio::sync::OnceCell;
 
 pub use agent::{ChatReply, ChatTurn, PendingView, ToolContext};
-use engine::{EngineBuild, MODELS, ModelInfo, Server, VULKAN, WHISPER};
+use engine::{EngineBuild, MODELS, Server, VOICES, VULKAN, WHISPER};
+use models::{Found, Kind, Settings};
 
 /// Ошибка помощника.
 #[derive(Debug, Error)]
@@ -93,13 +95,20 @@ pub enum Phase {
 /// Модель в состоянии помощника.
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelView {
-    /// Модель.
-    #[serde(flatten)]
-    pub info: ModelInfo,
+    /// Идентификатор.
+    pub id: String,
+    /// Название.
+    pub label: String,
+    /// Сколько видеопамяти нужно, МиБ; ноль — неизвестно.
+    pub min_vram_mib: u32,
     /// Размер файла, байты.
     pub size: u64,
-    /// Скачана ли.
+    /// Есть ли файл на этом ПК.
     pub installed: bool,
+    /// Чужая программа или папка, где лежит файл; пусто — скачан помощником.
+    pub source: Option<String>,
+    #[serde(skip)]
+    path: PathBuf,
 }
 
 /// Состояние помощника для интерфейса.
@@ -111,12 +120,22 @@ pub struct AssistantStatus {
     pub vram_mib: Option<u32>,
     /// Рекомендуемая модель.
     pub recommended: &'static str,
-    /// Каталог моделей.
+    /// Модели чата: каталог и найденные на ПК.
     pub models: Vec<ModelView>,
+    /// Модели речи.
+    pub voices: Vec<ModelView>,
+    /// Выбранная модель чата, если она есть на ПК.
+    pub model: Option<String>,
+    /// Выбранная модель речи, если она есть на ПК.
+    pub voice: Option<String>,
+    /// Скачан ли движок чата.
+    pub engine_ready: bool,
+    /// Скачан ли движок речи.
+    pub voice_engine_ready: bool,
     /// Модель, загруженная в память.
-    pub running: Option<&'static str>,
-    /// Установлено ли распознавание речи.
-    pub voice_installed: bool,
+    pub running: Option<String>,
+    /// Папки, которые указал пользователь.
+    pub folders: Vec<PathBuf>,
     /// Текущая фаза.
     #[serde(flatten)]
     pub phase: Phase,
@@ -136,8 +155,18 @@ struct Inner {
     phase: Mutex<Phase>,
     server: tokio::sync::Mutex<Option<Server>>,
     vram: OnceCell<Option<u32>>,
-    pending: Mutex<HashMap<String, (actions::Proposal, Instant)>>,
+    pending: Mutex<HashMap<String, Pending>>,
+    settings: Mutex<Settings>,
+    found: tokio::sync::RwLock<Option<Vec<Found>>>,
     voice: tokio::sync::Mutex<()>,
+}
+
+/// Действие, ждущее «Разрешить».
+#[derive(Debug)]
+struct Pending {
+    proposal: actions::Proposal,
+    created: Instant,
+    episode: Option<i64>,
 }
 
 /// Предел записи: минута WAV 16 кГц моно 16 бит.
@@ -161,6 +190,7 @@ impl AssistantService {
     /// Создаёт сервис; файлы помощника лежат в `root`.
     #[must_use]
     pub fn new(root: PathBuf, tools: ToolContext) -> Self {
+        let settings = Mutex::new(Settings::load(&root));
         Self {
             inner: Arc::new(Inner {
                 root,
@@ -170,6 +200,8 @@ impl AssistantService {
                 server: tokio::sync::Mutex::new(None),
                 vram: OnceCell::new(),
                 pending: Mutex::new(HashMap::new()),
+                settings,
+                found: tokio::sync::RwLock::new(None),
                 voice: tokio::sync::Mutex::new(()),
             }),
         }
@@ -187,76 +219,233 @@ impl AssistantService {
         engine::server_exe(&engine::engine_dir(&self.inner.root, &VULKAN))
     }
 
+    fn settings(&self) -> Settings {
+        self.inner
+            .settings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), AssistantError> {
+        let mut settings = self
+            .inner
+            .settings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        change(&mut settings);
+        Ok(settings.save(&self.inner.root)?)
+    }
+
+    /// Модели, найденные в других программах; первый вызов просматривает папки.
+    async fn found(&self) -> Vec<Found> {
+        if let Some(found) = self.inner.found.read().await.as_ref() {
+            return found.clone();
+        }
+        self.scan().await
+    }
+
+    /// Ищет уже скачанные модели заново.
+    async fn scan(&self) -> Vec<Found> {
+        let mut folders = models::known_folders();
+        for folder in self.settings().folders {
+            folders.push((folder.to_string_lossy().into_owned(), folder));
+        }
+        let own = self.inner.root.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let mut found = models::scan(&folders);
+            found.retain(|model| !model.path.starts_with(&own));
+            found
+        })
+        .await
+        .unwrap_or_default();
+        *self.inner.found.write().await = Some(found.clone());
+        found
+    }
+
+    /// Каталог и найденное одним списком.
+    async fn list(&self, kind: Kind) -> Vec<ModelView> {
+        let catalog = match kind {
+            Kind::Chat => MODELS,
+            Kind::Voice => VOICES,
+        };
+        let mut found = self.found().await;
+        found.retain(|model| model.kind == kind);
+        let mut list: Vec<ModelView> = catalog
+            .iter()
+            .map(|info| {
+                let own = engine::model_path(&self.inner.root, info);
+                let has_own =
+                    std::fs::metadata(&own).is_ok_and(|meta| meta.len() == info.file.size);
+                // Тот же файл в другой программе: размер до байта совпадает.
+                let twin = found
+                    .iter()
+                    .position(|model| model.size == info.file.size)
+                    .map(|index| found.remove(index))
+                    .filter(|_| !has_own);
+                ModelView {
+                    id: info.id.into(),
+                    label: info.label.into(),
+                    min_vram_mib: info.min_vram_mib,
+                    size: info.file.size,
+                    installed: has_own || twin.is_some(),
+                    source: twin.as_ref().map(|model| model.source.clone()),
+                    path: twin.map_or(own, |model| model.path),
+                }
+            })
+            .collect();
+        list.extend(found.into_iter().map(|model| ModelView {
+            id: model.id,
+            label: model.label,
+            min_vram_mib: 0,
+            size: model.size,
+            installed: true,
+            source: Some(model.source),
+            path: model.path,
+        }));
+        list
+    }
+
+    /// Модель по идентификатору, чат или речь.
+    async fn find(&self, id: &str) -> Result<(Kind, ModelView), AssistantError> {
+        for kind in [Kind::Chat, Kind::Voice] {
+            if let Some(view) = self.list(kind).await.into_iter().find(|view| view.id == id) {
+                return Ok((kind, view));
+            }
+        }
+        Err(AssistantError::UnknownModel(id.into()))
+    }
+
     /// Состояние помощника.
     pub async fn status(&self) -> AssistantStatus {
         let vram = *self.inner.vram.get_or_init(engine::nvidia_vram_mib).await;
-        let engine_ready = self.engine_exe().exists();
-        let models = MODELS
-            .iter()
-            .map(|info| ModelView {
-                info: *info,
-                size: info.file.size,
-                installed: engine_ready
-                    && std::fs::metadata(engine::model_path(&self.inner.root, info))
-                        .is_ok_and(|meta| meta.len() == info.file.size),
-            })
-            .collect();
+        let recommended = engine::recommended(vram).id;
+        let settings = self.settings();
+        let models = self.list(Kind::Chat).await;
+        let voices = self.list(Kind::Voice).await;
         let running = self
             .inner
             .server
             .try_lock()
             .ok()
-            .and_then(|server| server.as_ref().map(|server| server.model));
+            .and_then(|server| server.as_ref().map(|server| server.model.clone()));
         AssistantStatus {
             supported: cfg!(windows),
             vram_mib: vram,
-            recommended: engine::recommended(vram).id,
+            recommended,
+            model: chosen(&models, settings.chat.as_deref(), recommended),
+            voice: chosen(&voices, settings.voice.as_deref(), VOICES[0].id),
             models,
+            voices,
+            engine_ready: self.engine_exe().exists(),
+            voice_engine_ready: engine::whisper_exe(&self.inner.root).exists(),
             running,
-            voice_installed: self.voice_ready(),
-            phase: self
-                .inner
-                .phase
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            folders: settings.folders,
+            phase: self.phase(),
         }
     }
 
-    fn voice_ready(&self) -> bool {
-        let root = &self.inner.root;
-        engine::whisper_exe(root).exists()
-            && std::fs::metadata(engine::voice_model_path(root))
-                .is_ok_and(|meta| meta.len() == engine::VOICE_MODEL.size)
+    fn phase(&self) -> Phase {
+        self.inner
+            .phase
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
-    /// Начинает скачивание движка и модели в фоне.
-    pub fn install(&self, model_id: &str) -> Result<(), AssistantError> {
-        let model =
-            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
-        let root = &self.inner.root;
-        self.install_files(
-            &VULKAN,
-            self.engine_exe(),
-            (model.file, engine::model_path(root, model)),
-        )
+    /// Запоминает выбранную модель чата или речи.
+    pub async fn select(&self, id: &str) -> Result<(), AssistantError> {
+        let (kind, view) = self.find(id).await?;
+        if !view.installed {
+            return Err(AssistantError::NotInstalled);
+        }
+        self.change_settings(|settings| match kind {
+            Kind::Chat => settings.chat = Some(view.id),
+            Kind::Voice => settings.voice = Some(view.id),
+        })
     }
 
-    /// Начинает скачивание распознавания речи в фоне.
-    pub fn install_voice(&self) -> Result<(), AssistantError> {
-        let root = &self.inner.root;
-        self.install_files(
-            &WHISPER,
-            engine::whisper_exe(root),
-            (engine::VOICE_MODEL, engine::voice_model_path(root)),
-        )
+    /// Ищет модели на ПК заново, при желании — ещё и в указанной папке.
+    pub async fn search(&self, folder: Option<&str>) -> Result<usize, AssistantError> {
+        if let Some(folder) = folder.map(str::trim).filter(|text| !text.is_empty()) {
+            let path = PathBuf::from(folder.trim_matches('"'));
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(AssistantError::Invalid("такой папки нет".into()));
+            }
+            self.change_settings(|settings| {
+                if !settings.folders.contains(&path) {
+                    settings.folders.push(path);
+                }
+            })?;
+        }
+        Ok(self.scan().await.len())
+    }
+
+    /// Стирает с диска модель, которую скачал помощник.
+    ///
+    /// Вместе с последней моделью уходит и движок. Файлы других программ
+    /// помощник не удаляет.
+    pub async fn remove(&self, id: &str) -> Result<(), AssistantError> {
+        let info = engine::model(id).ok_or_else(|| {
+            AssistantError::Invalid(
+                "этот файл принадлежит другой программе, удалите его там".into(),
+            )
+        })?;
+        if matches!(self.phase(), Phase::Downloading { .. } | Phase::Starting) {
+            return Err(AssistantError::Busy);
+        }
+        let voice = VOICES.iter().any(|voice| voice.id == id);
+        // Замки держатся до конца: занятый процессом файл Windows не отдаст.
+        let mut server = self.inner.server.lock().await;
+        let _speech = self.inner.voice.lock().await;
+        if server.as_ref().is_some_and(|server| server.model == id)
+            && let Some(running) = server.take()
+        {
+            running.stop().await;
+        }
+        let path = engine::model_path(&self.inner.root, info);
+        erase(&path).await?;
+        erase(&path.with_extension("part")).await?;
+
+        let (kind, build) = if voice {
+            (Kind::Voice, &WHISPER)
+        } else {
+            (Kind::Chat, &VULKAN)
+        };
+        if self.list(kind).await.iter().all(|model| !model.installed) {
+            if let Some(running) = server.take_if(|_| !voice) {
+                running.stop().await;
+            }
+            let dir = engine::engine_dir(&self.inner.root, build);
+            if dir.exists() {
+                tokio::fs::remove_dir_all(dir).await.map_err(busy_file)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Скачивает в фоне то, чего не хватает: движок, модель или и то и другое.
+    pub async fn install(&self, id: &str) -> Result<(), AssistantError> {
+        let (kind, view) = self.find(id).await?;
+        let model = engine::model(id)
+            .filter(|_| !view.installed)
+            .map(|info| (info.file, view.path.clone()));
+        let (build, exe) = match kind {
+            Kind::Chat => (&VULKAN, self.engine_exe()),
+            Kind::Voice => (&WHISPER, engine::whisper_exe(&self.inner.root)),
+        };
+        self.install_files(build, exe, model)?;
+        self.change_settings(|settings| match kind {
+            Kind::Chat => settings.chat = Some(view.id),
+            Kind::Voice => settings.voice = Some(view.id),
+        })
     }
 
     fn install_files(
         &self,
         build: &'static EngineBuild,
         exe: PathBuf,
-        model: (engine::Artifact, PathBuf),
+        model: Option<(engine::Artifact, PathBuf)>,
     ) -> Result<(), AssistantError> {
         if !cfg!(windows) {
             return Err(AssistantError::Unsupported);
@@ -292,7 +481,7 @@ impl AssistantService {
         &self,
         build: &'static EngineBuild,
         exe: &std::path::Path,
-        model: (engine::Artifact, PathBuf),
+        model: Option<(engine::Artifact, PathBuf)>,
     ) -> Result<(), AssistantError> {
         let root = &self.inner.root;
         let mut files: Vec<(engine::Artifact, PathBuf)> = Vec::new();
@@ -301,7 +490,7 @@ impl AssistantService {
                 files.push((*archive, engine::archive_path(root, archive)));
             }
         }
-        files.push(model);
+        files.extend(model);
         let total: u64 = files.iter().map(|(artifact, _)| artifact.size).sum();
         let mut before = 0;
         for (artifact, path) in &files {
@@ -335,19 +524,39 @@ impl AssistantService {
         &self,
         model_id: &str,
         history: &[ChatTurn],
+        think: bool,
     ) -> Result<ChatReply, AssistantError> {
         agent::validate(history)?;
-        let model =
-            engine::model(model_id).ok_or_else(|| AssistantError::UnknownModel(model_id.into()))?;
-        let endpoint = self.ensure_server(model).await?;
-        let mut reply =
-            agent::converse(&self.inner.http, &endpoint, history, &self.inner.tools).await?;
+        let (kind, model) = self.find(model_id).await?;
+        if kind != Kind::Chat || !model.installed {
+            return Err(AssistantError::NotInstalled);
+        }
+        // Своя задача: отмена ответа не обрывает загрузку модели на полпути.
+        let service = self.clone();
+        let endpoint = tokio::spawn(async move { service.ensure_server(&model).await })
+            .await
+            .map_err(|error| AssistantError::Install(error.to_string()))??;
+        let tools = &self.inner.tools;
+        let mut reply = agent::converse(&self.inner.http, &endpoint, history, tools, think).await?;
+        let question = history.last().map_or("", |turn| turn.content.as_str());
+        let used: Vec<String> = reply
+            .steps
+            .iter()
+            .filter(|step| step.ok)
+            .map(|step| step.tool.clone())
+            .collect();
+        reply.episode =
+            pp_store::memory::record(&tools.pool, question, &used, &reply.reply, &reply.facts)
+                .await
+                .map_err(|error| tracing::warn!(%error, "assistant experience was not recorded"))
+                .ok();
+        self.learn_later(endpoint, history);
         let mut pending = self
             .inner
             .pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        pending.retain(|_, (_, created)| created.elapsed() < PENDING_TTL);
+        pending.retain(|_, item| item.created.elapsed() < PENDING_TTL);
         for proposal in std::mem::take(&mut reply.proposals) {
             let id: String = rand::random::<[u8; 16]>()
                 .iter()
@@ -357,9 +566,64 @@ impl AssistantService {
                 id: id.clone(),
                 summary: proposal.summary.clone(),
             });
-            pending.insert(id, (proposal, Instant::now()));
+            pending.insert(
+                id,
+                Pending {
+                    proposal,
+                    created: Instant::now(),
+                    episode: reply.episode,
+                },
+            );
         }
         Ok(reply)
+    }
+
+    /// Учится на разговоре в фоне, пока пользователь читает ответ.
+    fn learn_later(&self, endpoint: agent::Endpoint, history: &[ChatTurn]) {
+        let said = history.last().map_or("", |turn| turn.content.trim());
+        // Вопросы и короткие реплики ничему не учат, а видеокарту занимают.
+        if said.ends_with('?') || said.chars().count() < 15 {
+            return;
+        }
+        let service = self.clone();
+        let history = history.to_vec();
+        tokio::spawn(async move {
+            let inner = &service.inner;
+            match agent::reflect(&inner.http, &endpoint, &history, &inner.tools).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "assistant learned something new"),
+                Err(error) => tracing::warn!(%error, "assistant could not learn"),
+            }
+        });
+    }
+
+    /// Оценка ответа: 👍 закрепляет, 👎 с пояснением учит, как было правильно.
+    pub async fn feedback(
+        &self,
+        episode: i64,
+        good: bool,
+        correction: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        let correction = correction
+            .filter(|text| !text.trim().is_empty())
+            .map(memory::normalize)
+            .transpose()?;
+        let pool = &self.inner.tools.pool;
+        if pp_store::memory::rate(pool, episode, good, correction.as_deref()).await? {
+            Ok(())
+        } else {
+            Err(AssistantError::Invalid("разговор не найден".into()))
+        }
+    }
+
+    /// Накопленный опыт, сначала новый.
+    pub async fn experience(&self) -> Result<Vec<Episode>, AssistantError> {
+        Ok(pp_store::memory::experience(&self.inner.tools.pool).await?)
+    }
+
+    /// Забывает один случай из опыта.
+    pub async fn forget_episode(&self, id: i64) -> Result<(), AssistantError> {
+        Ok(pp_store::memory::forget_episode(&self.inner.tools.pool, id).await?)
     }
 
     /// Выполняет или отклоняет предложенное действие; каждое — один раз.
@@ -372,11 +636,23 @@ impl AssistantService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
-        let Some((proposal, created)) = entry else {
+        let Some(Pending {
+            proposal,
+            created,
+            episode,
+        }) = entry
+        else {
             return Err(AssistantError::Expired);
         };
         if created.elapsed() >= PENDING_TTL {
             return Err(AssistantError::Expired);
+        }
+        // Решение пользователя — тоже оценка: так помощник узнаёт, что предлагать.
+        if let Some(episode) = episode
+            && let Err(error) =
+                pp_store::memory::rate(&self.inner.tools.pool, episode, approve, None).await
+        {
+            tracing::warn!(%error, "assistant experience was not rated");
         }
         if !approve {
             return Ok(format!("Отклонено: {}", proposal.summary));
@@ -394,10 +670,7 @@ impl AssistantService {
         Ok(format!("Выполнено: {}", proposal.summary))
     }
 
-    async fn ensure_server(
-        &self,
-        model: &'static ModelInfo,
-    ) -> Result<agent::Endpoint, AssistantError> {
+    async fn ensure_server(&self, model: &ModelView) -> Result<agent::Endpoint, AssistantError> {
         let mut slot = self.inner.server.lock().await;
         if let Some(server) = slot.as_mut()
             && server.model == model.id
@@ -412,11 +685,18 @@ impl AssistantService {
             old.stop().await;
         }
         let exe = self.engine_exe();
-        if !exe.exists() || !engine::model_path(&self.inner.root, model).exists() {
+        if !exe.exists() || !model.path.exists() {
             return Err(AssistantError::NotInstalled);
         }
         self.set_phase(Phase::Starting);
-        let started = engine::start(&self.inner.root, &exe, model, &self.inner.http).await;
+        let started = engine::start(
+            &self.inner.root,
+            &exe,
+            &model.id,
+            &model.path,
+            &self.inner.http,
+        )
+        .await;
         self.set_phase(match &started {
             Ok(_) => Phase::Idle,
             Err(error) => Phase::Failed {
@@ -434,17 +714,21 @@ impl AssistantService {
 
     /// Распознаёт речь из WAV (16 кГц, моно, 16 бит), не дольше минуты.
     pub async fn transcribe(&self, wav: &[u8]) -> Result<String, AssistantError> {
-        if !self.voice_ready() {
-            return Err(AssistantError::NotInstalled);
-        }
         check_wav(wav)?;
+        let voices = self.list(Kind::Voice).await;
+        let choice = chosen(&voices, self.settings().voice.as_deref(), VOICES[0].id);
+        let model = voices
+            .into_iter()
+            .find(|voice| Some(&voice.id) == choice.as_ref())
+            .filter(|_| engine::whisper_exe(&self.inner.root).exists())
+            .ok_or(AssistantError::NotInstalled)?;
         // Одно распознавание за раз: оно занимает все ядра процессора.
         let _turn = self.inner.voice.lock().await;
         let dir = self.inner.root.join("voice");
         tokio::fs::create_dir_all(&dir).await?;
         let file = dir.join(format!("{:016x}.wav", rand::random::<u64>()));
         tokio::fs::write(&file, wav).await?;
-        let text = engine::transcribe(&self.inner.root, &file).await;
+        let text = engine::transcribe(&self.inner.root, &model.path, &file).await;
         // Звук не хранится: файл удаляется сразу после распознавания.
         let _ = tokio::fs::remove_file(&file).await;
         text
@@ -491,9 +775,79 @@ impl AssistantService {
     }
 }
 
+/// Модель, которой пользоваться: выбор пользователя, рекомендация, любая.
+fn chosen(models: &[ModelView], choice: Option<&str>, recommended: &str) -> Option<String> {
+    let installed = |id: &str| {
+        models
+            .iter()
+            .find(|model| model.installed && model.id == id)
+    };
+    choice
+        .and_then(installed)
+        .or_else(|| installed(recommended))
+        .or_else(|| models.iter().find(|model| model.installed))
+        .map(|model| model.id.clone())
+}
+
+/// Удаляет файл; отсутствующий — уже удалён.
+async fn erase(path: &std::path::Path) -> Result<(), AssistantError> {
+    match tokio::fs::remove_file(path).await {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(busy_file(error)),
+        _ => Ok(()),
+    }
+}
+
+fn busy_file(error: std::io::Error) -> AssistantError {
+    AssistantError::Install(format!("файл не удалился, возможно, он занят: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn model_is_erased_with_engine_but_foreign_files_stay() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let service = service(dir.path()).await;
+        let root = dir.path().join("assistant");
+        let info = VOICES.last().expect("model");
+        let own = engine::model_path(&root, info);
+        std::fs::create_dir_all(own.parent().expect("parent")).expect("dirs");
+        // Разреженный файл нужного размера вместо настоящей модели.
+        let file = std::fs::File::create(&own).expect("file");
+        file.set_len(info.file.size).expect("size");
+        drop(file);
+        let exe = engine::whisper_exe(&root);
+        std::fs::create_dir_all(exe.parent().expect("parent")).expect("dirs");
+        std::fs::write(&exe, b"exe").expect("exe");
+        let foreign = dir.path().join("mine").join("ggml-mine.bin");
+        std::fs::create_dir_all(foreign.parent().expect("parent")).expect("dirs");
+        std::fs::write(&foreign, b"lmggdata").expect("foreign");
+
+        *service.inner.found.write().await = Some(Vec::new());
+        assert_eq!(service.status().await.voice.as_deref(), Some(info.id));
+        service.remove(info.id).await.expect("removed");
+        assert!(!own.exists() && !exe.exists());
+        assert!(service.status().await.voice.is_none());
+
+        let folder = foreign
+            .parent()
+            .expect("parent")
+            .to_string_lossy()
+            .into_owned();
+        service.search(Some(&folder)).await.expect("search");
+        let status = service.status().await;
+        let mine = status
+            .voices
+            .iter()
+            .find(|voice| voice.label == "mine")
+            .expect("found on this PC");
+        service.select(&mine.id).await.expect("select");
+        assert_eq!(service.status().await.voice.as_ref(), Some(&mine.id));
+        assert!(service.remove(&mine.id).await.is_err());
+        assert!(foreign.exists());
+        assert!(service.search(Some("нет/такой")).await.is_err());
+    }
 
     #[test]
     fn only_short_wav_is_accepted() {
@@ -505,14 +859,11 @@ mod tests {
         assert!(check_wav(&wav).is_err());
     }
 
-    #[tokio::test]
-    async fn confirmation_is_one_time_and_decline_does_nothing() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let pool = pp_store::connect(&dir.path().join("studio.sqlite3"))
+    async fn service(dir: &std::path::Path) -> AssistantService {
+        let pool = pp_store::connect(&dir.join("studio.sqlite3"))
             .await
             .expect("connect");
         pp_store::migrate(&pool).await.expect("migrate");
-        let spools = crate::SpoolService::new(pool.clone());
         let system = crate::SystemService::new(
             pool.clone(),
             crate::SystemDescriptor {
@@ -525,16 +876,23 @@ mod tests {
                 build_target: "test".into(),
             },
         );
-        let service = AssistantService::new(
-            dir.path().join("assistant"),
+        AssistantService::new(
+            dir.join("assistant"),
             ToolContext {
-                spools: spools.clone(),
+                spools: crate::SpoolService::new(pool.clone()),
                 system,
                 printers: None,
                 lab: crate::LabService::new(pool.clone()),
                 pool,
             },
-        );
+        )
+    }
+
+    #[tokio::test]
+    async fn confirmation_is_one_time_and_decline_does_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let service = service(dir.path()).await;
+        let spools = service.inner.tools.spools.clone();
         let input: pp_domain::SpoolInput = serde_json::from_value(serde_json::json!({
             "manufacturer": "eSun", "name": "PLA+", "material": "pla",
             "color_hex": "#000000", "nominal_weight_g": 1000, "remaining_weight_g": 1000
@@ -543,13 +901,14 @@ mod tests {
         let add = |id: &str| {
             service.inner.pending.lock().expect("lock").insert(
                 id.to_owned(),
-                (
-                    actions::Proposal {
+                Pending {
+                    proposal: actions::Proposal {
                         action: actions::Action::AddSpool(input.clone()),
                         summary: "Добавить катушку".into(),
                     },
-                    Instant::now(),
-                ),
+                    created: Instant::now(),
+                    episode: None,
+                },
             );
         };
         add("decline");

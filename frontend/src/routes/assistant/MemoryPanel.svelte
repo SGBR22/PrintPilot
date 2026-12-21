@@ -1,9 +1,9 @@
 <script lang="ts">
-  /** Долговременная память помощника: просмотр, правка, удаление. */
+  /** Чему научился помощник: знания, удачный опыт, исправленные ошибки. */
   import { onMount } from 'svelte';
 
-  import type { MemoryFact } from '$lib/api/client';
-  import { editFact, forgetMemory, getMemory, rememberFact } from '$lib/api/client';
+  import type { Episode, MemoryFact } from '$lib/api/client';
+  import { editFact, forgetEpisode, forgetMemory, getExperience, getMemory, rememberFact } from '$lib/api/client';
   import { t } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
@@ -11,6 +11,12 @@
   let { version = 0 }: { version?: number } = $props();
 
   let facts = $state<MemoryFact[]>([]);
+  let episodes = $state<Episode[]>([]);
+  const groups = $derived([
+    { title: t('assistant.learning.good'), items: episodes.filter((item) => item.score > 0) },
+    { title: t('assistant.learning.fixed'), items: episodes.filter((item) => item.score < 0 && item.correction) },
+  ]);
+  const total = $derived(groups.reduce((sum, group) => sum + group.items.length, facts.length));
   let draft = $state('');
   let editing = $state<{ id: number; text: string } | null>(null);
   let askClear = $state(false);
@@ -18,7 +24,7 @@
 
   async function load(): Promise<void> {
     try {
-      facts = await getMemory();
+      [facts, episodes] = await Promise.all([getMemory(), getExperience()]);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }
@@ -41,9 +47,10 @@
   });
 </script>
 
-<details class="memory">
-  <summary>{t('assistant.memory.title')} <span class="pp-muted">({facts.length})</span></summary>
-  <p class="pp-muted">{t('assistant.memory.hint')}</p>
+<!-- Выводы делаются в фоне после ответа: при открытии список обновляется. -->
+<details class="memory" ontoggle={() => void load()}>
+  <summary>{t('assistant.learning.title')} <span class="pp-muted">({total})</span></summary>
+  <p class="pp-muted">{t('assistant.learning.hint')}</p>
 
   <form
     class="memory__add"
@@ -66,9 +73,10 @@
 
   {#if error}<p class="memory__error" role="alert">{error}</p>{/if}
 
-  {#if facts.length === 0}
-    <p class="pp-muted">{t('assistant.memory.empty')}</p>
+  {#if total === 0}
+    <p class="pp-muted">{t('assistant.learning.empty')}</p>
   {:else}
+    {#if facts.length > 0}<h3>{t('assistant.learning.facts')}</h3>{/if}
     <ul class="memory__list">
       {#each facts as fact (fact.id)}
         <li>
@@ -83,7 +91,10 @@
             >
             <Button onclick={() => (editing = null)}>{t('assistant.memory.cancel')}</Button>
           {:else}
-            <span class="memory__text">{fact.text}</span>
+            <span class="memory__text">
+              {fact.text}
+              {#if fact.learned}<span class="pp-muted">· {t('assistant.learning.self')}</span>{/if}
+            </span>
             <Button onclick={() => (editing = { id: fact.id, text: fact.text })}>
               {t('assistant.memory.edit')}
             </Button>
@@ -92,6 +103,22 @@
         </li>
       {/each}
     </ul>
+    {#each groups as group (group.title)}
+      {#if group.items.length > 0}
+        <h3>{group.title}</h3>
+        <ul class="memory__list">
+          {#each group.items as item (item.id)}
+            <li>
+              <span class="memory__text">
+                {item.question}
+                {#if item.correction}<span class="pp-muted">→ {item.correction}</span>{/if}
+              </span>
+              <Button onclick={() => run(() => forgetEpisode(item.id))}>{t('assistant.memory.forget')}</Button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/each}
     <div><Button onclick={() => (askClear = true)}>{t('assistant.memory.forgetAll')}</Button></div>
   {/if}
 </details>
@@ -99,7 +126,7 @@
 {#if askClear}
   <ConfirmDialog
     title={t('assistant.memory.forgetAllTitle')}
-    message={t('assistant.memory.forgetAllHint', { count: facts.length })}
+    message={t('assistant.memory.forgetAllHint')}
     confirmLabel={t('assistant.memory.forgetAll')}
     onconfirm={() => {
       askClear = false;
@@ -120,8 +147,18 @@
     border-radius: var(--pp-radius-lg);
   }
 
-  .memory p {
-    margin: 0;
+  .memory > :global(* + *) {
+    margin-top: 10px;
+  }
+
+  .memory p,
+  .memory h3 {
+    margin-bottom: 0;
+  }
+
+  .memory h3 {
+    font-size: 0.9rem;
+    font-weight: 600;
   }
 
   .memory summary {

@@ -47,6 +47,15 @@ export function connectionLabel(snapshot: PrinterSnapshot): string {
     : t('printers.connection_bambu_lan');
 }
 
+/** Почему данные принтера сейчас не живые; пусто — связь есть. */
+export function linkProblem(snapshot: PrinterSnapshot, online = true): string {
+  if (!online) return t('printers.stale');
+  if (snapshot.connection === 'authentication_required') return t('printers.link.auth');
+  if (snapshot.connection === 'connecting') return t('printers.link.connecting');
+  if (snapshot.connection === 'disconnected') return t('printers.link.lost');
+  return snapshot.stale ? t('printers.stale') : '';
+}
+
 /** Подпись стадии прошивки; неизвестная стадия показывается кодом. */
 export function stageLabel(stage: number | null | undefined): string {
   if (typeof stage !== 'number') return '';
@@ -86,7 +95,8 @@ export function lightLabel(node: string): string {
     work_light: 'printers.light.work',
   };
   const key = known[node];
-  return key ? t(key) : node;
+  // У Klipper узел — полное имя объекта: «led LED0».
+  return key ? t(key) : node.replace(/^(led|neopixel|dotstar|pca\d+|output_pin) /, '');
 }
 
 /** ETA по остатку: «≈ 14:35». */

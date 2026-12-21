@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
 
   import type { PrinterWidget, PrinterWorkspace } from '$lib/api/printers';
+  import { contentWidth } from '$lib/dashboard/fit';
   import {
     CELL_WIDTH,
     gridMetrics,
@@ -65,7 +66,7 @@
     if (!board) return;
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-    const fit = gridMetrics(board.parentElement?.clientWidth ?? window.innerWidth, safeGap);
+    const fit = gridMetrics(contentWidth(board.parentElement), safeGap);
     columns = fit.columns;
     metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
   }

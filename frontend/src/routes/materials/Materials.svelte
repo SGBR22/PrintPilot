@@ -283,7 +283,7 @@
 <style>
   .stats {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: var(--pp-space-6);
     flex-wrap: wrap;
     padding: var(--pp-space-4) var(--pp-space-5);
@@ -335,6 +335,7 @@
   }
 
   .stats__action {
+    align-self: center;
     margin-left: auto;
     display: flex;
     align-items: center;

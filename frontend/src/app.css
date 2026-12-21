@@ -6,6 +6,7 @@
 @import './lib/theme/carbon.css';
 @import './lib/theme/clay.css';
 @import './lib/theme/sumi.css';
+@import './lib/theme/scenes.css';
 
 *,
 *::before,

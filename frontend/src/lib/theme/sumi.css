@@ -52,17 +52,14 @@
   right: 40px;
   bottom: 24px;
   z-index: 0;
-  width: min(30vw, 360px);
+  width: min(32vw, 400px);
   aspect-ratio: 1;
   pointer-events: none;
-  background: var(--pp-line);
-  -webkit-mask: var(--pp-sumi-enso) center / contain no-repeat;
-  mask: var(--pp-sumi-enso) center / contain no-repeat;
+  background: var(--pp-ink);
+  opacity: 0.92;
+  -webkit-mask: url('./scenes/sumi.webp') center / contain no-repeat;
+  mask: url('./scenes/sumi.webp') center / contain no-repeat;
   animation: pp-sumi-ink 1200ms var(--pp-ease-out) 150ms both;
-}
-
-[data-palette='sumi'] {
-  --pp-sumi-enso: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath d='M128 28C86 14 38 40 30 90s28 88 74 86 68-44 62-86c-4-26-20-44-38-52' stroke-width='13'/%3E%3Cpath d='M132 34c14 8 26 22 30 40' stroke-width='5' opacity='.7'/%3E%3Cpath d='M40 120c8 22 28 40 54 44' stroke-width='4' opacity='.5'/%3E%3C/svg%3E");
 }
 
 @keyframes pp-sumi-ink {

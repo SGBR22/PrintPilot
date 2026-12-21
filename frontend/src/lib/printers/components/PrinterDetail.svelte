@@ -4,7 +4,7 @@
   import { reconnectPrinter } from '$lib/api/client';
   import { t } from '$lib/i18n';
 
-  import { connectionLabel, duration, stateLabel, widgetAvailable } from '../format';
+  import { connectionLabel, duration, linkProblem, stateLabel, widgetAvailable } from '../format';
   import {
     addWidget,
     definitionFor,
@@ -114,8 +114,8 @@
       {#if active && snapshot.telemetry.remaining_minutes !== null}
         <span class="muted">{duration(snapshot.telemetry.remaining_minutes)}</span>
       {/if}
-      {#if snapshot.stale || !online}
-        <span class="warn">{t('printers.stale')}</span>
+      {#if linkProblem(snapshot, online)}
+        <span class="warn">{linkProblem(snapshot, online)}</span>
       {/if}
     </div>
     <div class="layout-actions">

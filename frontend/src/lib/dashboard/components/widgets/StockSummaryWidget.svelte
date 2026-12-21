@@ -143,19 +143,6 @@
       </div>
     {/if}
   {/if}
-
-  <div class="pp-widget__strip" data-state={offline ? 'alert' : 'ok'}>
-    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{t('dashboard.widget.stock.spools')}</span>
-    <span class="pp-widget__strip-value">
-      {#if offline}
-        {t('dashboard.widget.offline')}
-      {:else}
-        {formatNumber(summary.count, locale)} · {formatNumber(summary.remaining_total_g, locale)}
-        {t('unit.grams')}
-      {/if}
-    </span>
-  </div>
 </div>
 
 <style>
