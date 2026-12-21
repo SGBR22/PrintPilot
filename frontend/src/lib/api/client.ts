@@ -46,6 +46,8 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
+  /** Отмена пользователем. */
+  signal?: AbortSignal;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -56,6 +58,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     () => controller.abort(),
     options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   );
+  options.signal?.addEventListener('abort', () => controller.abort(), { once: true });
 
   try {
     const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
@@ -263,6 +266,8 @@ export interface AssistantModel {
   min_vram_mib: number;
   size: number;
   installed: boolean;
+  /** Чужая программа или папка с файлом; `null` — скачан помощником. */
+  source: string | null;
 }
 
 /** Состояние встроенного помощника. */
@@ -271,8 +276,13 @@ export type AssistantStatus = {
   vram_mib: number | null;
   recommended: string;
   models: AssistantModel[];
+  voices: AssistantModel[];
+  /** Выбранные модели, если они есть на ПК. */
+  model: string | null;
+  voice: string | null;
+  engine_ready: boolean;
+  voice_engine_ready: boolean;
   running: string | null;
-  voice_installed: boolean;
 } & (
   | { phase: 'idle' | 'starting' }
   | { phase: 'downloading'; done: number; total: number }
@@ -291,14 +301,41 @@ export interface ChatReply {
   steps: { tool: string; ok: boolean }[];
   actions: { kind: 'navigate'; screen: string }[];
   pending: { id: string; summary: string }[];
+  /** Разговор в опыте помощника: по нему отправляется оценка. */
+  episode: number | null;
 }
 
-/** Разрешает или отклоняет действие, предложенное помощником. */
 /** Факт из долговременной памяти помощника. */
 export interface MemoryFact {
   id: number;
   text: string;
   created_at: string;
+  /** Помощник вывел сам. */
+  learned: boolean;
+  score: number;
+}
+
+/** Оценённый разговор: удача или исправленная ошибка. */
+export interface Episode {
+  id: number;
+  question: string;
+  tools: string[];
+  answer: string;
+  correction: string | null;
+  score: number;
+}
+
+export function getExperience(): Promise<Episode[]> {
+  return request('/assistant/experience');
+}
+
+/** Оценивает ответ; пояснение учит, как было правильно. */
+export async function rateAnswer(id: number, good: boolean, correction?: string): Promise<void> {
+  await request(`/assistant/experience/${id}`, { method: 'POST', body: { good, correction } });
+}
+
+export async function forgetEpisode(id: number): Promise<void> {
+  await request(`/assistant/experience/${id}`, { method: 'DELETE' });
 }
 
 export function getMemory(): Promise<MemoryFact[]> {
@@ -320,6 +357,7 @@ export async function forgetMemory(id?: number): Promise<void> {
   });
 }
 
+/** Разрешает или отклоняет действие, предложенное помощником. */
 export function confirmAssistant(id: string, approve: boolean): Promise<{ message: string }> {
   return request(`/assistant/actions/${encodeURIComponent(id)}`, {
     method: 'POST',
@@ -335,13 +373,36 @@ export async function installAssistant(model: string): Promise<void> {
   await request('/assistant/install', { method: 'POST', body: { model } });
 }
 
-export function chatAssistant(model: string, messages: ChatTurn[]): Promise<ChatReply> {
-  // Первая загрузка модели в память занимает до нескольких минут.
-  return request('/assistant/chat', { method: 'POST', body: { model, messages }, timeoutMs: 360_000 });
+export async function selectModel(model: string): Promise<void> {
+  await request('/assistant/select', { method: 'POST', body: { model } });
 }
 
-export async function installVoice(): Promise<void> {
-  await request('/assistant/voice/install', { method: 'POST' });
+/** Стирает файл модели с диска. */
+export async function removeModel(model: string): Promise<void> {
+  await request(`/assistant/models/${encodeURIComponent(model)}`, {
+    method: 'DELETE',
+    timeoutMs: 60_000,
+  });
+}
+
+/** Ищет уже скачанные модели в других программах и в указанной папке. */
+export function searchModels(folder?: string): Promise<{ found: number }> {
+  return request('/assistant/search', { method: 'POST', body: { folder }, timeoutMs: 60_000 });
+}
+
+export function chatAssistant(
+  model: string,
+  messages: ChatTurn[],
+  think: boolean,
+  signal: AbortSignal,
+): Promise<ChatReply> {
+  return request('/assistant/chat', {
+    method: 'POST',
+    body: { model, messages, think },
+    // Первая загрузка модели в память занимает до нескольких минут.
+    timeoutMs: 360_000,
+    signal,
+  });
 }
 
 /** Распознаёт речь на этом ПК; звук не сохраняется. */

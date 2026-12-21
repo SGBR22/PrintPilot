@@ -110,9 +110,16 @@ pub fn router(state: ApiState) -> Router {
         .route("/assistant", get(routes::assistant::status))
         .route("/assistant/install", post(routes::assistant::install))
         .route("/assistant/stop", post(routes::assistant::stop))
+        .route("/assistant/select", post(routes::assistant::select))
+        .route("/assistant/search", post(routes::assistant::search))
         .route(
-            "/assistant/voice/install",
-            post(routes::assistant::install_voice),
+            "/assistant/models/{id}",
+            axum::routing::delete(routes::assistant::remove_model),
+        )
+        .route("/assistant/experience", get(routes::assistant::experience))
+        .route(
+            "/assistant/experience/{id}",
+            post(routes::assistant::feedback).delete(routes::assistant::forget_episode),
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
         .route(

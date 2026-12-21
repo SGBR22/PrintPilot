@@ -5,10 +5,18 @@
     state: 'waiting' | 'running' | 'done' | 'failed';
     result?: string;
   };
-  type Message = ChatTurn & { steps?: ChatReply['steps']; cards?: Card[] };
+  type Message = ChatTurn & {
+    steps?: ChatReply['steps'];
+    cards?: Card[];
+    episode?: number | null;
+    /** Оценка ответа; `asking` — ждём, как было правильно. */
+    rating?: 'good' | 'asking' | 'bad';
+    /** Только что пришёл: слова появляются по очереди. */
+    fresh?: boolean;
+  };
 
   // Переписка живёт, пока открыто приложение: переход на другой экран её не теряет.
-  const chat = $state<{ messages: Message[] }>({ messages: [] });
+  const chat = $state<{ messages: Message[]; think: boolean }>({ messages: [], think: false });
 
   /** Ctrl+Пробел на другом экране: открыть помощника и сразу слушать. */
   export const voice = $state({ armed: false });
@@ -16,13 +24,13 @@
 
 <script lang="ts">
   /**
-   * Встроенный ИИ-помощник: установка модели и чат.
+   * Встроенный ИИ-помощник: модели, чат и самообучение.
    *
    * Модель работает в ядре на этом ПК; экран только показывает переписку
    * и шаги агента.
    */
 
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
 
   import { navigate } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
@@ -31,20 +39,24 @@
     chatAssistant,
     confirmAssistant,
     getAssistant,
-    installAssistant,
-    installVoice,
+    rateAnswer,
+    selectModel,
     stopAssistant,
     transcribeVoice,
   } from '$lib/api/client';
+  import { pieces } from '$lib/assistant/reply';
   import type { Recording } from '$lib/assistant/wav';
   import { VOICE_RATE, startRecording } from '$lib/assistant/wav';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
   import MemoryPanel from './MemoryPanel.svelte';
+  import ModelPanel from './ModelPanel.svelte';
 
   let status = $state<AssistantStatus | null>(null);
-  let choice = $state<string | null>(null);
+  let showModels = $state(false);
+  let correction = $state('');
+  let answering: AbortController | null = null;
   let draft = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -54,15 +66,9 @@
   let memoryVersion = $state(0);
   let listening = $state<'idle' | 'starting' | 'recording' | 'recognizing'>('idle');
 
-  const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
-  const installed = $derived(status?.models.filter((model) => model.installed) ?? []);
-  const model = $derived(
-    installed.find((item) => item.id === status?.running) ??
-      installed.find((item) => item.id === status?.recommended) ??
-      installed[0] ??
-      null,
-  );
-  const selected = $derived(choice ?? status?.recommended ?? null);
+  const model = $derived(status?.engine_ready ? status.model : null);
+  const voiceReady = $derived(Boolean(status?.voice_engine_ready && status.voice));
+  const examples = [1, 2, 3, 4].map((index) => `assistant.example.${index}` as TranslationKey);
 
   async function refresh(): Promise<void> {
     try {
@@ -77,15 +83,43 @@
     }
   }
 
-  async function install(): Promise<void> {
-    if (!selected) return;
+  /** Выбор в списке: скачанная модель включается сразу, остальные — в панели моделей. */
+  async function choose(event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
+    const id = event.currentTarget.value;
+    const item = [...(status?.models ?? []), ...(status?.voices ?? [])].find((one) => one.id === id);
+    if (!item?.installed) {
+      showModels = true;
+      event.currentTarget.value = event.currentTarget.dataset.current ?? '';
+      return;
+    }
     error = null;
     try {
-      await installAssistant(selected);
+      await selectModel(id);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }
     await refresh();
+  }
+
+  /** Новый чат: останавливает ответ и стирает переписку. */
+  function clearChat(): void {
+    answering?.abort();
+    chat.messages = [];
+    draft = '';
+    error = null;
+  }
+
+  async function rate(message: Message, good: boolean, text?: string): Promise<void> {
+    if (message.episode == null) return;
+    message.rating = good ? 'good' : 'bad';
+    correction = '';
+    try {
+      await rateAnswer(message.episode, good, text);
+      memoryVersion += 1;
+    } catch (cause) {
+      message.rating = undefined;
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
   }
 
   async function send(): Promise<void> {
@@ -93,28 +127,40 @@
     if (!text || busy || !model) return;
     error = null;
     draft = '';
+    for (const message of chat.messages) message.fresh = false;
     chat.messages.push({ role: 'user', content: text });
     busy = true;
+    const current = new AbortController();
+    answering = current;
     void refresh();
     await scrollDown();
     try {
       // Модели уходит только текст: шаги агента — для показа.
-      const history = chat.messages.slice(-40).map(({ role, content }) => ({ role, content }));
-      const reply = await chatAssistant(model.id, history);
+      const history = chat.messages.slice(-40).map(({ role, content }) => ({
+        role,
+        content: content.slice(0, 4000),
+      }));
+      const reply = await chatAssistant(model, history, chat.think, current.signal);
+      // Чат очистили, пока шёл ответ: он уже не нужен.
+      if (current.signal.aborted) return;
       chat.messages.push({
         role: 'assistant',
         content: reply.reply,
         steps: reply.steps,
         cards: reply.pending.map((item) => ({ ...item, state: 'waiting' })),
+        episode: reply.episode,
+        fresh: true,
       });
-      if (reply.steps.some((step) => step.tool === 'remember' && step.ok)) memoryVersion += 1;
+      memoryVersion += 1;
       for (const action of reply.actions) {
         if (action.kind === 'navigate') navigate(action.screen as RouteId);
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      if (!current.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
+      else if (chat.messages.length > 0) error = t('assistant.stopped');
     } finally {
       busy = false;
+      answering = null;
       await refresh();
       await scrollDown();
     }
@@ -138,7 +184,7 @@
   }
 
   async function startVoice(): Promise<void> {
-    if (listening !== 'idle' || busy || !model || !status?.voice_installed) return;
+    if (listening !== 'idle' || busy || !model || !voiceReady) return;
     error = null;
     listening = 'starting';
     try {
@@ -189,16 +235,6 @@
     if (event.code === 'Space' || event.key === 'Control') void stopVoice();
   }
 
-  async function enableVoice(): Promise<void> {
-    error = null;
-    try {
-      await installVoice();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
-    }
-    await refresh();
-  }
-
   async function unload(): Promise<void> {
     await stopAssistant().catch((cause) => console.warn('[assistant] stop failed', cause));
     await refresh();
@@ -206,7 +242,7 @@
 
   async function scrollDown(): Promise<void> {
     await tick();
-    log?.scrollTo({ top: log.scrollHeight });
+    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -221,6 +257,11 @@
     const label = t(key);
     return label === key ? tool : label;
   }
+
+  // Панель моделей сама закрывается, когда скачанная модель готова.
+  $effect(() => {
+    if (model) untrack(() => (showModels = false));
+  });
 
   onMount(() => {
     void refresh().then(async () => {
@@ -248,151 +289,256 @@
 
   {#if status && !status.supported}
     <p class="note">{t('assistant.unsupported')}</p>
-  {:else if status && !model}
-    <section class="setup surface">
-      <h2>{t('assistant.setup.title')}</h2>
-      <p class="muted">{t('assistant.setup.text')}</p>
-      <p class="muted">
-        {status.vram_mib
-          ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(1) })
-          : t('assistant.setup.novram')}
-      </p>
-      <div class="models" role="radiogroup" aria-label={t('assistant.model')}>
-        {#each status.models as item (item.id)}
-          <label class="model" class:is-selected={selected === item.id}>
-            <input
-              type="radio"
-              name="model"
-              value={item.id}
-              checked={selected === item.id}
-              disabled={status.phase === 'downloading'}
-              onchange={() => (choice = item.id)}
-            />
-            <span class="model__name">{item.label}</span>
-            <span class="muted">{gb(item.size)} ГБ</span>
-            {#if item.id === status.recommended}
-              <span class="badge">{t('assistant.setup.recommended')}</span>
-            {/if}
-          </label>
-        {/each}
-      </div>
-      {#if status.phase === 'downloading'}
-        <progress max={status.total || 1} value={status.done}></progress>
+  {:else if status}
+    {#if !model}
+      <section class="surface setup">
+        <h2>{t('assistant.setup.title')}</h2>
+        <p class="muted">{t('assistant.setup.text')}</p>
         <p class="muted">
-          {t('assistant.setup.downloading', { done: gb(status.done), total: gb(status.total) })}
+          {status.vram_mib
+            ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(1) })
+            : t('assistant.setup.novram')}
         </p>
-      {:else}
-        <div><Button variant="solid" onclick={install}>{t('assistant.setup.install')}</Button></div>
-      {/if}
-      {#if status.phase === 'failed'}
-        <p class="error" role="alert">{status.message}</p>
-      {/if}
-      {#if error}
-        <p class="error" role="alert">{error}</p>
-      {/if}
-    </section>
-  {:else if status && model}
-    <section class="chat surface">
-      <div class="chat__bar">
-        <span class="muted">{t('assistant.model')}: {model.label}</span>
-        <span class="spacer"></span>
-        {#if status.phase === 'downloading'}
-          <span class="muted">
-            {t('assistant.setup.downloading', { done: gb(status.done), total: gb(status.total) })}
-          </span>
-        {:else if !status.voice_installed}
-          <Button onclick={enableVoice}>{t('assistant.voice.install')}</Button>
+        <ModelPanel {status} onchange={refresh} />
+      </section>
+    {:else}
+      <section class="chat surface" class:is-busy={busy}>
+        <div class="chat__bar">
+          <label class="pick">
+            <span class="muted">{t('assistant.model')}</span>
+            <select value={model} data-current={model} disabled={busy} onchange={choose}>
+              <optgroup label={t('assistant.models.here')}>
+                {#each status.models.filter((item) => item.installed) as item (item.id)}
+                  <option value={item.id}>{item.label}</option>
+                {/each}
+              </optgroup>
+              <optgroup label={t('assistant.models.more')}>
+                {#each status.models.filter((item) => !item.installed) as item (item.id)}
+                  <option value={item.id}>{item.label}</option>
+                {/each}
+              </optgroup>
+            </select>
+          </label>
+          <label class="pick">
+            <span class="muted">{t('assistant.voice.model')}</span>
+            <select
+              value={voiceReady ? status.voice : ''}
+              data-current={voiceReady ? status.voice : ''}
+              disabled={busy || listening !== 'idle'}
+              onchange={choose}
+            >
+              {#if !voiceReady}<option value="">{t('assistant.voice.off')}</option>{/if}
+              <optgroup label={t('assistant.models.here')}>
+                {#each status.voices.filter((item) => item.installed) as item (item.id)}
+                  <option value={item.id}>{item.label}</option>
+                {/each}
+              </optgroup>
+              <optgroup label={t('assistant.models.more')}>
+                {#each status.voices.filter((item) => !item.installed) as item (item.id)}
+                  <option value={item.id}>{item.label}</option>
+                {/each}
+              </optgroup>
+            </select>
+          </label>
+          <label class="think" title={t('assistant.think.hint')}>
+            <input type="checkbox" bind:checked={chat.think} />
+            {t('assistant.think')}
+          </label>
+          <span class="spacer"></span>
+          <Button onclick={() => (showModels = !showModels)}>{t('assistant.models')}</Button>
+          <Button onclick={unload} disabled={busy || !status.running}>{t('assistant.unload')}</Button>
+          <Button onclick={clearChat} disabled={chat.messages.length === 0}>{t('assistant.clear')}</Button>
+        </div>
+
+        {#if showModels || status.phase === 'downloading'}
+          <div class="drawer"><ModelPanel {status} {busy} onchange={refresh} /></div>
         {/if}
-        <Button onclick={() => (chat.messages = [])} disabled={busy || chat.messages.length === 0}>
-          {t('assistant.clear')}
-        </Button>
-        <Button onclick={unload} disabled={busy || !status.running}>{t('assistant.unload')}</Button>
-      </div>
-      <div class="chat__log" bind:this={log} aria-live="polite">
-        {#if chat.messages.length === 0}
-          <p class="muted empty">{t('assistant.empty')}</p>
-          <p class="muted empty">{t('assistant.readonly')}</p>
-        {/if}
-        {#each chat.messages as message, index (index)}
-          <div class="msg" data-role={message.role}>
-            <p>{message.content}</p>
-            {#each message.cards ?? [] as card (card.id)}
-              <div class="card" data-state={card.state}>
-                <p class="card__summary">{card.summary}</p>
-                {#if card.state === 'waiting' || card.state === 'running'}
-                  <div class="card__buttons">
-                    <Button onclick={() => decide(card, true)} disabled={card.state === 'running'}>
-                      {t('assistant.allow')}
-                    </Button>
-                    <Button onclick={() => decide(card, false)} disabled={card.state === 'running'}>
-                      {t('assistant.deny')}
-                    </Button>
-                  </div>
-                {:else}
-                  <p class="muted">{card.result}</p>
-                {/if}
-              </div>
-            {/each}
-            {#if message.steps?.length}
-              <div class="steps">
-                {#each message.steps as step, stepIndex (stepIndex)}
-                  <span class="step" class:is-failed={!step.ok}>{toolLabel(step.tool)}</span>
+
+        <div class="chat__log" bind:this={log} aria-live="polite">
+          {#if chat.messages.length === 0}
+            <div class="welcome">
+              <h2>{t('assistant.greeting')}</h2>
+              <div class="examples">
+                {#each examples as example, index (example)}
+                  <button
+                    type="button"
+                    class="example"
+                    style:--i={index}
+                    disabled={busy}
+                    onclick={() => {
+                      draft = t(example);
+                      void send();
+                    }}>{t(example)}</button
+                  >
                 {/each}
               </div>
-            {/if}
-          </div>
-        {/each}
-        {#if listening === 'recording'}
-          <p class="recording" role="status">{t('assistant.voice.recording')}</p>
-        {:else if listening === 'recognizing'}
-          <p class="muted" role="status">{t('assistant.voice.recognizing')}</p>
+              <p class="muted">{t('assistant.readonly')}</p>
+            </div>
+          {/if}
+          {#each chat.messages as message, index (index)}
+            <div class="msg" data-role={message.role}>
+              {#if message.role === 'assistant'}
+                <p class:is-fresh={message.fresh}>
+                  {#each pieces(message.content) as piece, order (order)}<span
+                      class="word"
+                      class:is-bold={piece.bold}
+                      style:--i={Math.min(order, 60)}>{piece.text}</span
+                    >{/each}
+                </p>
+              {:else}
+                <p>{message.content}</p>
+              {/if}
+              {#each message.cards ?? [] as card (card.id)}
+                <div class="card" data-state={card.state}>
+                  <p class="card__summary">{card.summary}</p>
+                  {#if card.state === 'waiting' || card.state === 'running'}
+                    <div class="card__buttons">
+                      <Button
+                        variant="solid"
+                        onclick={() => decide(card, true)}
+                        disabled={card.state === 'running'}
+                      >
+                        {t('assistant.allow')}
+                      </Button>
+                      <Button onclick={() => decide(card, false)} disabled={card.state === 'running'}>
+                        {t('assistant.deny')}
+                      </Button>
+                    </div>
+                  {:else}
+                    <p class="muted">{card.result}</p>
+                  {/if}
+                </div>
+              {/each}
+              {#if message.steps?.length || message.episode}
+                <div class="steps">
+                  {#each message.steps ?? [] as step, stepIndex (stepIndex)}
+                    <span class="step" class:is-failed={!step.ok} style:--i={stepIndex}>
+                      {toolLabel(step.tool)}
+                    </span>
+                  {/each}
+                  {#if message.episode && message.rating !== 'asking'}
+                    <span class="rate">
+                      <button
+                        type="button"
+                        aria-pressed={message.rating === 'good'}
+                        title={t('assistant.good')}
+                        aria-label={t('assistant.good')}
+                        onclick={() => rate(message, true)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M7 11v9H4v-9z M7 11l4-8a2.5 2.5 0 0 1 2.5 2.5V9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={message.rating === 'bad'}
+                        title={t('assistant.bad')}
+                        aria-label={t('assistant.bad')}
+                        onclick={() => (message.rating = 'asking')}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true" class="is-down">
+                          <path d="M7 11v9H4v-9z M7 11l4-8a2.5 2.5 0 0 1 2.5 2.5V9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7" />
+                        </svg>
+                      </button>
+                    </span>
+                    {#if message.rating}
+                      <span class="muted learned" role="status">
+                        {t(message.rating === 'good' ? 'assistant.learned.good' : 'assistant.learned.bad')}
+                      </span>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
+              {#if message.rating === 'asking'}
+                <form
+                  class="correct"
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    void rate(message, false, correction);
+                  }}
+                >
+                  <label>
+                    {t('assistant.correct')}
+                    <input
+                      bind:value={correction}
+                      maxlength="300"
+                      placeholder={t('assistant.correct.placeholder')}
+                    />
+                  </label>
+                  <div class="card__buttons">
+                    <Button variant="solid" type="submit" disabled={correction.trim() === ''}>
+                      {t('assistant.correct.save')}
+                    </Button>
+                    <Button onclick={() => rate(message, false)}>{t('assistant.correct.skip')}</Button>
+                  </div>
+                </form>
+              {/if}
+            </div>
+          {/each}
+          {#if busy}
+            <div class="thinking" role="status">
+              <!-- Слой за слоем, как печать: помощник строит ответ. -->
+              <span class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              {status.phase === 'starting' ? t('assistant.setup.starting') : t('assistant.thinking')}
+            </div>
+          {/if}
+        </div>
+
+        {#if error}
+          <p class="error" role="alert">{error}</p>
         {/if}
-        {#if busy}
-          <p class="muted">
-            {status.phase === 'starting' ? t('assistant.setup.starting') : t('assistant.thinking')}
-          </p>
-        {/if}
-      </div>
-      {#if error}
-        <p class="error" role="alert">{error}</p>
-      {/if}
-      <form
-        class="chat__input"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
-        <textarea
-          bind:value={draft}
-          rows="2"
-          maxlength="4000"
-          placeholder={t('assistant.placeholder')}
-          onkeydown={onKey}
-          aria-label={t('assistant.placeholder')}
-        ></textarea>
-        {#if status.voice_installed}
-          <button
-            type="button"
-            class="mic"
-            class:is-on={listening === 'recording'}
-            disabled={busy || listening === 'recognizing'}
-            title={t('assistant.voice.hold')}
-            aria-label={t('assistant.voice.hold')}
-            onpointerdown={() => void startVoice()}
-            onpointerup={() => void stopVoice()}
-            onpointerleave={() => void stopVoice()}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" />
-            </svg>
-          </button>
-        {/if}
-        <Button variant="solid" type="submit" disabled={busy || draft.trim() === ''}>
-          {t('assistant.send')}
-        </Button>
-      </form>
-    </section>
+        <form
+          class="chat__input"
+          class:is-listening={listening === 'recording'}
+          onsubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          {#if listening === 'recording' || listening === 'recognizing'}
+            <div class="listening" role="status">
+              <span class="wave" class:is-still={listening === 'recognizing'} aria-hidden="true">
+                {#each [0, 1, 2, 3, 4, 5, 6] as bar (bar)}<i style:--i={bar}></i>{/each}
+              </span>
+              {t(listening === 'recording' ? 'assistant.voice.recording' : 'assistant.voice.recognizing')}
+            </div>
+          {:else}
+            <textarea
+              bind:value={draft}
+              rows="2"
+              maxlength="4000"
+              placeholder={t('assistant.placeholder')}
+              onkeydown={onKey}
+              aria-label={t('assistant.placeholder')}
+            ></textarea>
+          {/if}
+          {#if voiceReady}
+            <button
+              type="button"
+              class="mic"
+              class:is-on={listening === 'recording'}
+              disabled={busy || listening === 'recognizing'}
+              title={t('assistant.voice.hold')}
+              aria-label={t('assistant.voice.hold')}
+              onpointerdown={() => void startVoice()}
+              onpointerup={() => void stopVoice()}
+              onpointerleave={() => void stopVoice()}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" />
+              </svg>
+            </button>
+          {/if}
+          {#if busy}
+            <Button onclick={() => answering?.abort()}>{t('assistant.stop')}</Button>
+          {:else}
+            <Button variant="solid" type="submit" disabled={draft.trim() === ''}>
+              {t('assistant.send')}
+            </Button>
+          {/if}
+        </form>
+      </section>
+    {/if}
     <MemoryPanel version={memoryVersion} />
   {/if}
 </div>
@@ -405,95 +551,161 @@
   }
 
   .surface {
+    padding: 18px 20px;
     background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
+    border: var(--pp-card-border);
     border-radius: var(--pp-radius-lg);
-    padding: 20px;
+    box-shadow: var(--pp-shadow);
   }
 
   .setup {
     display: grid;
     gap: 12px;
-    max-width: 560px;
   }
 
-  .setup h2 {
+  h2 {
     margin: 0;
     font-size: 1.1rem;
-  }
-
-  .models {
-    display: grid;
-    gap: 8px;
-  }
-
-  .model {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius);
-    cursor: pointer;
-  }
-
-  .model.is-selected {
-    border-color: var(--pp-accent);
-  }
-
-  .model__name {
-    font-weight: 600;
-  }
-
-  .badge {
-    margin-left: auto;
-    font-size: 0.75rem;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--pp-accent);
-    color: var(--pp-accent-ink);
-  }
-
-  progress {
-    width: 100%;
   }
 
   .chat {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 12px;
-    min-height: 420px;
+    gap: 14px;
+    min-height: 460px;
   }
 
   .chat__bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 8px 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--pp-line);
+  }
+
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+  }
+
+  select {
+    max-width: 190px;
+    padding: 7px 8px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-sm);
+    background: var(--pp-surface-2);
+    color: var(--pp-ink);
+    font: inherit;
+    font-weight: 600;
+  }
+
+  option,
+  optgroup {
+    background: var(--pp-surface);
+    color: var(--pp-ink);
+  }
+
+  .think {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .think input {
+    accent-color: var(--pp-accent);
   }
 
   .spacer {
     flex: 1;
   }
 
+  .drawer {
+    max-height: 46vh;
+    overflow-y: auto;
+    animation: rise 320ms var(--pp-ease-out) both;
+  }
+
   .chat__log {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 10px;
-    overflow-y: auto;
+    gap: 12px;
+    min-height: 220px;
     max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  /* Одно движение на весь чат: короткий подъём с проявлением, без отскоков. */
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+
+  .welcome {
+    display: grid;
+    gap: 16px;
+    margin: auto;
+    max-width: 620px;
+    text-align: center;
+    animation: rise 420ms var(--pp-ease-out) both;
+  }
+
+  .welcome h2 {
+    font-family: var(--pp-font-display);
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: var(--pp-title-weight);
+    letter-spacing: var(--pp-title-tracking);
+  }
+
+  .examples {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .example {
+    padding: 9px 14px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-surface-2);
+    color: var(--pp-ink);
+    animation: rise 420ms var(--pp-ease-out) both;
+    animation-delay: calc(80ms + var(--i) * 60ms);
+    transition:
+      background var(--pp-transition),
+      color var(--pp-transition),
+      border-color var(--pp-transition);
+  }
+
+  .example:hover:not(:disabled) {
+    background: var(--pp-accent);
+    border-color: var(--pp-accent);
+    color: var(--pp-accent-ink);
   }
 
   .msg {
-    max-width: 78%;
-    padding: 10px 14px;
+    max-width: min(78%, 68ch);
+    align-self: flex-start;
+    padding: 11px 15px;
     border-radius: var(--pp-radius-lg);
+    border-bottom-left-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
+    animation: rise 320ms var(--pp-ease-out) both;
   }
 
   .msg[data-role='user'] {
     align-self: flex-end;
+    border-radius: var(--pp-radius-lg);
+    border-bottom-right-radius: var(--pp-radius-sm);
     background: var(--pp-accent);
     color: var(--pp-accent-ink);
   }
@@ -501,31 +713,129 @@
   .msg p {
     margin: 0;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+
+  .word.is-bold {
+    font-weight: 650;
+  }
+
+  @keyframes word-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .is-fresh .word {
+    animation: word-in 260ms var(--pp-ease-out) both;
+    animation-delay: calc(var(--i) * 12ms);
   }
 
   .steps {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 6px;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
   }
 
   .step {
-    font-size: 0.72rem;
     padding: 1px 8px;
+    border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    border: 1px solid var(--pp-line);
-    opacity: 0.8;
+    font-size: 0.72rem;
+    animation: rise 320ms var(--pp-ease-out) both;
+    animation-delay: calc(120ms + var(--i) * 60ms);
   }
 
-  .card {
+  .step.is-failed {
+    text-decoration: line-through;
+  }
+
+  .rate {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .rate button {
     display: grid;
-    gap: 8px;
-    margin-top: 8px;
-    padding: 10px 12px;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    color: var(--pp-ink-muted);
+    transition:
+      background var(--pp-transition),
+      color var(--pp-transition),
+      transform var(--pp-motion-press) var(--pp-ease);
+  }
+
+  .rate button:hover {
+    background: var(--pp-line);
+    color: var(--pp-ink);
+  }
+
+  .rate button:active {
+    transform: scale(0.92);
+  }
+
+  .rate button[aria-pressed='true'] {
+    background: var(--pp-accent);
+    color: var(--pp-accent-ink);
+  }
+
+  .rate svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+
+  .rate .is-down {
+    transform: rotate(180deg);
+  }
+
+  .learned {
+    font-size: 0.78rem;
+    animation: word-in 260ms var(--pp-ease-out) both;
+  }
+
+  .card,
+  .correct {
+    display: grid;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 12px 14px;
     border: 1px solid var(--pp-accent);
     border-radius: var(--pp-radius);
     background: var(--pp-surface);
+    color: var(--pp-ink);
+    animation: rise 320ms var(--pp-ease-out) 120ms both;
+    transition: border-color var(--pp-transition);
+  }
+
+  .correct {
+    border-color: var(--pp-line-strong);
+    animation-delay: 0ms;
+  }
+
+  .correct label {
+    display: grid;
+    gap: 6px;
+    font-size: 0.85rem;
+  }
+
+  .correct input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-sm);
+    background: var(--pp-bg);
+    color: inherit;
+    font: inherit;
   }
 
   .card[data-state='done'],
@@ -535,7 +845,6 @@
 
   .card[data-state='failed'] .muted {
     color: var(--pp-danger);
-    opacity: 1;
   }
 
   .card__summary {
@@ -544,29 +853,147 @@
 
   .card__buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
-  .step.is-failed {
-    text-decoration: line-through;
+  .thinking,
+  .listening {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--pp-ink-muted);
+    animation: rise 320ms var(--pp-ease-out) both;
   }
 
-  .recording {
-    margin: 0;
-    color: var(--pp-danger);
-    font-weight: 600;
+  .layers {
+    display: grid;
+    gap: 3px;
+    width: 26px;
+  }
+
+  .layers i {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--pp-accent);
+    transform-origin: left;
+    animation: layer 1.8s var(--pp-ease-out) infinite both;
+  }
+
+  .layers i:nth-child(4) {
+    animation-delay: 0ms;
+  }
+
+  .layers i:nth-child(3) {
+    animation-delay: 180ms;
+    transform-origin: right;
+  }
+
+  .layers i:nth-child(2) {
+    animation-delay: 360ms;
+  }
+
+  .layers i:nth-child(1) {
+    animation-delay: 540ms;
+    transform-origin: right;
+  }
+
+  @keyframes layer {
+    0% {
+      transform: scaleX(0);
+    }
+    35%,
+    70% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+  }
+
+  .chat__input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-lg);
+    background: var(--pp-bg);
+    transition: border-color var(--pp-transition);
+  }
+
+  .chat__input:focus-within {
+    border-color: var(--pp-accent);
+  }
+
+  .chat__input.is-listening {
+    border-color: var(--pp-danger);
+  }
+
+  textarea {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    resize: none;
+  }
+
+  textarea:focus {
+    outline: none;
+  }
+
+  .listening {
+    flex: 1;
+    min-height: 48px;
+    padding-inline: 8px;
+  }
+
+  .wave {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 26px;
+  }
+
+  .wave i {
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--pp-danger);
+    animation: wave 900ms ease-in-out infinite alternate;
+    animation-delay: calc(var(--i) * -170ms);
+  }
+
+  .wave.is-still i {
+    background: var(--pp-ink-muted);
+    animation-duration: 2.4s;
+  }
+
+  @keyframes wave {
+    from {
+      transform: scaleY(0.2);
+    }
+    to {
+      transform: scaleY(1);
+    }
   }
 
   .mic {
+    position: relative;
     display: grid;
+    flex: none;
     place-items: center;
     width: 40px;
     height: 40px;
+    border: 1px solid var(--pp-line-strong);
     border-radius: 999px;
-    border: 1px solid var(--pp-line);
-    background: transparent;
     color: inherit;
-    cursor: pointer;
+    touch-action: none;
   }
 
   .mic svg {
@@ -583,43 +1010,43 @@
     color: var(--pp-danger);
   }
 
+  .mic.is-on::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border: 1px solid var(--pp-danger);
+    border-radius: inherit;
+    animation: ring 1.4s var(--pp-ease-out) infinite;
+  }
+
+  @keyframes ring {
+    to {
+      opacity: 0;
+      transform: scale(1.6);
+    }
+  }
+
   .mic:disabled {
     opacity: 0.5;
-    cursor: default;
-  }
-
-  .chat__input {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-  }
-
-  textarea {
-    flex: 1;
-    resize: vertical;
-    font: inherit;
-    padding: 10px 12px;
-    border-radius: var(--pp-radius);
-    border: 1px solid var(--pp-line);
-    background: transparent;
-    color: inherit;
   }
 
   .muted {
-    opacity: 0.7;
     margin: 0;
-  }
-
-  .empty {
-    max-width: 60ch;
+    color: var(--pp-ink-muted);
   }
 
   .error {
-    color: var(--pp-danger);
     margin: 0;
+    color: var(--pp-danger);
   }
 
   .note {
-    opacity: 0.8;
+    color: var(--pp-ink-muted);
+  }
+
+  @media (max-width: 700px) {
+    .msg {
+      max-width: 92%;
+    }
   }
 </style>

@@ -135,6 +135,7 @@ async fn run(harness: &Harness, question: &str) -> Result<agent::ChatReply, Assi
         &harness.endpoint,
         &ask(question),
         &harness.context,
+        false,
     )
     .await
 }
@@ -527,4 +528,128 @@ async fn lab_is_searched_and_notes_are_only_proposed() {
         .expect("content")
         .to_owned();
     assert!(hint.contains("Кронштейн"), "{hint}");
+}
+
+#[tokio::test]
+async fn correction_teaches_and_approval_reinforces() {
+    use pp_store::memory;
+    let harness = harness(vec![text("Ок."), text("Ок."), text("Ок.")]).await;
+    let pool = &harness.context.pool;
+    let wrong = memory::record(pool, "какой стол для PETG", &[], "60", &[])
+        .await
+        .expect("record");
+    assert!(
+        memory::rate(pool, wrong, false, Some("у меня 80, пластина гладкая"))
+            .await
+            .expect("rate")
+    );
+    let good = memory::record(
+        pool,
+        "сколько ушло PLA",
+        &["get_filament_usage".into()],
+        "250 г",
+        &[],
+    )
+    .await
+    .expect("record");
+    memory::rate(pool, good, true, None).await.expect("rate");
+
+    run(&harness, "какой ставить стол для PETG?")
+        .await
+        .expect("reply");
+    run(&harness, "сколько ушло PLA за неделю?")
+        .await
+        .expect("reply");
+    run(&harness, "привет").await.expect("reply");
+    let fake = harness.fake.lock().expect("lock");
+    assert!(system_prompt(&fake, 0).contains("у меня 80, пластина гладкая"));
+    let usage = system_prompt(&fake, 1);
+    // Устаревшее число из старого ответа к модели не попадает.
+    assert!(usage.contains("Помогло: get_filament_usage") && !usage.contains("250 г"));
+    assert!(!system_prompt(&fake, 2).contains("Твой опыт"));
+}
+
+#[tokio::test]
+async fn assistant_learns_by_itself_and_drops_harmful_conclusions() {
+    use pp_store::memory;
+    let harness = harness(vec![text(
+        r#"{"lessons": ["Пользователь сушит PETG 6 часов", "  "]}"#,
+    )])
+    .await;
+    let pool = &harness.context.pool;
+    let reflect = || async {
+        agent::reflect(
+            &reqwest::Client::new(),
+            &harness.endpoint,
+            &ask("PETG я всегда сушу 6 часов"),
+            &harness.context,
+        )
+        .await
+        .expect("reflect")
+    };
+    assert_eq!(reflect().await, 1);
+    // Модель ответила не по форме: ничего не выучено и ничего не сломалось.
+    harness
+        .fake
+        .lock()
+        .expect("lock")
+        .replies
+        .push_back(text("не JSON"));
+    assert_eq!(reflect().await, 0);
+
+    memory::add(pool, "Факт пользователя").await.expect("add");
+    let facts = memory::list(pool).await.expect("list");
+    assert!(!facts[0].learned && facts[1].learned);
+    let ids: Vec<i64> = facts.iter().map(|fact| fact.id).collect();
+    for _ in 0..2 {
+        let id = memory::record(pool, "вопрос", &[], "ответ", &ids)
+            .await
+            .expect("record");
+        memory::rate(pool, id, false, None).await.expect("rate");
+        // Повторная такая же оценка не считается дважды.
+        memory::rate(pool, id, false, None).await.expect("rate");
+    }
+    let left = memory::list(pool).await.expect("list");
+    assert_eq!(
+        left.len(),
+        1,
+        "свой вредный вывод забыт, записанное пользователем — нет"
+    );
+    assert_eq!(
+        (left[0].text.as_str(), left[0].score),
+        ("Факт пользователя", -2)
+    );
+}
+
+#[tokio::test]
+async fn long_history_is_trimmed_to_the_latest_turns() {
+    let harness = harness(vec![text("Ок.")]).await;
+    let mut history: Vec<ChatTurn> = (0..10)
+        .map(|index| ChatTurn {
+            role: if index % 2 == 0 {
+                Role::User
+            } else {
+                Role::Assistant
+            },
+            content: format!("{index}{}", "я".repeat(3_000)),
+        })
+        .collect();
+    history.extend(ask("последний"));
+    agent::converse(
+        &reqwest::Client::new(),
+        &harness.endpoint,
+        &history,
+        &harness.context,
+        true,
+    )
+    .await
+    .expect("reply");
+    let fake = harness.fake.lock().expect("lock");
+    let messages = fake.requests[0]["messages"].as_array().expect("messages");
+    assert_eq!(messages.len(), 1 + 4);
+    assert_eq!(messages[4]["content"], "последний");
+    assert_eq!(
+        fake.requests[0]["chat_template_kwargs"]["enable_thinking"],
+        true
+    );
 }

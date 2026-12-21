@@ -42,16 +42,17 @@ pub(crate) async fn status(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct InstallRequest {
+pub(crate) struct ModelRequest {
     model: String,
 }
 
 pub(crate) async fn install(
     State(state): State<ApiState>,
-    input: Result<Json<InstallRequest>, axum::extract::rejection::JsonRejection>,
+    input: Result<Json<ModelRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     service(&state)?
         .install(&body(input)?.model)
+        .await
         .map_err(error)?;
     Ok(StatusCode::ACCEPTED)
 }
@@ -61,6 +62,8 @@ pub(crate) async fn install(
 pub(crate) struct ChatRequest {
     model: String,
     messages: Vec<ChatTurn>,
+    #[serde(default)]
+    think: bool,
 }
 
 pub(crate) async fn chat(
@@ -69,7 +72,7 @@ pub(crate) async fn chat(
 ) -> Result<Json<ChatReply>, ApiError> {
     let request = body(input)?;
     service(&state)?
-        .chat(&request.model, &request.messages)
+        .chat(&request.model, &request.messages, request.think)
         .await
         .map(Json)
         .map_err(error)
@@ -99,9 +102,74 @@ pub(crate) async fn confirm(
     Ok(Json(serde_json::json!({ "message": message })))
 }
 
-pub(crate) async fn install_voice(State(state): State<ApiState>) -> Result<StatusCode, ApiError> {
-    service(&state)?.install_voice().map_err(error)?;
-    Ok(StatusCode::ACCEPTED)
+pub(crate) async fn select(
+    State(state): State<ApiState>,
+    input: Result<Json<ModelRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .select(&body(input)?.model)
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn remove_model(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?.remove(&id).await.map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SearchRequest {
+    folder: Option<String>,
+}
+
+pub(crate) async fn search(
+    State(state): State<ApiState>,
+    input: Result<Json<SearchRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let found = service(&state)?
+        .search(body(input)?.folder.as_deref())
+        .await
+        .map_err(error)?;
+    Ok(Json(serde_json::json!({ "found": found })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FeedbackRequest {
+    good: bool,
+    correction: Option<String>,
+}
+
+pub(crate) async fn feedback(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    input: Result<Json<FeedbackRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let request = body(input)?;
+    service(&state)?
+        .feedback(id, request.good, request.correction.as_deref())
+        .await
+        .map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn experience(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<pp_service::assistant::Episode>>, ApiError> {
+    Ok(Json(service(&state)?.experience().await.map_err(error)?))
+}
+
+pub(crate) async fn forget_episode(
+    State(state): State<ApiState>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?.forget_episode(id).await.map_err(error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) async fn transcribe(
