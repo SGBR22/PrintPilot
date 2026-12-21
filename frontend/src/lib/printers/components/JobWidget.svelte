@@ -228,14 +228,16 @@
 
   .job__stats {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--pp-space-2);
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 4px var(--pp-space-2);
     margin: 0;
   }
 
   .job__stats div {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    white-space: nowrap;
   }
 
   .job__stats dt {

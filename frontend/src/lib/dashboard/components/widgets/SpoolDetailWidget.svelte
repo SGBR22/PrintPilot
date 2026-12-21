@@ -127,24 +127,6 @@
       </div>
     </div>
   {/if}
-
-  <div class="pp-widget__strip" data-state={offline ? 'alert' : low && spool ? 'alert' : 'ok'}>
-    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{spool ? materialLabel(spool.material) : t('kicker.spool')}</span>
-    <span class="pp-widget__strip-value">
-      {#if spool}
-        {formatPercentValue(spool.remaining_percent, locale)}% · {formatNumber(
-          spool.nominal_weight_g,
-          locale,
-        )}
-        {t('unit.grams')}
-      {:else if missing}
-        {t('dashboard.widget.spool.missing')}
-      {:else}
-        {t('dashboard.widget.spool.none')}
-      {/if}
-    </span>
-  </div>
 </div>
 
 <style>

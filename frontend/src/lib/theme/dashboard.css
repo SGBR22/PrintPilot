@@ -365,57 +365,11 @@
   gap: 10px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 14px 0;
+  padding: 12px 14px;
   overflow: hidden;
   /* Содержимое подстраивается под фактическую ширину карточки, а не только
      под число колонок: в узком окне одна колонка заметно уже. */
   container-type: inline-size;
-}
-
-/* Служебная строка внизу модуля: техническая подпись состояния. */
-.pp-widget__strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  margin-top: auto;
-  margin-inline: -14px;
-  padding: 7px 14px 8px;
-  border-top: 1px solid var(--pp-line);
-  font-family: var(--pp-label-font);
-  font-size: var(--pp-label-size);
-  letter-spacing: var(--pp-label-tracking);
-  text-transform: var(--pp-label-transform);
-  color: var(--pp-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pp-widget__strip-dot {
-  width: 4px;
-  height: 4px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--pp-ink-muted);
-}
-
-.pp-widget__strip[data-state='alert'] .pp-widget__strip-dot {
-  background: var(--pp-danger);
-  animation: dot-pulse 1.8s var(--pp-ease) infinite;
-}
-
-@keyframes dot-pulse {
-  50% {
-    opacity: 0.25;
-  }
-}
-
-.pp-widget__strip-value {
-  margin-left: auto;
-  color: var(--pp-ink-soft);
-  text-transform: none;
-  letter-spacing: 0.05em;
 }
 
 .pp-widget__resize {

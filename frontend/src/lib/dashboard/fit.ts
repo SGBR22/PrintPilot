@@ -24,3 +24,11 @@ export function fitSlice<T>(items: readonly T[], fit: number): { shown: T[]; hid
   const shown = items.length > fit ? items.slice(0, Math.max(1, fit - 1)) : items.slice();
   return { shown, hidden: items.length - shown.length };
 }
+
+/** Ширина под содержимое: `clientWidth` включает поля, и доска вылезала за край. */
+export function contentWidth(element: HTMLElement | null): number {
+  if (!element) return window.innerWidth;
+  const style = getComputedStyle(element);
+  const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+  return element.clientWidth - padding;
+}

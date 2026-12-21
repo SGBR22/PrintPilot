@@ -47,14 +47,6 @@
       {/if}
     </span>
   </button>
-
-  <div class="pp-widget__strip">
-    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{t('dashboard.widget.stock.spools')}</span>
-    <span class="pp-widget__strip-value">
-      <AnimatedNumber value={spoolsState.summary.count} format={asCount} />
-    </span>
-  </div>
 </div>
 
 <style>

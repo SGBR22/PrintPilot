@@ -11,6 +11,7 @@
 
   import type { LocaleCode, MaterialType } from '$lib/api/types';
   import { materialBreakdown } from '$lib/dashboard/data';
+  import { fitSlice, observeFit } from '$lib/dashboard/fit';
   import type { ContentDensity } from '$lib/dashboard/grid';
   import { formatNumber, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
@@ -31,9 +32,10 @@
   const slices = $derived(materialBreakdown(spoolsState.items));
   const offline = $derived(spoolsState.status === 'error');
   const loading = $derived(spoolsState.status === 'loading' && !spoolsState.loaded);
-  const visible = $derived(
-    slices.slice(0, density === 'wide' ? 6 : density === 'compact' ? 3 : 5),
-  );
+  let list = $state<HTMLElement | null>(null);
+  let fit = $state(3);
+  $effect(() => (list ? observeFit(list, (count) => (fit = count)) : undefined));
+  const legend = $derived(fitSlice(slices, fit));
   const totalRemaining = $derived(
     spoolsState.items.reduce((sum, spool) => sum + spool.remaining_weight_g, 0),
   );
@@ -88,8 +90,8 @@
       {/each}
     </div>
 
-    <ul class="split__legend">
-      {#each visible as slice, index (slice.material)}
+    <ul class="split__legend" bind:this={list}>
+      {#each legend.shown as slice, index (slice.material)}
         <li
           class:is-hovered={hovered === slice.material}
           onmouseenter={() => (hovered = slice.material)}
@@ -104,6 +106,9 @@
           <span class="pp-w-value split__share">{formatPercent(slice.share, locale)}</span>
         </li>
       {/each}
+      {#if legend.hidden > 0}
+        <li class="split__more">{t('dashboard.widget.lowStock.more', { count: legend.hidden })}</li>
+      {/if}
     </ul>
 
     {#if density !== 'compact'}
@@ -115,14 +120,6 @@
       </div>
     {/if}
   {/if}
-
-  <div class="pp-widget__strip" data-state={hovered ? 'alert' : 'ok'}>
-    <span class="pp-widget__strip-dot" aria-hidden="true"></span>
-    <span>{t('dashboard.widget.breakdown.total')}</span>
-    <span class="pp-widget__strip-value">
-      {formatNumber(totalRemaining, locale)} {t('unit.grams')}
-    </span>
-  </div>
 </div>
 
 <style>
@@ -174,6 +171,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
+    flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
   }
@@ -186,6 +184,12 @@
     padding: 1px 0;
     transition: background var(--pp-motion-fast) var(--pp-ease),
       box-shadow var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  .split__legend li.split__more {
+    display: block;
+    font-size: 11px;
+    color: var(--pp-ink-muted);
   }
 
   .split__legend li.is-hovered {

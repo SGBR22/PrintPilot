@@ -60,6 +60,7 @@
     letter-spacing: var(--pp-label-tracking);
     text-transform: var(--pp-label-transform);
     color: var(--pp-ink-muted);
+    overflow-wrap: anywhere;
   }
 
   dd {

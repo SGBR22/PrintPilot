@@ -30,7 +30,7 @@
    * и шаги агента.
    */
 
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
 
   import { navigate } from '$app/router.svelte';
   import type { RouteId } from '$app/router';
@@ -156,8 +156,12 @@
         if (action.kind === 'navigate') navigate(action.screen as RouteId);
       }
     } catch (cause) {
-      if (!current.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
-      else if (chat.messages.length > 0) error = t('assistant.stopped');
+      // Ответа нет: вопрос возвращается в поле, чтобы поправить и отправить снова.
+      if (chat.messages.length > 0) {
+        chat.messages.pop();
+        draft ||= text;
+        if (!current.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
+      }
     } finally {
       busy = false;
       answering = null;
@@ -258,11 +262,6 @@
     return label === key ? tool : label;
   }
 
-  // Панель моделей сама закрывается, когда скачанная модель готова.
-  $effect(() => {
-    if (model) untrack(() => (showModels = false));
-  });
-
   onMount(() => {
     void refresh().then(async () => {
       await scrollDown();
@@ -346,7 +345,9 @@
           </label>
           <span class="spacer"></span>
           <Button onclick={() => (showModels = !showModels)}>{t('assistant.models')}</Button>
-          <Button onclick={unload} disabled={busy || !status.running}>{t('assistant.unload')}</Button>
+          {#if status.running}
+            <Button onclick={unload} disabled={busy}>{t('assistant.unload')}</Button>
+          {/if}
           <Button onclick={clearChat} disabled={chat.messages.length === 0}>{t('assistant.clear')}</Button>
         </div>
 
