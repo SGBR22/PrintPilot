@@ -25,6 +25,11 @@
     sumi: 'palette.sumi.name',
     toon: 'palette.toon.name',
     hideout: 'palette.hideout.name',
+    horizon: 'palette.horizon.name',
+    abyss: 'palette.abyss.name',
+    rain: 'palette.rain.name',
+    polar: 'palette.polar.name',
+    caliber: 'palette.caliber.name',
   } as const;
   const DESC_KEYS = {
     atlas: 'palette.atlas.desc',
@@ -38,6 +43,11 @@
     sumi: 'palette.sumi.desc',
     toon: 'palette.toon.desc',
     hideout: 'palette.hideout.desc',
+    horizon: 'palette.horizon.desc',
+    abyss: 'palette.abyss.desc',
+    rain: 'palette.rain.desc',
+    polar: 'palette.polar.desc',
+    caliber: 'palette.caliber.desc',
   } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);

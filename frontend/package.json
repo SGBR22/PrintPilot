@@ -29,7 +29,11 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/jura": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/playfair-display": "^5.3.1",
+    "@fontsource-variable/raleway": "^5.3.1",
     "@fontsource-variable/shantell-sans": "^5.3.1",
     "@fontsource-variable/tektur": "^5.3.1"
   }

@@ -53,6 +53,16 @@ const PALETTES = {
   'toon/dark': { ...block("[data-palette='toon']"), ...block("[data-palette='toon'][data-theme='dark']") },
   'hideout/light': block("[data-palette='hideout']"),
   'hideout/dark': { ...block("[data-palette='hideout']"), ...block("[data-palette='hideout'][data-theme='dark']") },
+  'horizon/light': block("[data-palette='horizon']"),
+  'horizon/dark': { ...block("[data-palette='horizon']"), ...block("[data-palette='horizon'][data-theme='dark']") },
+  'abyss/light': block("[data-palette='abyss']"),
+  'abyss/dark': { ...block("[data-palette='abyss']"), ...block("[data-palette='abyss'][data-theme='dark']") },
+  'rain/light': block("[data-palette='rain']"),
+  'rain/dark': { ...block("[data-palette='rain']"), ...block("[data-palette='rain'][data-theme='dark']") },
+  'polar/light': block("[data-palette='polar']"),
+  'polar/dark': { ...block("[data-palette='polar']"), ...block("[data-palette='polar'][data-theme='dark']") },
+  'caliber/light': block("[data-palette='caliber']"),
+  'caliber/dark': { ...block("[data-palette='caliber']"), ...block("[data-palette='caliber'][data-theme='dark']") },
 } as const;
 
 function channel(value: number): number {

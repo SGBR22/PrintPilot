@@ -1,0 +1,201 @@
+/**
+ * Полноэкранный фрагментный шейдер для кинематографичных палитр.
+ *
+ * Без фокуса окна кадр замирает, при уменьшенном движении рисуется один раз.
+ * Если видеокарта не успевает, внутреннее разрешение снижается само.
+ */
+import { prefersReducedMotion } from '$lib/ui/motion';
+
+const FPS = 30;
+const MIN_SCALE = 0.3;
+const WIPE_W = 240;
+const WIPE_H = 150;
+
+const HEAD = `#version 300 es
+precision highp float;precision highp int;
+out vec4 o;
+uniform float T,dark,busy;uniform vec2 R,M;uniform sampler2D t0,t1,wipe;
+float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
+float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.7;a*=.5;}return s;}
+vec3 aces(vec3 c){return clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);}
+`;
+
+export interface Scene {
+  frag: string;
+  scale: number;
+  /** Картинки t0 и t1. */
+  textures?: readonly string[];
+  /** Запотевшее стекло, которое протирает курсор. */
+  wipe?: boolean;
+}
+
+export interface Inputs {
+  dark: () => boolean;
+  busy: () => boolean;
+}
+
+/** Запускает сцену и возвращает функцию остановки. */
+export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs): () => void {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+  if (!gl) return () => {}; // без WebGL остаётся фон палитры
+
+  const program = gl.createProgram();
+  const shaders = (
+    [
+      [
+        gl.VERTEX_SHADER,
+        '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1),0,1);}',
+      ],
+      [gl.FRAGMENT_SHADER, HEAD + scene.frag],
+    ] as const
+  ).map(([type, source]) => {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    return shader;
+  });
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.error('Сцена палитры не собралась', gl.getShaderInfoLog(shaders[1]!));
+    return () => {};
+  }
+  gl.useProgram(program);
+  const at = (name: string) => gl.getUniformLocation(program, name);
+  const u = { T: at('T'), R: at('R'), M: at('M'), dark: at('dark'), busy: at('busy') };
+
+  let stopped = false;
+  let scale = scene.scale;
+  let raf = 0;
+  let last = 0;
+  let slow = 0;
+  let time = 40;
+  const pointer = { x: 0.6, y: 0.5 };
+  const target = { ...pointer };
+  let busy = inputs.busy() ? 1 : 0;
+
+  function texture(unit: number): WebGLTexture {
+    const tex = gl!.createTexture();
+    gl!.activeTexture(gl!.TEXTURE0 + unit);
+    gl!.bindTexture(gl!.TEXTURE_2D, tex);
+    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, 1, 1, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, new Uint8Array(4));
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.MIRRORED_REPEAT);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
+    return tex;
+  }
+
+  scene.textures?.forEach((url, unit) => {
+    gl.uniform1i(at(`t${unit}`), unit);
+    texture(unit);
+    const image = new Image();
+    image.onload = () => {
+      if (stopped) return;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      draw();
+    };
+    image.src = url;
+  });
+
+  const wipe = scene.wipe ? document.createElement('canvas').getContext('2d') : null;
+  let trace: { x: number; y: number } | null = null;
+  if (wipe) {
+    wipe.canvas.width = WIPE_W;
+    wipe.canvas.height = WIPE_H;
+    wipe.fillRect(0, 0, WIPE_W, WIPE_H);
+    wipe.lineCap = 'round';
+    gl.uniform1i(at('wipe'), 2);
+    texture(2);
+  }
+
+  function draw(): void {
+    const w = Math.max(1, Math.round(window.innerWidth * scale));
+    const h = Math.max(1, Math.round(window.innerHeight * scale));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl!.viewport(0, 0, w, h);
+    }
+    if (wipe) {
+      gl!.activeTexture(gl!.TEXTURE2);
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, wipe.canvas);
+    }
+    gl!.uniform1f(u.T, time);
+    gl!.uniform2f(u.R, w, h);
+    gl!.uniform2f(u.M, pointer.x, pointer.y);
+    gl!.uniform1f(u.dark, inputs.dark() ? 1 : 0);
+    gl!.uniform1f(u.busy, busy);
+    gl!.drawArrays(gl!.TRIANGLES, 0, 3);
+  }
+
+  function tick(now: number): void {
+    raf = requestAnimationFrame(tick);
+    const dt = now - last;
+    if (dt < 1000 / FPS - 3) return;
+    last = now;
+    // Двенадцать кадров подряд заметно ниже цели — уменьшаем разрешение.
+    // Паузы длиннее 400 мс — это придержанное системой окно, а не видеокарта.
+    slow = dt > 1600 / FPS && dt < 400 ? slow + 1 : 0;
+    if (slow > 12 && scale > MIN_SCALE) {
+      scale = Math.max(MIN_SCALE, scale * 0.75);
+      slow = 0;
+    }
+    time += Math.min(dt, 100) / 1000;
+    pointer.x += (target.x - pointer.x) * 0.07;
+    pointer.y += (target.y - pointer.y) * 0.07;
+    busy += ((inputs.busy() ? 1 : 0) - busy) * 0.03;
+    if (wipe) {
+      wipe.fillStyle = 'rgb(0 0 0 / 0.012)';
+      wipe.fillRect(0, 0, WIPE_W, WIPE_H);
+    }
+    draw();
+  }
+
+  function sync(): void {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    if (prefersReducedMotion() || !document.hasFocus()) draw();
+    else raf = requestAnimationFrame(tick);
+  }
+
+  function onMove(event: PointerEvent): void {
+    target.x = event.clientX / window.innerWidth;
+    target.y = event.clientY / window.innerHeight;
+    if (!wipe || !raf) return;
+    const to = { x: target.x * WIPE_W, y: target.y * WIPE_H };
+    wipe.strokeStyle = 'rgb(255 255 255 / 0.5)';
+    wipe.lineWidth = 13;
+    wipe.beginPath();
+    wipe.moveTo((trace ?? to).x, (trace ?? to).y);
+    wipe.lineTo(to.x, to.y);
+    wipe.stroke();
+    trace = to;
+  }
+
+  // Смена темы и настройки движения приходит атрибутами корня.
+  const watcher = new MutationObserver(sync);
+  watcher.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-motion'] });
+  window.addEventListener('pointermove', onMove, { passive: true, capture: true });
+  window.addEventListener('focus', sync);
+  window.addEventListener('blur', sync);
+  window.addEventListener('resize', draw);
+  sync();
+
+  return () => {
+    stopped = true;
+    cancelAnimationFrame(raf);
+    watcher.disconnect();
+    window.removeEventListener('pointermove', onMove, { capture: true });
+    window.removeEventListener('focus', sync);
+    window.removeEventListener('blur', sync);
+    window.removeEventListener('resize', draw);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+}

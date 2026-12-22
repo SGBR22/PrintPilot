@@ -167,6 +167,16 @@ pub enum Palette {
     Toon,
     /// «Убежище»: подвал в духе Escape from Tarkov, фонарик за курсором.
     Hideout,
+    /// Чёрная дыра с живым аккреционным диском.
+    Horizon,
+    /// Толща океана с медузами.
+    Abyss,
+    /// Запотевшее окно под дождём.
+    Rain,
+    /// Северное сияние над горным озером.
+    Polar,
+    /// Механизм наручных часов.
+    Caliber,
 }
 
 impl Palette {
@@ -185,6 +195,11 @@ impl Palette {
             Self::Sumi => "sumi",
             Self::Toon => "toon",
             Self::Hideout => "hideout",
+            Self::Horizon => "horizon",
+            Self::Abyss => "abyss",
+            Self::Rain => "rain",
+            Self::Polar => "polar",
+            Self::Caliber => "caliber",
         }
     }
 
@@ -203,6 +218,11 @@ impl Palette {
             "sumi" => Some(Self::Sumi),
             "toon" => Some(Self::Toon),
             "hideout" => Some(Self::Hideout),
+            "horizon" => Some(Self::Horizon),
+            "abyss" => Some(Self::Abyss),
+            "rain" => Some(Self::Rain),
+            "polar" => Some(Self::Polar),
+            "caliber" => Some(Self::Caliber),
             _ => None,
         }
     }
@@ -648,6 +668,11 @@ mod tests {
             Palette::Sumi,
             Palette::Toon,
             Palette::Hideout,
+            Palette::Horizon,
+            Palette::Abyss,
+            Palette::Rain,
+            Palette::Polar,
+            Palette::Caliber,
         ] {
             let raw = format!(r#"{{"palette":"{}"}}"#, palette.as_str());
             let patch: SettingsPatch = serde_json::from_str(&raw).expect("palette patch");

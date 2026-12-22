@@ -93,6 +93,10 @@
     height: 100%;
   }
 
+  .lights li {
+    container-type: size;
+  }
+
   /* Плитка-переключатель: иконка и тумблер сверху, подпись снизу. */
   .tile {
     position: relative;
@@ -118,6 +122,22 @@
       border-color var(--pp-motion-fast) var(--pp-ease),
       background var(--pp-motion-base) var(--pp-ease),
       transform var(--pp-motion-fast) var(--pp-ease);
+  }
+
+  /* В низкой плитке подпись встаёт рядом с иконкой, иначе её срезает. */
+  @container (max-height: 88px) {
+    .tile {
+      grid-template-areas:
+        'icon name switch'
+        'icon mode switch';
+      column-gap: 8px;
+      padding-block: 4px;
+      row-gap: 0;
+    }
+
+    .tile .tile__name {
+      margin-top: 0;
+    }
   }
 
   .tile:hover:not(:disabled) {
