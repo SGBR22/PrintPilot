@@ -23,6 +23,7 @@
     carbon: 'palette.carbon.name',
     clay: 'palette.clay.name',
     sumi: 'palette.sumi.name',
+    toon: 'palette.toon.name',
   } as const;
   const DESC_KEYS = {
     atlas: 'palette.atlas.desc',
@@ -34,6 +35,7 @@
     carbon: 'palette.carbon.desc',
     clay: 'palette.clay.desc',
     sumi: 'palette.sumi.desc',
+    toon: 'palette.toon.desc',
   } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);

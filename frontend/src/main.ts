@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/literata/opsz.css';
 import '@fontsource-variable/literata/opsz-italic.css';
+import '@fontsource-variable/shantell-sans/bnce.css';
 
 import App from './App.svelte';
 import './app.css';

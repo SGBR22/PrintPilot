@@ -16,6 +16,7 @@
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
   import SettingsScreen from '$routes/settings/Settings.svelte';
+  import ToonStage from '$lib/theme/ToonStage.svelte';
   import WhatsNewDialog from '$lib/ui/WhatsNewDialog.svelte';
 
   onMount(() => {
@@ -44,6 +45,8 @@
     }
   }}
 />
+
+{#if settingsState.values.palette === 'toon'}<ToonStage />{/if}
 
 <MainLayout>
   {#if routerState.route === 'dashboard'}

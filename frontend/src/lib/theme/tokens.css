@@ -1295,6 +1295,135 @@
     radial-gradient(ellipse 60vw 40vw at 100% 100%, rgba(240, 238, 232, 0.04), transparent 70%);
 }
 
+/**
+ * «Мультик»: рисованный фильм 1930-х. Движение покадровое (`step-end`), контуры
+ * от руки. Светлый режим — «техниколор», тёмный — чёрно-белое немое кино.
+ */
+[data-palette='toon'] {
+  color-scheme: light;
+
+  --pp-font-ui: 'Shantell Sans Variable', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-display: 'Shantell Sans Variable', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-data: var(--pp-font-ui);
+  --pp-num-features: 'tnum' 1;
+
+  --pp-label-transform: none;
+  --pp-label-tracking: 0;
+  --pp-tracking-label: 0;
+  --pp-label-font: var(--pp-font-ui);
+  --pp-label-size: 13px;
+  --pp-kicker-font: var(--pp-font-ui);
+  --pp-kicker-style: normal;
+  --pp-kicker-size: 15px;
+  --pp-kicker-ink: var(--pp-ink);
+  --pp-title-size: 58px;
+  --pp-title-weight: 800;
+  --pp-title-tracking: -0.02em;
+
+  --pp-radius-sm: 10px 13px 9px 14px;
+  --pp-radius: 26px 18px 28px 20px / 20px 27px 18px 26px;
+  --pp-radius-lg: 30px 22px 32px 24px / 24px 31px 22px 30px;
+  --pp-radius-control: 20px 26px 22px 28px / 26px 20px 28px 22px;
+
+  --pp-card-border: 3px solid var(--pp-ink);
+  --pp-card-hover-line: var(--pp-ink);
+  --pp-shadow: none;
+  --pp-shadow-hover: none;
+  --pp-ticks: 0;
+  --pp-index-display: none;
+  --pp-widget-title-size: 17px;
+  --pp-widget-title-weight: 750;
+  --pp-widget-title-ink: var(--pp-ink);
+  --pp-widget-head-pad: 11px 18px 3px;
+  --pp-widget-head-line: transparent;
+
+  --pp-sidebar-line: transparent;
+  --pp-nav-active-bg: var(--pp-toon-pop);
+  --pp-nav-active-ink: #17130f;
+  --pp-nav-active-bar: transparent;
+
+  /* Движение «Мультика»: семь рисованных кадров со сжатием и растяжением. */
+  --pp-ease-enter: step-end;
+  --pp-motion-enter: 560ms;
+  --pp-motion-page: 520ms;
+  --pp-enter-distance: 0px;
+  --pp-enter-scale: 0.9;
+  --pp-enter-blur: 0px;
+  --pp-stagger: 83ms;
+  --pp-hover-lift: 0px;
+  --pp-press-scale: 0.94;
+  --pp-glass-blur: none;
+  --pp-backdrop-blur: 0px;
+
+  --pp-toon-pop: #ffc83a;
+  --pp-toon-ray: #7fcfc4;
+
+  --pp-bg: #6cc3b8;
+  --pp-surface: #fff6e0;
+  --pp-surface-2: #f3e4c1;
+  --pp-surface-inverse: #17130f;
+  --pp-ink: #17130f;
+  --pp-ink-soft: #2e2720;
+  --pp-ink-muted: #3d352c;
+  --pp-ink-inverse: #fff6e0;
+  --pp-accent: #bf2a1c;
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a8142f;
+  --pp-danger-ink: #ffffff;
+  --pp-success: #26703c;
+  --pp-warning: #875300;
+  --pp-data-1: #bf2a1c;
+  --pp-data-2: #17756b;
+  --pp-data-3: #17130f;
+  --pp-data-4: #a87200;
+  --pp-data-5: #2c62ad;
+  --pp-muted: var(--pp-ink-muted);
+  --pp-line: rgba(23, 19, 15, 0.22);
+  --pp-line-strong: rgba(23, 19, 15, 0.75);
+  --pp-bg-grid: rgba(23, 19, 15, 0.08);
+  --pp-accent-soft: rgba(191, 42, 28, 0.14);
+  --pp-danger-soft: rgba(168, 20, 47, 0.14);
+  --pp-success-soft: rgba(38, 112, 60, 0.16);
+  --pp-warning-soft: rgba(135, 83, 0, 0.16);
+  --pp-sidebar-bg: #fff6e0;
+  --pp-wallpaper: repeating-conic-gradient(from 4deg at 100% 100%, var(--pp-toon-ray) 0deg 7.5deg, transparent 7.5deg 15deg);
+}
+
+[data-palette='toon'][data-theme='dark'] {
+  color-scheme: dark;
+
+  --pp-toon-pop: #f4efe4;
+  --pp-toon-ray: #1c1b19;
+
+  --pp-bg: #121110;
+  --pp-surface: #1f1e1b;
+  --pp-surface-2: #302e2a;
+  --pp-surface-inverse: #f4efe4;
+  --pp-ink: #f4efe4;
+  --pp-ink-soft: #dcd6c9;
+  --pp-ink-muted: #b8b2a5;
+  --pp-ink-inverse: #121110;
+  --pp-accent: #f4efe4;
+  --pp-accent-ink: #121110;
+  --pp-danger: #ff8d84;
+  --pp-danger-ink: #121110;
+  --pp-success: #a9cfa8;
+  --pp-warning: #e8cf8a;
+  --pp-data-1: #f4efe4;
+  --pp-data-2: #a39d91;
+  --pp-data-3: #cfc8b9;
+  --pp-data-4: #85807a;
+  --pp-data-5: #ddd6c8;
+  --pp-line: rgba(244, 239, 228, 0.2);
+  --pp-line-strong: rgba(244, 239, 228, 0.7);
+  --pp-bg-grid: rgba(244, 239, 228, 0.08);
+  --pp-accent-soft: rgba(244, 239, 228, 0.14);
+  --pp-danger-soft: rgba(255, 141, 132, 0.18);
+  --pp-success-soft: rgba(169, 207, 168, 0.16);
+  --pp-warning-soft: rgba(232, 207, 138, 0.16);
+  --pp-sidebar-bg: #1f1e1b;
+}
+
 /* Единое появление: характер задают токены палитры. */
 @keyframes pp-enter {
   from {
