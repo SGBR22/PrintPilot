@@ -1,0 +1,211 @@
+/**
+ * Палитра «Убежище»: интерфейс в духе Escape from Tarkov.
+ * Сцену с фонариком рисует `HideoutStage.svelte`; уменьшенное движение
+ * гасит всё общим правилом в `tokens.css`.
+ */
+
+[data-palette='hideout'] .shell {
+  background: none;
+}
+
+/* --- Заголовок --- */
+
+[data-palette='hideout'] :is(.pp-page__title, .pp-workspace__title) {
+  text-transform: uppercase;
+  text-shadow: 0 2px 14px var(--pp-bg);
+}
+
+[data-palette='hideout'] .pp-workspace__title {
+  font-size: clamp(30px, 3.2vw, var(--pp-title-size));
+}
+
+[data-palette='hideout'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label {
+  align-self: flex-start;
+  width: fit-content;
+  padding: 2px 10px;
+  background: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='hideout'] :is(.pp-page__subtitle, .pp-workspace__subtitle) {
+  color: var(--pp-ink-soft);
+  text-shadow: 0 1px 8px var(--pp-bg);
+}
+
+/* Пустые состояния стоят прямо на сцене — им нужна подложка. */
+[data-palette='hideout'] .workspace__content [class*='empty'] {
+  background: var(--pp-hideout-panel);
+  color: var(--pp-ink-soft);
+}
+
+[data-palette='hideout'] :is(.workspace, dialog) button:not([role='switch'], [role='radio']) {
+  border-radius: 0;
+}
+
+/* --- Меню: активный пункт — светлая плашка, как в главном меню игры --- */
+
+[data-palette='hideout'] .sidebar .nav a {
+  position: relative;
+  border-left: 0;
+  font-family: var(--pp-font-display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+[data-palette='hideout'] .sidebar .nav a:not(.active)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, var(--pp-accent-soft), transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms var(--pp-ease);
+}
+
+[data-palette='hideout'] .sidebar .nav a:not(.active):hover {
+  background: none;
+}
+
+[data-palette='hideout'] .sidebar .nav a:not(.active):hover::before {
+  transform: none;
+}
+
+[data-palette='hideout'] .sidebar .nav a.active {
+  font-weight: 700;
+}
+
+/* --- Карточки: контейнеры с сеткой схрона --- */
+
+[data-palette='hideout'] :is(.pp-widget, .widget.widget) {
+  background:
+    linear-gradient(var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 42px 42px,
+    linear-gradient(90deg, var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 42px 42px,
+    var(--pp-hideout-panel);
+}
+
+[data-palette='hideout'] :is(.pp-widget__head, .widget__head) {
+  background: linear-gradient(90deg, var(--pp-hideout-head), transparent);
+}
+
+[data-palette='hideout'] :is(.pp-widget__title, .widget__title) {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Обыск: ячейка закрыта, лупа кружит, затем открывается содержимое.
+   Без анимации заслонки нет вовсе: она живёт только внутри кадров. */
+[data-palette='hideout'] .pp-board__cell:not(.is-dragging) {
+  animation: none;
+}
+
+[data-palette='hideout'] .pp-board__cell:not(.is-dragging)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border: 1px solid var(--pp-line-strong);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23c7c5b3' stroke-width='3'%3E%3Ccircle cx='17' cy='17' r='11'/%3E%3Cpath d='M25 25L36 36' stroke-width='5'/%3E%3C/svg%3E")
+      50% 50% / 38px no-repeat,
+    repeating-linear-gradient(135deg, #1b1d1b 0 7px, #131513 7px 14px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  animation: hideout-search 620ms linear calc(min(var(--enter, 0), 9) * 95ms) both;
+}
+
+@keyframes hideout-search {
+  0% {
+    opacity: 1;
+    visibility: visible;
+    background-position: calc(50% + 16px) 50%, 0 0;
+  }
+  20% {
+    background-position: 50% calc(50% + 14px), 0 0;
+  }
+  40% {
+    background-position: calc(50% - 16px) 50%, 0 0;
+  }
+  60% {
+    background-position: 50% calc(50% - 14px), 0 0;
+  }
+  80% {
+    opacity: 1;
+    background-position: calc(50% + 16px) 50%, 0 0;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+    background-position: calc(50% + 16px) 50%, 0 0;
+  }
+}
+
+/* --- Кнопки --- */
+
+[data-palette='hideout'] :is(.btn.btn, button.add.add) {
+  border: 1px solid var(--pp-line-strong);
+  background: var(--pp-hideout-head);
+  font-family: var(--pp-font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+[data-palette='hideout'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  border-color: var(--pp-accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pp-accent) 88%, #fff), var(--pp-accent));
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='hideout'] :is(.btn.btn, button.add.add):hover:not(:disabled) {
+  background: var(--pp-ink);
+  color: var(--pp-ink-inverse);
+}
+
+/* --- Прогресс: магазин, патрон за патроном --- */
+
+[data-palette='hideout'] :is(.bar:has(> i), .stat__bar, .low__track) {
+  height: 8px;
+  mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+}
+
+/* --- Смена экрана: свет гаснет и загорается от генератора --- */
+
+[data-palette='hideout']::view-transition {
+  background: #060707;
+}
+
+[data-palette='hideout']::view-transition-old(root) {
+  animation: pp-page-out 110ms linear both;
+}
+
+[data-palette='hideout']::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: hideout-power 380ms linear 90ms both;
+}
+
+@keyframes hideout-power {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.75;
+  }
+  34% {
+    opacity: 0.12;
+  }
+  52% {
+    opacity: 0.9;
+  }
+  64% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+[data-palette='hideout'] ::selection {
+  background: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}

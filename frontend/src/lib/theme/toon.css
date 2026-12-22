@@ -1,0 +1,344 @@
+/**
+ * Покадровая анимация палитры «Мультик». Только под `[data-palette='toon']`;
+ * уменьшенное движение гасит всё общим правилом в `tokens.css`, а без фокуса
+ * окна `ToonStage.svelte` ставит `data-toon='paused'`.
+ */
+
+@property --toon-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+[data-palette='toon'] .shell {
+  background: none;
+}
+
+/* У рисованного шрифта высокая строка: в виджетах она вытесняла бы нижние ряды. */
+[data-palette='toon'] :is(.pp-widget__body, .widget__body) :is(*, button) {
+  line-height: 1.2;
+}
+
+/* Только бесконечные украшения: появление карточек обязано доиграть и без фокуса. */
+[data-toon='paused']
+  :is(.rays, .hero, .hero *, .film i, .pp-page__title, .pp-workspace__title, .bar i, .banner__fill, .download__bar > *) {
+  animation-play-state: paused !important;
+}
+
+/* Поля ввода в карточках берут `--pp-bg`: им нужен цвет бумаги, а не неба. */
+[data-palette='toon'] :is(.workspace__content, dialog) {
+  --pp-bg: var(--pp-surface-2);
+}
+
+/* --- Заголовок: каждая буква пляшет сама (ось BNCE шрифта) --- */
+
+[data-palette='toon'] :is(.pp-page__title, .pp-workspace__title) {
+  align-self: flex-start;
+  width: fit-content;
+  line-height: 1.1;
+  font-variation-settings: 'BNCE' 18;
+  animation: toon-letters 500ms step-end infinite;
+}
+
+[data-palette='toon'] .pp-workspace__title {
+  font-size: clamp(32px, 3.4vw, var(--pp-title-size));
+}
+
+@keyframes toon-letters {
+  0% {
+    font-variation-settings: 'BNCE' 18;
+  }
+  33% {
+    font-variation-settings: 'BNCE' 30;
+  }
+  66% {
+    font-variation-settings: 'BNCE' 8;
+  }
+}
+
+/* Надпись над заголовком — бумажная табличка. */
+[data-palette='toon'] :is(.pp-page__header, .pp-workspace__heading) > .pp-label {
+  align-self: flex-start;
+  width: fit-content;
+  padding: 2px 14px;
+  border: 3px solid var(--pp-ink);
+  border-radius: var(--pp-radius-control);
+  background: var(--pp-toon-pop);
+  color: #17130f;
+  font-weight: 700;
+  transform: rotate(-2deg);
+}
+
+[data-palette='toon'] :is(.pp-page__subtitle, .pp-workspace__subtitle) {
+  color: var(--pp-ink-soft);
+  font-weight: 500;
+}
+
+/* --- Меню: лист, на котором живёт катушка --- */
+
+[data-palette='toon'] .sidebar {
+  margin: 14px 0 14px 14px;
+  border: 3px solid var(--pp-ink);
+  border-radius: var(--pp-radius-lg);
+}
+
+[data-palette='toon'] .sidebar .brand__name {
+  font-weight: 800;
+  font-size: 17px;
+}
+
+[data-palette='toon'] .sidebar .nav a {
+  padding-block: 8px;
+  border: 3px solid transparent;
+  font-weight: 600;
+}
+
+[data-palette='toon'] .sidebar .nav a.active {
+  border-color: var(--pp-ink);
+  font-weight: 800;
+}
+
+[data-palette='toon'][data-theme='dark'] .sidebar .nav a.active {
+  border-color: transparent;
+}
+
+[data-palette='toon'] .sidebar .nav svg {
+  stroke-width: 2.2;
+}
+
+[data-palette='toon'] .sidebar .nav a:hover svg {
+  animation: toon-wiggle 420ms step-end infinite;
+}
+
+@keyframes toon-wiggle {
+  0% {
+    transform: rotate(-14deg) scale(1.2, 1.1);
+  }
+  33% {
+    transform: rotate(3deg) scale(1.08, 1.28);
+  }
+  66% {
+    transform: rotate(14deg) scale(1.2, 1.1);
+  }
+}
+
+/* --- Карточки: выпрыгивают рисованными кадрами, контур дрожит --- */
+
+[data-palette='toon'] :is(.pp-board__cell:not(.is-dragging), .pp-stagger > *, .pp-enter, dialog[open]) {
+  animation-name: toon-pop;
+}
+
+@keyframes toon-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(0.7, 1.22) rotate(-3deg);
+  }
+  30% {
+    transform: scale(1.12, 0.84) rotate(1.5deg);
+  }
+  45% {
+    transform: scale(0.94, 1.08) rotate(-1deg);
+  }
+  60% {
+    transform: scale(1.04, 0.97);
+  }
+  78% {
+    transform: scale(0.99, 1.01);
+  }
+}
+
+/* Контур рисует `::before`: он дрожит, не перерисовывая содержимое. */
+[data-palette='toon'] :is(.pp-widget, .widget.widget) {
+  border: 0;
+}
+
+[data-palette='toon'] :is(.pp-widget, .widget.widget):hover {
+  transform: none;
+}
+
+[data-palette='toon'] :is(.pp-widget.pp-widget, .widget.widget.widget)::before {
+  inset: 0;
+  z-index: 3;
+  width: auto;
+  height: auto;
+  border: 3px solid var(--pp-ink);
+  border-radius: var(--pp-radius);
+  opacity: 1;
+  pointer-events: none;
+}
+
+[data-palette='toon'] .pp-widget__head::before {
+  display: none;
+}
+
+/* Контур «кипит»: три прорисовки одной линии по кругу, под курсором. */
+[data-palette='toon'] :is(.pp-widget.pp-widget, .widget.widget.widget):hover::before {
+  animation: toon-boil 360ms step-end infinite;
+}
+
+@keyframes toon-boil {
+  0% {
+    border-radius: 26px 18px 28px 20px / 20px 27px 18px 26px;
+    border-width: 3px 4px 3px 5px;
+  }
+  33% {
+    border-radius: 20px 27px 19px 29px / 27px 19px 28px 18px;
+    border-width: 5px 3px 4px 3px;
+  }
+  66% {
+    border-radius: 29px 21px 24px 17px / 18px 24px 21px 29px;
+    border-width: 3px 5px 5px 4px;
+  }
+}
+
+/* --- Кнопки: резиновые --- */
+
+[data-palette='toon'] :is(.btn.btn, button.add.add) {
+  border: 3px solid var(--pp-ink);
+  background: var(--pp-surface);
+  color: var(--pp-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+[data-palette='toon'] :is(.btn.btn[data-variant='solid'], button.add.add) {
+  background: var(--pp-accent);
+  color: var(--pp-accent-ink);
+}
+
+[data-palette='toon'] :is(.btn.btn, button.add.add):hover:not(:disabled) {
+  border-color: var(--pp-ink);
+  background: var(--pp-toon-pop);
+  color: #17130f;
+  animation: toon-rubber 500ms step-end;
+}
+
+[data-palette='toon'] :is(.btn.btn, button.add.add):active:not(:disabled) {
+  transform: scale(1.14, 0.72);
+  transition: none;
+  animation: none;
+}
+
+@keyframes toon-rubber {
+  0% {
+    transform: scale(1.14, 0.84);
+  }
+  20% {
+    transform: scale(0.9, 1.16) rotate(-2deg);
+  }
+  40% {
+    transform: scale(1.08, 0.93) rotate(1.5deg);
+  }
+  60% {
+    transform: scale(0.97, 1.05);
+  }
+  80% {
+    transform: scale(1.02, 0.99);
+  }
+}
+
+/* --- Прогресс: полосатая лента едет покадрово --- */
+
+[data-palette='toon'] :is(.bar:has(> i), .stat__bar, .low__track) {
+  height: 9px;
+  border: 2px solid var(--pp-ink);
+  background: none;
+}
+
+[data-palette='toon'] :is(.bar i, .banner__fill, .download__bar > *) {
+  background-image: repeating-linear-gradient(
+    115deg,
+    transparent 0 6px,
+    var(--pp-toon-stripe, rgba(255, 246, 224, 0.55)) 6px 11px
+  );
+  background-size: 12.14px 100%;
+  animation: toon-tape 500ms steps(4) infinite;
+}
+
+[data-palette='toon'][data-theme='dark'] {
+  --pp-toon-stripe: rgba(18, 17, 16, 0.6);
+}
+
+@keyframes toon-tape {
+  to {
+    background-position: 12.14px 0;
+  }
+}
+
+/* --- Смена экрана: диафрагма, как в конце серии --- */
+
+[data-palette='toon']::view-transition {
+  background: #0d0c0b;
+}
+
+[data-palette='toon']::view-transition-group(root) {
+  animation-duration: var(--pp-motion-page);
+}
+
+[data-palette='toon']::view-transition-old(root) {
+  animation: toon-iris-close 200ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
+}
+
+[data-palette='toon']::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: toon-iris-open 300ms cubic-bezier(0.2, 0.7, 0.3, 1) 220ms both;
+}
+
+/* Герой стоит поверх меню и не попадает под диафрагму. */
+[data-palette='toon']::view-transition-old(toon-hero) {
+  animation: none;
+  opacity: 0;
+}
+
+[data-palette='toon']::view-transition-new(toon-hero) {
+  animation: none;
+}
+
+[data-palette='toon']::view-transition-group(pp-nav-active) {
+  animation-duration: 420ms;
+  animation-timing-function: steps(5);
+}
+
+[data-palette='toon']::view-transition-old(pp-nav-active) {
+  animation: none;
+  opacity: 0;
+}
+
+[data-palette='toon']::view-transition-new(pp-nav-active) {
+  animation: none;
+}
+
+@keyframes toon-iris-close {
+  from {
+    clip-path: circle(120vmax at var(--ix, 60%) var(--iy, 50%));
+  }
+  to {
+    clip-path: circle(0 at var(--ix, 60%) var(--iy, 50%));
+  }
+}
+
+@keyframes toon-iris-open {
+  from {
+    clip-path: circle(0 at 60% 50%);
+  }
+  35% {
+    clip-path: circle(9vmax at 60% 50%);
+  }
+  to {
+    clip-path: circle(120vmax at 60% 50%);
+  }
+}
+
+[data-palette='toon'] ::selection {
+  background: var(--pp-toon-pop);
+  color: #17130f;
+}
+
+[data-palette='toon'] :focus-visible {
+  outline: 3px dashed var(--pp-ink);
+  outline-offset: 3px;
+}

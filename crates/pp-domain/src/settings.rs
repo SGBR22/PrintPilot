@@ -163,6 +163,20 @@ pub enum Palette {
     Clay,
     /// «Тушь»: рисовая бумага, тонкий шрифт, киноварная печать.
     Sumi,
+    /// «Мультик»: рисованный мультфильм 1930-х, покадровая анимация, герой-катушка.
+    Toon,
+    /// «Убежище»: подвал в духе Escape from Tarkov, фонарик за курсором.
+    Hideout,
+    /// Чёрная дыра с живым аккреционным диском.
+    Horizon,
+    /// Толща океана с медузами.
+    Abyss,
+    /// Запотевшее окно под дождём.
+    Rain,
+    /// Северное сияние над горным озером.
+    Polar,
+    /// Механизм наручных часов.
+    Caliber,
 }
 
 impl Palette {
@@ -179,6 +193,13 @@ impl Palette {
             Self::Carbon => "carbon",
             Self::Clay => "clay",
             Self::Sumi => "sumi",
+            Self::Toon => "toon",
+            Self::Hideout => "hideout",
+            Self::Horizon => "horizon",
+            Self::Abyss => "abyss",
+            Self::Rain => "rain",
+            Self::Polar => "polar",
+            Self::Caliber => "caliber",
         }
     }
 
@@ -195,6 +216,13 @@ impl Palette {
             "carbon" => Some(Self::Carbon),
             "clay" => Some(Self::Clay),
             "sumi" => Some(Self::Sumi),
+            "toon" => Some(Self::Toon),
+            "hideout" => Some(Self::Hideout),
+            "horizon" => Some(Self::Horizon),
+            "abyss" => Some(Self::Abyss),
+            "rain" => Some(Self::Rain),
+            "polar" => Some(Self::Polar),
+            "caliber" => Some(Self::Caliber),
             _ => None,
         }
     }
@@ -362,12 +390,9 @@ impl Settings {
                     })?;
                 }
                 KEY_PALETTE => {
-                    let raw = expect_str(key, value)?;
-                    // "neutral" хранили dev-сборки 0.5.0 до переименования в «Атлас».
-                    let raw = if raw == "neutral" { "atlas" } else { raw };
-                    settings.palette = Palette::parse(raw).ok_or_else(|| {
-                        invalid(key, "expected one of: atlas, nothing, glass".to_owned())
-                    })?;
+                    // Незнакомая тема (запись другой версии программы) не должна
+                    // лишать пользователя всех остальных настроек.
+                    settings.palette = Palette::parse(expect_str(key, value)?).unwrap_or_default();
                 }
                 KEY_WHATS_NEW_SEEN => {
                     let raw = expect_str(key, value)?;
@@ -620,8 +645,10 @@ mod tests {
         assert_eq!(Settings::default().palette, Palette::Atlas);
         let mut entries = BTreeMap::new();
         entries.insert(KEY_PALETTE.to_owned(), Value::from("neon"));
-        let error = Settings::from_entries(&entries).expect_err("must reject");
-        assert!(error.to_string().contains("palette"));
+        entries.insert(KEY_REDUCE_MOTION.to_owned(), Value::from(true));
+        let stored = Settings::from_entries(&entries).expect("unknown palette falls back");
+        assert_eq!(stored.palette, Palette::Atlas);
+        assert!(stored.reduce_motion);
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"palette":"neon"}"#).is_err());
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"palette":"neutral"}"#).is_err());
         let patch: SettingsPatch =
@@ -639,6 +666,13 @@ mod tests {
             Palette::Carbon,
             Palette::Clay,
             Palette::Sumi,
+            Palette::Toon,
+            Palette::Hideout,
+            Palette::Horizon,
+            Palette::Abyss,
+            Palette::Rain,
+            Palette::Polar,
+            Palette::Caliber,
         ] {
             let raw = format!(r#"{{"palette":"{}"}}"#, palette.as_str());
             let patch: SettingsPatch = serde_json::from_str(&raw).expect("palette patch");

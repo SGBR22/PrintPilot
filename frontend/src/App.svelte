@@ -16,6 +16,10 @@
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
   import SettingsScreen from '$routes/settings/Settings.svelte';
+  import CinemaStage from '$lib/theme/cinema/CinemaStage.svelte';
+  import { themeState } from '$lib/theme/theme-state.svelte';
+  import HideoutStage from '$lib/theme/HideoutStage.svelte';
+  import ToonStage from '$lib/theme/ToonStage.svelte';
   import WhatsNewDialog from '$lib/ui/WhatsNewDialog.svelte';
 
   onMount(() => {
@@ -44,6 +48,12 @@
     }
   }}
 />
+
+{#if settingsState.values.palette === 'toon'}<ToonStage />{/if}
+{#if settingsState.values.palette === 'hideout'}<HideoutStage />{/if}
+{#if ['horizon', 'abyss', 'rain', 'polar', 'caliber'].includes(settingsState.values.palette)}
+  <CinemaStage palette={settingsState.values.palette} dark={themeState.resolved === 'dark'} />
+{/if}
 
 <MainLayout>
   {#if routerState.route === 'dashboard'}
