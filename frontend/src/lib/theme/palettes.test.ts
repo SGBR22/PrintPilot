@@ -51,6 +51,8 @@ const PALETTES = {
   'sumi/dark': { ...block("[data-palette='sumi']"), ...block("[data-palette='sumi'][data-theme='dark']") },
   'toon/light': block("[data-palette='toon']"),
   'toon/dark': { ...block("[data-palette='toon']"), ...block("[data-palette='toon'][data-theme='dark']") },
+  'hideout/light': block("[data-palette='hideout']"),
+  'hideout/dark': { ...block("[data-palette='hideout']"), ...block("[data-palette='hideout'][data-theme='dark']") },
 } as const;
 
 function channel(value: number): number {

@@ -16,6 +16,7 @@
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
   import SettingsScreen from '$routes/settings/Settings.svelte';
+  import HideoutStage from '$lib/theme/HideoutStage.svelte';
   import ToonStage from '$lib/theme/ToonStage.svelte';
   import WhatsNewDialog from '$lib/ui/WhatsNewDialog.svelte';
 
@@ -47,6 +48,7 @@
 />
 
 {#if settingsState.values.palette === 'toon'}<ToonStage />{/if}
+{#if settingsState.values.palette === 'hideout'}<HideoutStage />{/if}
 
 <MainLayout>
   {#if routerState.route === 'dashboard'}

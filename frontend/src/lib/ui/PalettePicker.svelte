@@ -24,6 +24,7 @@
     clay: 'palette.clay.name',
     sumi: 'palette.sumi.name',
     toon: 'palette.toon.name',
+    hideout: 'palette.hideout.name',
   } as const;
   const DESC_KEYS = {
     atlas: 'palette.atlas.desc',
@@ -36,6 +37,7 @@
     clay: 'palette.clay.desc',
     sumi: 'palette.sumi.desc',
     toon: 'palette.toon.desc',
+    hideout: 'palette.hideout.desc',
   } as const;
 
   let buttons: HTMLButtonElement[] = $state([]);

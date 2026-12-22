@@ -165,6 +165,8 @@ pub enum Palette {
     Sumi,
     /// «Мультик»: рисованный мультфильм 1930-х, покадровая анимация, герой-катушка.
     Toon,
+    /// «Убежище»: подвал в духе Escape from Tarkov, фонарик за курсором.
+    Hideout,
 }
 
 impl Palette {
@@ -182,6 +184,7 @@ impl Palette {
             Self::Clay => "clay",
             Self::Sumi => "sumi",
             Self::Toon => "toon",
+            Self::Hideout => "hideout",
         }
     }
 
@@ -199,6 +202,7 @@ impl Palette {
             "clay" => Some(Self::Clay),
             "sumi" => Some(Self::Sumi),
             "toon" => Some(Self::Toon),
+            "hideout" => Some(Self::Hideout),
             _ => None,
         }
     }
@@ -643,6 +647,7 @@ mod tests {
             Palette::Clay,
             Palette::Sumi,
             Palette::Toon,
+            Palette::Hideout,
         ] {
             let raw = format!(r#"{{"palette":"{}"}}"#, palette.as_str());
             let patch: SettingsPatch = serde_json::from_str(&raw).expect("palette patch");
