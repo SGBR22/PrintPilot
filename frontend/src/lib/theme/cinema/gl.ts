@@ -2,12 +2,15 @@
  * Полноэкранный фрагментный шейдер для кинематографичных палитр.
  *
  * Без фокуса окна кадр замирает, при уменьшенном движении рисуется один раз.
- * Если видеокарта не успевает, внутреннее разрешение снижается само.
+ * Интерфейс важнее сцены: если окно теряет плавность, разрешение сцены
+ * снижается, а на минимуме она замирает до следующего фокуса.
  */
 import { prefersReducedMotion } from '$lib/ui/motion';
 
 const FPS = 30;
 const MIN_SCALE = 0.3;
+/** Кадр окна дольше этого (мс) заметен глазу; дольше 400 — система придержала окно. */
+const SLOW_FRAME = 24;
 const WIPE_W = 240;
 const WIPE_H = 150;
 
@@ -28,6 +31,8 @@ export interface Scene {
   scale: number;
   /** Картинки t0 и t1. */
   textures?: readonly string[];
+  /** Ролики t0 и t1: один файл с разным началом, секунды. */
+  video?: { url: string; starts: readonly number[] };
   /** Запотевшее стекло, которое протирает курсор. */
   wipe?: boolean;
 }
@@ -71,6 +76,7 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
   let scale = scene.scale;
   let raf = 0;
   let last = 0;
+  let previous = 0;
   let slow = 0;
   let time = 40;
   const pointer = { x: 0.6, y: 0.5 };
@@ -104,6 +110,21 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     image.src = url;
   });
 
+  const videos = (scene.video?.starts ?? []).map((start, unit) => {
+    gl.uniform1i(at(`t${unit}`), unit);
+    texture(unit);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.src = scene.video!.url;
+    video.currentTime = start;
+    video.onloadeddata = () => {
+      if (!stopped) draw();
+    };
+    return video;
+  });
+
   const wipe = scene.wipe ? document.createElement('canvas').getContext('2d') : null;
   let trace: { x: number; y: number } | null = null;
   if (wipe) {
@@ -123,6 +144,11 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
       canvas.height = h;
       gl!.viewport(0, 0, w, h);
     }
+    videos.forEach((video, unit) => {
+      if (video.readyState < 2) return;
+      gl!.activeTexture(gl!.TEXTURE0 + unit);
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, video);
+    });
     if (wipe) {
       gl!.activeTexture(gl!.TEXTURE2);
       gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, wipe.canvas);
@@ -137,16 +163,17 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
 
   function tick(now: number): void {
     raf = requestAnimationFrame(tick);
+    const frame = now - previous;
+    previous = now;
+    slow = frame > SLOW_FRAME && frame < 400 ? slow + 1 : Math.max(0, slow - 0.25);
+    if (slow > 12) {
+      slow = 0;
+      if (scale <= MIN_SCALE) return pause();
+      scale = Math.max(MIN_SCALE, scale * 0.75);
+    }
     const dt = now - last;
     if (dt < 1000 / FPS - 3) return;
     last = now;
-    // Двенадцать кадров подряд заметно ниже цели — уменьшаем разрешение.
-    // Паузы длиннее 400 мс — это придержанное системой окно, а не видеокарта.
-    slow = dt > 1600 / FPS && dt < 400 ? slow + 1 : 0;
-    if (slow > 12 && scale > MIN_SCALE) {
-      scale = Math.max(MIN_SCALE, scale * 0.75);
-      slow = 0;
-    }
     time += Math.min(dt, 100) / 1000;
     pointer.x += (target.x - pointer.x) * 0.07;
     pointer.y += (target.y - pointer.y) * 0.07;
@@ -158,11 +185,19 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     draw();
   }
 
-  function sync(): void {
+  function pause(): void {
     cancelAnimationFrame(raf);
     raf = 0;
-    if (prefersReducedMotion() || !document.hasFocus()) draw();
-    else raf = requestAnimationFrame(tick);
+    for (const video of videos) video.pause();
+  }
+
+  function sync(): void {
+    pause();
+    slow = 0;
+    previous = performance.now();
+    if (prefersReducedMotion() || !document.hasFocus()) return draw();
+    for (const video of videos) void video.play().catch(() => {});
+    raf = requestAnimationFrame(tick);
   }
 
   function onMove(event: PointerEvent): void {
@@ -190,7 +225,8 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
 
   return () => {
     stopped = true;
-    cancelAnimationFrame(raf);
+    pause();
+    for (const video of videos) video.removeAttribute('src');
     watcher.disconnect();
     window.removeEventListener('pointermove', onMove, { capture: true });
     window.removeEventListener('focus', sync);

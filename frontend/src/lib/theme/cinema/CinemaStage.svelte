@@ -26,7 +26,6 @@
 
   let { palette, dark }: { palette: Palette; dark: boolean } = $props();
 
-  const JELLIES = [0, 1, 2, 3];
   const TICKS = Array.from({ length: 60 }, (_, i) => i);
 
     let stage: HTMLElement | null = $state(null);
@@ -36,7 +35,7 @@
 
   function sceneFor(name: Palette, night: boolean): Scene | null {
     if (name === 'horizon') return { frag: HORIZON, scale: 0.75 };
-    if (name === 'abyss') return { frag: ABYSS, scale: 0.75 };
+    if (name === 'abyss') return { frag: ABYSS, scale: 0.9, video: { url: jelly, starts: [0, 2.4] } };
     if (name === 'rain') return { frag: RAIN, scale: 1, textures: [night ? cityNight : cityDay], wipe: true };
     if (name === 'polar')
       return { frag: POLAR, scale: 0.8, textures: night ? [ridgeNight, pinesNight] : [ridgeDay, pinesDay] };
@@ -49,12 +48,11 @@
     if (scene) return { destroy: runScene(canvas, scene, { dark: () => dark, busy: () => printing }) };
   }
 
-  // Ролики играют только в активном окне; механизм во время печати идёт быстрее.
+  // Механизм идёт только в активном окне, во время печати — быстрее.
   function playback(): void {
     const run = document.hasFocus() && !prefersReducedMotion();
-    document.documentElement.dataset.cinema = run ? 'on' : 'paused';
     for (const video of stage?.querySelectorAll('video') ?? []) {
-      video.playbackRate = Number(video.dataset.rate ?? (printing ? 1 : 0.5));
+      video.playbackRate = printing ? 1 : 0.5;
       if (run) void video.play().catch(() => {});
       else video.pause();
     }
@@ -68,6 +66,7 @@
   onMount(() => {
     const root = document.documentElement;
     const stopStream = startPrinterStream();
+    root.dataset.cinema = '';
     const clock = setInterval(() => {
       if (document.hasFocus()) now = new Date();
     }, 1000);
@@ -91,13 +90,6 @@
     <video class="watch" src={watch} poster={watchPoster} muted loop playsinline preload="auto"></video>
   {:else}
     {#key `${palette}${dark}`}<canvas use:gl></canvas>{/key}
-  {/if}
-  {#if palette === 'abyss'}
-    {#each JELLIES as i (i)}
-      <div class="jelly" data-n={i}>
-        <video src={jelly} data-rate={[0.8, 0.95, 0.7, 1.05][i]} muted loop playsinline preload="auto"></video>
-      </div>
-    {/each}
   {/if}
 </div>
 
@@ -140,77 +132,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-  }
-
-  .jelly {
-    position: absolute;
-    left: var(--x);
-    top: var(--y);
-    width: var(--w);
-    mix-blend-mode: screen;
-    opacity: var(--o);
-    filter: blur(var(--b, 0));
-    animation: drift var(--d) ease-in-out infinite alternate;
-  }
-
-  :global([data-cinema='paused']) .jelly {
-    animation-play-state: paused;
-  }
-
-  .jelly video {
-    display: block;
-    width: 100%;
-    transform: rotate(var(--r));
-  }
-
-  .jelly[data-n='0'] {
-    --x: 58%;
-    --y: 4%;
-    --w: min(44vw, 74vh);
-    --o: 1;
-    --r: 9deg;
-    --d: 23s;
-  }
-
-  .jelly[data-n='1'] {
-    --x: 20%;
-    --y: 40%;
-    --w: min(23vw, 40vh);
-    --o: 0.75;
-    --r: -14deg;
-    --d: 29s;
-  }
-
-  .jelly[data-n='2'] {
-    --x: 45%;
-    --y: 2%;
-    --w: min(12vw, 21vh);
-    --o: 0.42;
-    --b: 1.5px;
-    --r: 18deg;
-    --d: 37s;
-  }
-
-  .jelly[data-n='3'] {
-    --x: 86%;
-    --y: 56%;
-    --w: min(15vw, 26vh);
-    --o: 0.5;
-    --b: 1px;
-    --r: -20deg;
-    --d: 31s;
-  }
-
-  @keyframes drift {
-    from {
-      transform: translate(-2vw, 5vh);
-    }
-    50% {
-      transform: translate(1.5vw, -1vh) rotate(3deg);
-    }
-    to {
-      transform: translate(-1vw, -7vh) rotate(-2deg);
-    }
   }
 
   /* Светлый режим: тот же механизм, но под студийным светом. */

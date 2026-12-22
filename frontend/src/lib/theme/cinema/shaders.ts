@@ -32,6 +32,9 @@ void main(){vec2 uv=(gl_FragCoord.xy-R*vec2(.64,.5))/R.y;
 
 /** Толща воды: лучи сверху, взвесь и планктон, который вспыхивает у курсора. */
 export const ABYSS = `
+vec3 jelly(sampler2D s,vec2 p,vec2 at,float w,float r,float ph,float k){w*=min(R.x/R.y*.44,.74);at.x*=R.x/R.y;
+ p-=at+vec2(.5*w,.7*w)+vec2(sin(T*.11+ph)*.03,sin(T*.15+ph*2.)*.06);r+=sin(T*.13+ph)*.05;p=mat2(cos(r),-sin(r),sin(r),cos(r))*p;
+ vec2 u=p/vec2(w,1.4*w)+.5;if(any(greaterThan(abs(u-.5),vec2(.5))))return vec3(0);return textureLod(s,u,0.).rgb*k;}
 float cau(vec2 p){float s=0.,a=1.;for(int i=0;i<4;i++){float f=float(i);p+=vec2(sin(p.y*1.3+T*.5+f*1.7),cos(p.x*1.2-T*.42+f*2.1))*.62;s+=a*pow(1.-abs(sin(p.x+f)*cos(p.y-f)),7.);p=p*1.45+2.;a*=.62;}return s;}
 void main(){vec2 uv=gl_FragCoord.xy/R,q=uv;q.x*=R.x/R.y;float up=uv.y;
  vec3 deep=mix(vec3(.0015,.008,.020),vec3(.008,.085,.130),pow(up,1.7)),day=mix(vec3(.02,.20,.30),vec3(.22,.66,.72),pow(up,1.15));
@@ -47,7 +50,10 @@ void main(){vec2 uv=gl_FragCoord.xy/R,q=uv;q.x*=R.x/R.y;float up=uv.y;
   float near=exp(-pow(length(q-m)*4.2,2.)),dt=smoothstep(z*(1.7+1.5*step(4.,f)),0.,length(e)*(1.+.0*f));
   c+=k*dt*(mix(vec3(.25,.32,.30),vec3(.05,.10,.11),dark)*(.4+h.y)+near*vec3(.10,.95,.78)*(1.4+.6*sin(T*3.+h.x*30.)));
   c+=k*near*exp(-dot(e,e)*30.)*smoothstep(0.,.5,w.x)*smoothstep(0.,.5,w.y)*vec3(.0,.10,.085)*dark;}
- c=mix(pow(c,vec3(.72)),pow(aces(c*1.5),vec3(.4545)),dark);o=vec4(c+(h21(gl_FragCoord.xy+fract(T)*61.)-.5)*.02,1);}`;
+ c=mix(pow(c,vec3(.72)),pow(aces(c*1.5),vec3(.4545)),dark);
+ vec2 s=vec2(q.x,1.-uv.y);vec3 j=jelly(t0,s,vec2(.58,.04),1.,.157,0.,1.);
+ j=max(j,jelly(t1,s,vec2(.20,.40),.53,-.244,2.,.75));j=max(j,jelly(t1,s,vec2(.45,.02),.28,.314,4.,.42));j=max(j,jelly(t0,s,vec2(.86,.56),.35,-.349,5.,.5));
+ c=1.-(1.-c)*(1.-j);o=vec4(c+(h21(gl_FragCoord.xy+fract(T)*61.)-.5)*.02,1);}`;
 
 /** Запотевшее окно: капли преломляют расфокусированный город. */
 export const RAIN = `
@@ -77,20 +83,23 @@ void main(){vec2 uv=gl_FragCoord.xy/R,q=vec2(uv.x*R.x/R.y,uv.y);float e=1.1/R.y;
 /** Полярное сияние над горами, отражение в озере и снег. t0 — горы, t1 — ели. */
 export const POLAR = `
 const float HZ=.5745;
-float band(vec2 p,float t){p.x+=.8*fbm(p*.42+t*.05);float a=p.y+1.15*sin(p.x*.62+t*.11)+.5*sin(p.x*1.43-t*.16+1.)+.9*(vn(p*.55+vec2(t*.06,2.))-.5);
+float band(vec2 p,float t){p.x+=.8*(.55*vn(p*.42+t*.05)+.3*vn(p*.9+t*.05+3.));float a=p.y+1.15*sin(p.x*.62+t*.11)+.5*sin(p.x*1.43-t*.16+1.)+.9*(vn(p*.55+vec2(t*.06,2.))-.5);
  float s=exp(-abs(a)*5.5)+.75*exp(-abs(a-2.3+.6*sin(p.x*.5+t*.07))*4.6)+.5*exp(-abs(a+2.7)*4.);return s*(.35+.95*vn(vec2(p.x*7.+t*.35,p.y*.7)))*smoothstep(.12,.62,vn(p*.33+vec2(-t*.04,7.)));}
-vec3 aur(vec3 d){vec3 c=vec3(0);float t=T*(.8+.5*busy),j=h21(gl_FragCoord.xy);for(int i=0;i<34;i++){float k=(float(i)+j)/34.,h=1.15+k*k*1.75;vec2 p=d.xz/(d.y+.10)*h;
-  vec3 e=mix(vec3(.10,1.,.42),mix(vec3(.05,.62,.72),vec3(.62,.10,.13),smoothstep(.55,1.,k)),smoothstep(.12,.75,k));c+=band(p*1.05,t)*e*exp(-k*2.7)*smoothstep(0.,.05,k);}return c*.125*smoothstep(.01,.24,d.y);}
-vec3 sky(vec2 q,float y){vec3 d=normalize(vec3(q.x*1.15+(M.x-.5)*.10,y*1.25+.02,1.));
+vec3 aur(vec3 d,int n){if(d.y<.01)return vec3(0);vec3 c=vec3(0);float t=T*(.8+.5*busy),j=h21(gl_FragCoord.xy);for(int i=0;i<n;i++){float k=(float(i)+j)/float(n),h=1.15+k*k*1.75;vec2 p=d.xz/(d.y+.10)*h;
+  vec3 e=mix(vec3(.10,1.,.42),mix(vec3(.05,.62,.72),vec3(.62,.10,.13),smoothstep(.55,1.,k)),smoothstep(.12,.75,k));c+=band(p*1.05,t)*e*exp(-k*2.7)*smoothstep(0.,.05,k);}return c*4.25/float(n)*smoothstep(.01,.24,d.y);}
+vec3 sky(vec2 q,float y,int n_){vec3 d=normalize(vec3(q.x*1.15+(M.x-.5)*.10,y*1.25+.02,1.));
  vec3 n=mix(vec3(.010,.052,.066),vec3(.002,.008,.022),smoothstep(0.,.55,y));vec2 g=q*70.,id=floor(g),h=h22(id);n+=pow(h21(id+3.),22.)*smoothstep(.13,0.,length(fract(g)-.2-.6*h))*(.7+.5*sin(T*2.+h.x*50.))*vec3(.8,.92,1.)*1.6;
- n+=aur(d);float cl=fbm(vec2(q.x*1.7+T*.008,y*6.)+3.);vec3 day=mix(vec3(.98,.80,.66),mix(vec3(.62,.76,.87),vec3(.34,.53,.73),smoothstep(.2,.6,y)),smoothstep(0.,.24,y));day=mix(day,vec3(.99,.93,.88),smoothstep(.45,.85,cl)*.6);
+ if(dark>.5)n+=aur(d,n_);float cl=fbm(vec2(q.x*1.7+T*.008,y*6.)+3.);vec3 day=mix(vec3(.98,.80,.66),mix(vec3(.62,.76,.87),vec3(.34,.53,.73),smoothstep(.2,.6,y)),smoothstep(0.,.24,y));day=mix(day,vec3(.99,.93,.88),smoothstep(.45,.85,cl)*.6);
  return mix(day*day,n,dark);}
 void main(){vec2 uv=gl_FragCoord.xy/R;float as=R.x/R.y,ia=1.6,z=as>ia?1.:as/ia;vec2 im=vec2((uv.x-.5)*z+.5,1.-uv.y);if(as>ia)im.y=1.-uv.y*ia/as;im.x+=(M.x-.5)*-.006;
  vec2 q=vec2((im.x-.5)*ia,0);float y=HZ-im.y;vec3 c;
- if(y>0.){c=sky(q,y);vec4 r=texture(t0,im);c=mix(c,r.rgb/max(r.a,.01)*r.rgb/max(r.a,.01)*mix(1.05,1.15,dark),r.a);
+ vec4 f=texture(t1,im+vec2((M.x-.5)*-.016,0));
+ // Небо считается только там, где его не закрывают горы и ели.
+ if(f.a>.995)c=vec3(0);
+ else if(y>0.){vec4 r=textureLod(t0,im,0.);c=r.a>.995?vec3(0):sky(q,y,24);c=mix(c,r.rgb/max(r.a,.01)*r.rgb/max(r.a,.01)*mix(1.05,1.15,dark),r.a);
   c=mix(c,mix(vec3(.80,.74,.70),vec3(.020,.085,.085),dark),.45*exp(-y*26.));}
  else{float s=-y,k=1./(s+.018);vec2 rp=vec2(vn(vec2(q.x*30.*(.3+k*.02),k*7.+T*.5))-.5,vn(vec2(q.x*9.,k*11.-T*.8))-.5);float ry=s*.96+rp.y*(.012+s*.12);vec2 p=vec2(q.x+rp.x*.012,0);
-  c=sky(p,max(ry,.002));vec4 r=textureLod(t0,vec2(im.x+rp.x*.006,HZ-max(ry,.004)),1.5);c=mix(c,r.rgb/max(r.a,.01)*r.rgb/max(r.a,.01),r.a);c*=mix(.80,.62,dark)-.12*s;c=mix(c,mix(vec3(.55,.62,.68),vec3(.012,.05,.055),dark),.35*exp(-s*30.));}
- vec4 f=texture(t1,im+vec2((M.x-.5)*-.016,0));vec3 fc=f.rgb/max(f.a,.01);c=mix(c,fc*fc,f.a);
+  c=sky(p,max(ry,.002),12);vec4 r=textureLod(t0,vec2(im.x+rp.x*.006,HZ-max(ry,.004)),1.5);c=mix(c,r.rgb/max(r.a,.01)*r.rgb/max(r.a,.01),r.a);c*=mix(.80,.62,dark)-.12*s;c=mix(c,mix(vec3(.55,.62,.68),vec3(.012,.05,.055),dark),.35*exp(-s*30.));}
+ vec3 fc=f.rgb/max(f.a,.01);c=mix(c,fc*fc,f.a);
  for(int i=0;i<4;i++){float k=float(i),s=9.+k*7.;vec2 g=vec2(uv.x*as,uv.y)*s+vec2(sin(T*.25+k)*.8+T*.12*(1.+k*.2),T*(.75+.12*k)),id=floor(g),h=h22(id+k*19.);c+=step(.62,h21(id+k))*smoothstep(.07+.05*h.x,0.,length(fract(g)-.2-.6*h))*mix(vec3(.34),vec3(.16,.21,.20),dark)*(.4+.6*h.y);}
  c=mix(pow(c,vec3(.5)),pow(aces(c*1.25),vec3(.4545)),dark);o=vec4(c+(h21(gl_FragCoord.xy+fract(T)*61.)-.5)*.018,1);}`;
