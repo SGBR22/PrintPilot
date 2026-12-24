@@ -186,10 +186,12 @@ fn close_with_phone(app_handle: &tauri::AppHandle) {
     let runtime = app_handle.state::<ShellState>().runtime.clone();
     let app = app_handle.clone();
     runtime.spawn(async move {
-        let (action, locale) = settings.read().await.map_or_else(
-            |_| (CloseAction::Ask, Locale::Ru),
-            |view| (view.values.close_action, view.values.locale),
-        );
+        let (action, locale) = settings
+            .read()
+            .await
+            .map_or((CloseAction::Ask, Locale::Ru), |view| {
+                (view.values.close_action, view.values.locale)
+            });
         let action = match action {
             CloseAction::Ask => {
                 let Some(answer) = ask_close(&app, locale).await else {
