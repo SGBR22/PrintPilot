@@ -232,7 +232,7 @@ def build_social_preview(version: str) -> Image.Image:
 
     meta_font = font(FONT_MONO, 15)
     draw.text((436, 486), "RUST · TAURI 2 · SVELTE 5", font=meta_font, fill=MUTED[:3])
-    draw.text((436, 514), f"WINDOWS · LINUX · v{version}", font=meta_font, fill=MUTED[:3])
+    draw.text((436, 514), "WINDOWS · LINUX", font=meta_font, fill=MUTED[:3])
 
     badge_font = font(FONT_MONO, 12)
     badge_text = "LOCAL-FIRST"
