@@ -15,6 +15,7 @@
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
+  import BridgePanel from './BridgePanel.svelte';
   import PalettePicker from '$lib/ui/PalettePicker.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
@@ -24,6 +25,7 @@
   const TAB_KEYS = {
     appearance: 'settings.tab.appearance',
     interface: 'settings.tab.interface',
+    bambu: 'settings.tab.bambu',
     updates: 'settings.tab.updates',
     privacy: 'settings.tab.privacy',
     diagnostics: 'settings.tab.diagnostics',
@@ -151,6 +153,8 @@
     </div>
   </section>
   {/if}
+
+  {#if tab === 'bambu'}<BridgePanel />{/if}
 
   {#if tab === 'interface'}
   <section class="panel pp-enter">

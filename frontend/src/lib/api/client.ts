@@ -159,6 +159,47 @@ export interface PrintJob {
   filament_source: 'slicer' | 'ams' | 'moonraker' | null;
   estimated: boolean;
   filaments: JobFilament[];
+  /** Время по расчёту слайсера, секунды. */
+  planned_s: number | null;
+  has_preview: boolean;
+  /** Файл задания сохранён (печать пришла через программу). */
+  has_file: boolean;
+}
+
+/** Приём печати из Bambu Studio. */
+export interface BridgeView {
+  printer_id: string | null;
+  listening: boolean;
+  error: 'ports_busy' | 'printer_unavailable' | 'certificate' | null;
+  name: string | null;
+  address: string | null;
+  serial: string | null;
+  /** `null` — Bambu Studio не найдена. */
+  trusted: boolean | null;
+  trust_command: string | null;
+  certificate_path: string | null;
+  connected: boolean;
+  developer_mode: boolean | null;
+  last_file: string | null;
+}
+
+export function getBridge(): Promise<BridgeView> {
+  return request('/bridge');
+}
+
+/** Включает приём для принтера; `null` — выключает. */
+export function selectBridgePrinter(printerId: string | null): Promise<BridgeView> {
+  return request('/bridge', { method: 'PUT', body: { printer_id: printerId } });
+}
+
+/** Картинка модели. */
+export function getJobPreview(id: string): Promise<Blob> {
+  return fetchBlob(`/history/${encodeURIComponent(id)}/preview`);
+}
+
+/** Файл задания, который прислала Bambu Studio. */
+export function getJobFile(id: string): Promise<Blob> {
+  return fetchBlob(`/history/${encodeURIComponent(id)}/file`);
 }
 
 export interface PrintHistory {
@@ -501,12 +542,16 @@ export async function trustCameraCertificate(id: string, fingerprint: string): P
  * Заголовок сессии нельзя передать в `<img src>`, поэтому кадр забирается
  * через API и превращается в blob-URL; токен в адрес страницы не попадает.
  */
-export async function fetchPrinterFrame(id: string): Promise<Blob> {
+export function fetchPrinterFrame(id: string): Promise<Blob> {
+  return fetchBlob(`/printers/${encodeURIComponent(id)}/camera/frame`);
+}
+
+async function fetchBlob(path: string): Promise<Blob> {
   const { baseUrl, token } = await ensureEndpoint();
-  const response = await fetch(
-    `${baseUrl}${API_PREFIX}/printers/${encodeURIComponent(id)}/camera/frame`,
-    { headers: { [SESSION_HEADER]: token }, cache: 'no-store' },
-  );
+  const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
+    headers: { [SESSION_HEADER]: token },
+    cache: 'no-store',
+  });
   if (!response.ok) {
     const payload = await safeJson(response);
     const body = payload as { error?: { code?: string; message?: string } } | null;
