@@ -76,3 +76,40 @@ jobs:
 
       - name: Сборка интерфейса
         run: npm run build:web
+
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Кэш Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Зависимости (lockfile)
+        run: |
+          npm ci --no-fund --no-audit
+          npm ci --prefix frontend --no-fund --no-audit
+
+      # Clippy на ПК не видит код под Android и Kotlin: их проверяет только сборка.
+      - name: Сборка
+        run: bash scripts/android-build.sh debug aarch64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrintPilot-debug-apk
+          path: mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

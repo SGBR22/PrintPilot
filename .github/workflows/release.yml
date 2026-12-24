@@ -154,6 +154,7 @@ jobs:
             **Установка**
             - Windows: `PrintPilot.Studio_..._x64-setup.exe`, права администратора не нужны.
             - Linux: `.deb` — `sudo apt install ./PrintPilot.Studio_..._amd64.deb`, либо `.AppImage` без установки.
+            - Android 12+: `PrintPilot_..._arm64.apk`, подключение — в программе: «Настройки → Телефон».
 
             Обновление с предыдущей версии приходит автоматически: база, катушки, настройки и ярлыки сохраняются.
             Установщики подписаны ключом проекта, подпись проверяется при обновлении.
@@ -161,9 +162,52 @@ jobs:
             Сборки не подписаны сертификатом Windows: SmartScreen может показать предупреждение.
           args: ${{ matrix.args }}
 
+  android:
+    name: Приложение для Android
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Зависимости (lockfile)
+        run: |
+          npm ci --no-fund --no-audit
+          npm ci --prefix frontend --no-fund --no-audit
+
+      # APK без подписи не установится, а с другим ключом не обновится поверх
+      # прежнего, поэтому без ключа выпуск останавливается.
+      - name: Сборка, подпись и публикация
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::нет секрета ANDROID_KEYSTORE_BASE64"; exit 1; }
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/android.jks"
+          base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE"
+          bash scripts/android-build.sh release aarch64
+          apk=$(find mobile/src-tauri/gen/android/app/build/outputs/apk -name '*release.apk' | head -1)
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify "$apk"
+          out="PrintPilot_${GITHUB_REF_NAME#v}_arm64.apk"
+          cp "$apk" "$out"
+          gh release upload "$GITHUB_REF_NAME" "$out" --repo "$GITHUB_REPOSITORY" --clobber
+
   provenance:
     name: Контрольные суммы и сведения о сборке
-    needs: publish
+    needs: [publish, android]
+    # Сбой мобильной сборки не должен оставить настольный релиз без сумм.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -179,7 +223,8 @@ jobs:
             --repo "${{ github.repository }}" \
             --dir dist \
             --pattern '*.exe' --pattern '*.exe.sig' \
-            --pattern '*.deb' --pattern '*.AppImage' --pattern '*.AppImage.sig'
+            --pattern '*.deb' --pattern '*.AppImage' --pattern '*.AppImage.sig' \
+            --pattern '*.apk'
 
       - name: Посчитать суммы и записать сведения о сборке
         run: |
