@@ -71,6 +71,8 @@ pub struct ProjectRef {
     pub id: String,
     /// Название.
     pub name: String,
+    /// Версия связи.
+    pub updated_at: String,
 }
 
 /// Вариант ответа на «чья это печать?».
@@ -446,6 +448,7 @@ impl LabService {
                 let project = ProjectRef {
                     id: id.to_owned(),
                     name: (*names.get(id)?).to_owned(),
+                    updated_at: link.updated_at.clone(),
                 };
                 Some((link.job_id.clone(), project))
             })

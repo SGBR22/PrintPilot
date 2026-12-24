@@ -3,6 +3,7 @@
 
   import Sidebar from './Sidebar.svelte';
   import TitleBar from './TitleBar.svelte';
+  import { routerState } from '$app/router.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { updateBannerVisible } from '$lib/stores/updater.svelte';
   import UpdateBanner from '$lib/ui/UpdateBanner.svelte';
@@ -12,6 +13,13 @@
 
   const collapsed = $derived(settingsState.values.sidebar_collapsed);
   const showUpdate = $derived(updateBannerVisible());
+
+  let content = $state<HTMLElement>();
+  // Прокрутка общая: без сброса проект открылся бы посередине.
+  $effect(() => {
+    void [routerState.route, routerState.labProjectId];
+    if (content) content.scrollTop = 0;
+  });
 </script>
 
 {#if frameState.custom}
@@ -23,7 +31,7 @@
     {#if showUpdate}
       <UpdateBanner />
     {/if}
-    <main class="workspace__content pp-scroll">
+    <main bind:this={content} class="workspace__content pp-scroll">
       {@render children?.()}
     </main>
   </div>

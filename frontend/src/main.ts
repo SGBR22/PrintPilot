@@ -15,12 +15,14 @@ import '@fontsource-variable/tektur';
 import App from './App.svelte';
 import '$lib/theme/fonts.css';
 import './app.css';
-import { initEndpoint } from '$lib/api/endpoint';
+import { initEndpoint, openLink } from '$lib/api/endpoint';
+import { device } from '$lib/device';
 import { centerFonts } from '$lib/theme/fonts';
 import { initTheme } from '$lib/theme/theme';
 
 centerFonts();
 initTheme();
+if ('__TAURI_INTERNALS__' in window) device.openUrl = openLink;
 
 // Адрес ядра нужен до первых запросов; ошибка не блокирует отрисовку —
 // интерфейс покажет офлайн-состояние.

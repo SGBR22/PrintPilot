@@ -88,6 +88,12 @@ export async function pickFolder(): Promise<string | null> {
   return invoke<string | null>('pick_folder');
 }
 
+/** Открывает ссылку в системном браузере; вне оболочки хватает обычной ссылки. */
+export async function openLink(url: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('open_link', { url: new URL(url).href });
+}
+
 async function tryTauriBootstrap(): Promise<EndpointInfo | null> {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
     return null;

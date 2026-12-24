@@ -29,6 +29,7 @@ import type {
   DashboardView,
   EventsResponse,
   HealthResponse,
+  MaterialType,
   Money,
   SettingsPatch,
   SettingsResponse,
@@ -621,6 +622,135 @@ export interface ProjectInput {
   spool_ids: string[];
   /** Не передано — у существующего проекта остаётся прежним. */
   details?: ProjectDetails;
+  /** Не передан — план печати остаётся прежним. */
+  plan?: PrintPlan;
+}
+
+export interface ItemCount {
+  item: string;
+  qty: number;
+}
+
+/** Деталь для печати: `qty` — на один комплект, `have` — уже есть помимо истории. */
+export interface PlanItem {
+  id: string;
+  name: string;
+  qty: number;
+  have: number;
+}
+
+/** Одна печать: файл, пластина и что на ней лежит. */
+export interface PlanPlate {
+  id: string;
+  file: string;
+  plate: number | null;
+  items: ItemCount[];
+  /** Катушка для расчёта стоимости, когда принтер её не сообщает (Klipper). */
+  spool_id: string | null;
+  seconds: number | null;
+  filaments: { material: string | null; color_hex: string | null; grams: number }[];
+  /** Ставит ядро; у новой пластины — пустая строка. */
+  added_at: string;
+}
+
+export interface PrintPlan {
+  sets: number;
+  items: PlanItem[];
+  plates: PlanPlate[];
+}
+
+export interface PrintLink {
+  job_id: string;
+  project_id: string | null;
+  plate_id: string | null;
+  state: 'linked' | 'nobody' | 'ask';
+  /** Привязала программа, а не пользователь. */
+  auto: boolean;
+  /** Состав пластины на момент привязки. */
+  contents: ItemCount[];
+  /** Сколько вышло годных; `null` — пользователь ещё не отвечал. */
+  good: ItemCount[] | null;
+  updated_at: string;
+}
+
+export interface LinkedPrint {
+  job: PrintJob;
+  link: PrintLink;
+}
+
+export interface PlanProgress {
+  /** `need` — на все комплекты; `planned` — есть хотя бы на одной пластине. */
+  items: { id: string; need: number; done: number; planned: boolean }[];
+  /** `running` — прогресс идущей печати, %. `seconds` и `grams` — на одну печать. */
+  plates: { id: string; made: number; left: number; seconds: number | null; grams: number | null; running: number | null }[];
+  prints_left: number;
+  /** `null` — неизвестно ни для одной оставшейся печати. */
+  seconds_left: number | null;
+  /** Вес или время части печатей неизвестны. */
+  partial: boolean;
+}
+
+/** Хватает ли пластика. `material: null` — материал не распознан, ответа нет. */
+export interface MaterialCheck {
+  material: MaterialType | null;
+  need_g: number;
+  have_g: number;
+  short_g: number;
+  /** Всего достаточно, но ни на одной катушке нет столько, сколько нужно на одну печать. */
+  split: boolean;
+  /** Активные проекты, с которыми пластика на всех не хватит. */
+  shared_with: string[];
+}
+
+export interface MissingPart {
+  name: string;
+  note: string;
+  url: string;
+  qty: number;
+}
+
+/** Пластина, найденная в папке проекта. */
+export interface FoundPlate {
+  file: string;
+  plate: number | null;
+  /** Файл нарезан: вес и время известны. */
+  sliced: boolean;
+  seconds: number | null;
+  filaments: PlanPlate['filaments'];
+}
+
+export interface ProjectPrints {
+  /** Привязанные печати, сначала новые. */
+  linked: LinkedPrint[];
+  /** Печати без проекта: сначала похожие (`plate_id` подсказан), затем последние. */
+  found: {
+    job: PrintJob;
+    plate_id: string | null;
+    /** Версия прежнего решения («ничья» или вопрос) для `setPrint`; `null` — решения не было. */
+    updated_at: string | null;
+  }[];
+}
+
+export interface PrintInbox {
+  /** Все привязки: печать → проект. */
+  projects: Record<string, { id: string; name: string; updated_at: string }>;
+  /** «Чья это печать?» */
+  ask: {
+    job: PrintJob;
+    options: { project_id: string; project: string; plate_id: string; file: string; plate: number | null }[];
+    /** Версия вопроса для `setPrint`. */
+    updated_at: string;
+  }[];
+  /** «Всё годное?»: печати активных проектов без ответа пользователя. */
+  review: (LinkedPrint & { project: string })[];
+}
+
+export interface ShoppingItem {
+  name: string;
+  note: string;
+  url: string;
+  qty: number;
+  projects: { id: string; name: string; qty: number }[];
 }
 
 /** Пути — от папки проекта через «/». */
@@ -631,7 +761,8 @@ export interface ProjectDetails {
   wiring_file: string;
   steps: { text: string; done: boolean; image: string }[];
   wires: { from: string; to: string; color: string; note: string }[];
-  parts: { name: string; qty: number; note: string; have: boolean }[];
+  /** `have_qty` — сколько есть на все комплекты; `have` ядро и старый телефон понимают как «есть всё». */
+  parts: { name: string; qty: number; note: string; have: boolean; have_qty: number | null; url: string }[];
 }
 
 export interface ProjectFile {
@@ -646,13 +777,24 @@ export interface FolderView {
   truncated: boolean;
 }
 
-/** Проект с итогами по привязанным катушкам (считает ядро). */
+export interface Usage {
+  used_g: number;
+  seconds: number;
+  spent: Money[];
+}
+
+/** Проект с итогами по привязанным печатям (считает ядро). */
 export interface LabProject extends ProjectInput {
   id: string;
   details: ProjectDetails;
+  plan: PrintPlan;
   created_at: string;
   updated_at: string;
-  totals: { used_g: number; remaining_g: number; spent: Money[] };
+  /** Вместе с браком; `partial` — часть веса или цены неизвестна, `estimated` — прикинута. */
+  totals: Usage & { waste: Usage; remaining_g: number; prints: number; partial: boolean; estimated: boolean };
+  progress: PlanProgress;
+  materials: MaterialCheck[];
+  missing: MissingPart[];
 }
 
 export interface NoteInput {
@@ -695,6 +837,46 @@ export function getProjectFiles(id: string): Promise<FolderView> {
 
 export function getProjectImage(id: string, path: string): Promise<Blob> {
   return fetchBlob(`/lab/projects/${encodeURIComponent(id)}/image?path=${encodeURIComponent(path)}`);
+}
+
+/** Картинка пластины из файла печати в папке проекта; у ненарезанного её может не быть. */
+export function getPlateImage(id: string, path: string, plate: number | null): Promise<Blob> {
+  return fetchBlob(`/lab/projects/${encodeURIComponent(id)}/image?path=${encodeURIComponent(path)}&plate=${plate ?? 1}`);
+}
+
+/** Файлы печати в папке проекта, разложенные по пластинам. */
+export function findPlates(id: string): Promise<FoundPlate[]> {
+  return request(`/lab/projects/${encodeURIComponent(id)}/plates`);
+}
+
+export function getProjectPrints(id: string): Promise<ProjectPrints> {
+  return request(`/lab/projects/${encodeURIComponent(id)}/prints`);
+}
+
+/** «Собрать ещё раз»: новый проект без печатей, отметок и срока. */
+export function copyProject(id: string, name: string): Promise<LabProject> {
+  return request(`/lab/projects/${encodeURIComponent(id)}/copy`, { method: 'POST', body: { name }, id: crypto.randomUUID() });
+}
+
+export function getPrintInbox(): Promise<PrintInbox> {
+  return request('/lab/prints');
+}
+
+/**
+ * Решение по печати. `project_id: null` — «Ничья», сама она больше не привяжется.
+ * `good: null` — считать по результату печати. `base` — `updated_at` открытой связи.
+ */
+export function setPrint(
+  jobId: string,
+  input: { project_id: string | null; plate_id: string | null; good: ItemCount[] | null },
+  base?: string,
+): Promise<void> {
+  return request(`/lab/prints/${encodeURIComponent(jobId)}`, { method: 'PUT', body: input, base });
+}
+
+/** Недостающее из всех проектов «В работе». */
+export function getShopping(): Promise<ShoppingItem[]> {
+  return request('/lab/shopping');
 }
 
 /** Открывает папку проекта или файл из неё в системе; делает это ядро. */

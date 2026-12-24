@@ -15,6 +15,7 @@
   import { gramsText, jobTime } from './format';
   import { planDelta } from './journal';
   import JobCover from './JobCover.svelte';
+  import JobProject from './JobProject.svelte';
   import Result from './Result.svelte';
 
   let { job, onclose }: { job: PrintJob; onclose: () => void } = $props();
@@ -126,6 +127,8 @@
           </p>
         {/if}
       {/if}
+
+      <JobProject {job} />
 
       {#if saved}<p class="saved" role="status">{t('history.saved', { path: saved })}</p>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}

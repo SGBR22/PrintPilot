@@ -34,6 +34,7 @@ function applyInsets(text: string): void {
 if (onPhone) {
   setTransport(phoneTransport);
   device.saveFile = (path, name) => call('save_file', { path, name });
+  device.openUrl = (url) => call('plugin:opener|open_url', { url });
   (window as Window & { ppInsets?: typeof applyInsets }).ppInsets = applyInsets;
   void call<string>('insets').then(applyInsets, () => {});
 }
