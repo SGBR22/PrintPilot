@@ -305,8 +305,23 @@ impl Project {
 
     /// Те же id и дата создания, новые данные.
     pub fn replace(self, mut input: ProjectInput) -> Result<Self, DomainError> {
-        input.details.get_or_insert(self.details);
-        input.plan.get_or_insert_with(|| self.plan.clone());
+        let sets = input
+            .plan
+            .get_or_insert_with(|| self.plan.clone())
+            .sets
+            .max(1);
+        let old = &self.details.parts;
+        let details = input.details.get_or_insert_with(|| self.details.clone());
+        for part in &mut details.parts {
+            // Отметку не трогали, изменилось только нужное число: верить `have_qty`.
+            if let Some(known) = part.have_qty
+                && old.iter().any(|old| {
+                    (&old.name, old.have, old.have_qty) == (&part.name, part.have, part.have_qty)
+                })
+            {
+                part.have = known >= part.qty.saturating_mul(sets);
+            }
+        }
         Self::fill(self.id, self.created_at, now_rfc3339(), input, &self.plan)
     }
 
@@ -649,6 +664,15 @@ mod tests {
         let saved = Project::create(project(Some(details("https://shop/1")))).expect("valid");
         assert_eq!(saved.details.parts[0].have_qty, Some(10));
         assert!(Project::create(project(Some(details("javascript:alert(1)")))).is_err());
+        // Второй комплект: винтов по-прежнему 10, а не 20.
+        let mut two = project(None);
+        two.plan = Some(PrintPlan {
+            sets: 2,
+            ..PrintPlan::default()
+        });
+        let more = saved.clone().replace(two).expect("two sets");
+        let part = &more.details.parts[0];
+        assert_eq!((part.have, part.have_qty), (false, Some(10)));
         let copy = saved.copy("Лампа 2".into()).expect("copy");
         assert_eq!(
             (copy.details.parts[0].have, copy.status),

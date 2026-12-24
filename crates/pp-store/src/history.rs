@@ -239,7 +239,7 @@ pub async fn without_project(
 ) -> Result<Vec<PrintJob>, StoreError> {
     let rows = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM print_jobs WHERE result <> 'running' AND id NOT IN \
-            (SELECT job_id FROM lab_project_jobs WHERE state = 'linked' OR NOT ?1) \
+            (SELECT job_id FROM lab_project_jobs WHERE (state = 'linked' AND project_id IS NOT NULL) OR NOT ?1) \
          ORDER BY started_at DESC LIMIT ?2"
     ))
     .bind(decided)

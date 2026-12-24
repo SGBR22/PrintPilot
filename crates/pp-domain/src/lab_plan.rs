@@ -139,7 +139,12 @@ impl PrintPlan {
             .into_iter()
             .map(|plate| {
                 let id = text("plan", &plate.id, 1, 64)?;
-                let before = previous.plates.iter().find(|old| old.id == id);
+                let file = text("plan", &plate.file, 1, 500)?;
+                // Другой файл — другая пластина: прежние печати не её.
+                let before = previous
+                    .plates
+                    .iter()
+                    .find(|old| old.id == id && old.file == file && old.plate == plate.plate);
                 let grams_ok = plate
                     .filaments
                     .iter()
@@ -155,7 +160,7 @@ impl PrintPlan {
                 Ok(PlanPlate {
                     added_at: before.map_or_else(|| now.clone(), |old| old.added_at.clone()),
                     id,
-                    file: text("plan", &plate.file, 1, 500)?,
+                    file,
                     items,
                     ..plate
                 })
@@ -307,6 +312,10 @@ impl PrintLink {
 
     /// Доля печати, ушедшая в брак.
     fn waste(&self, result: JobResult) -> f64 {
+        if result == JobResult::Unknown && self.good.is_none() {
+            // Чем кончилась печать, ещё не известно: об этом спрашивают.
+            return 0.0;
+        }
         let count = |items: &[ItemCount]| items.iter().map(|item| item.qty).sum::<u32>();
         let planned = count(&self.contents);
         if planned == 0 {

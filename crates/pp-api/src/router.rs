@@ -33,7 +33,9 @@ const ALLOWED_ORIGINS: [&str; 5] = [
 ];
 
 /// Максимальный размер тела запроса.
-const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 512 * 1024;
+/// То же до сопряжения телефона.
+const MAX_OPEN_BODY_BYTES: usize = 64 * 1024;
 
 /// Таймаут обработки запроса.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -67,7 +69,7 @@ pub fn phone_router(state: ApiState) -> Router {
     let patient = Router::new()
         .route("/history/{id}/file", get(routes::history::file))
         .route_layer(guard)
-        .merge(lan::open_routes().layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES)));
+        .merge(lan::open_routes().layer(RequestBodyLimitLayer::new(MAX_OPEN_BODY_BYTES)));
     common(Router::new().nest(API_PREFIX, api.merge(patient)))
         .layer(middleware::from_fn(lan::require_home))
         .with_state(state)

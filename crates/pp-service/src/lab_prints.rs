@@ -51,6 +51,8 @@ pub struct FoundPrint {
     pub job: PrintJob,
     /// Похожая пластина.
     pub plate_id: Option<String>,
+    /// Версия прежнего решения («ничья»), если оно было.
+    pub updated_at: Option<String>,
 }
 
 /// Печати проекта.
@@ -93,6 +95,8 @@ pub struct AskPrint {
     pub job: PrintJob,
     /// Подходящие пластины.
     pub options: Vec<AskOption>,
+    /// Версия вопроса: ответ с другого устройства её меняет.
+    pub updated_at: String,
 }
 
 /// Печать, о которой не сказано, всё ли годное.
@@ -359,10 +363,16 @@ impl LabService {
             let plate_id = lab_plan::candidates(&job, &targets)
                 .first()
                 .map(|target| target.plate.id.clone());
-            if plate_id.is_some() {
-                found.push(FoundPrint { job, plate_id });
+            let similar = plate_id.is_some();
+            let print = FoundPrint {
+                updated_at: board.links.get(&job.id).map(|link| link.updated_at.clone()),
+                job,
+                plate_id,
+            };
+            if similar {
+                found.push(print);
             } else if recent.len() < RECENT {
-                recent.push(FoundPrint { job, plate_id });
+                recent.push(print);
             }
         }
         found.append(&mut recent);
@@ -384,11 +394,11 @@ impl LabService {
         let ask = history::without_project(&self.pool, true, LOOK_BACK)
             .await?
             .into_iter()
-            .filter(|job| {
-                let link = board.links.get(&job.id);
-                link.is_some_and(|link| link.state == LinkState::Ask)
-            })
             .filter_map(|job| {
+                let link = board.links.get(&job.id)?;
+                if link.state != LinkState::Ask {
+                    return None;
+                }
                 let options: Vec<AskOption> = lab_plan::candidates(&job, &targets)
                     .into_iter()
                     .filter_map(|target| {
@@ -401,7 +411,11 @@ impl LabService {
                         })
                     })
                     .collect();
-                (!options.is_empty()).then_some(AskPrint { job, options })
+                (!options.is_empty()).then(|| AskPrint {
+                    job,
+                    options,
+                    updated_at: link.updated_at.clone(),
+                })
             })
             .collect();
         let since = Utc::now() - Duration::days(REVIEW_DAYS);

@@ -178,9 +178,13 @@ async fn doubtful_prints_are_asked_about() {
     assert!(inbox.projects.is_empty());
 
     let answer = json!({ "project_id": second, "plate_id": "p1" });
-    lab.set_print("j1", decide(answer), None)
+    let seen = Some(inbox.ask[0].updated_at.as_str());
+    lab.set_print("j1", decide(answer), seen)
         .await
         .expect("answer");
+    // На втором экране вопрос ещё открыт: его ответ чужой не затирает.
+    let other = json!({ "project_id": first, "plate_id": "p1" });
+    assert!(lab.set_print("j1", decide(other), seen).await.is_err());
     assert_eq!(view(&lab, &first).await.totals.all.used_g, 0);
     assert_eq!(view(&lab, &second).await.totals.all.used_g, 40);
     assert!(lab.inbox().await.expect("inbox").ask.is_empty());
@@ -189,6 +193,49 @@ async fn doubtful_prints_are_asked_about() {
     lab.remove_project(&second).await.expect("remove");
     link_prints(&pool).await.expect("link");
     assert_eq!(view(&lab, &first).await.totals.all.used_g, 0);
+    // Но найти и привязать их вручную можно.
+    let found = lab.prints(&first).await.expect("prints").found;
+    assert_eq!(found[0].plate_id.as_deref(), Some("p1"));
+}
+
+#[tokio::test]
+async fn unknown_result_is_not_waste_and_new_file_starts_over() {
+    let (_dir, pool, lab) = fixture().await;
+    let id = lab
+        .create_project(lamp("Лампа"))
+        .await
+        .expect("project")
+        .project
+        .id;
+    print(&pool, "j1", "clips", JobResult::Unknown).await;
+    link_prints(&pool).await.expect("link");
+    let after = view(&lab, &id).await;
+    assert_eq!(after.progress.items[0].done, 0);
+    assert_eq!(
+        (after.totals.all.used_g, after.totals.waste.used_g),
+        (40, 0)
+    );
+
+    // Файл пластины заменили: его давние печати сами не привязываются.
+    print(&pool, "old", "vase", JobResult::Finished).await;
+    sqlx::query("UPDATE print_jobs SET finished_at = '2020-01-01T01:00:00+00:00' WHERE id = 'old'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    let before = &after.project.plan.plates[0].added_at;
+    let mut input = lamp("Лампа");
+    if let Some(plan) = &mut input.plan {
+        plan.plates[0].file = "vase.gcode".into();
+        plan.plates[0].added_at.clone_from(before);
+    }
+    sqlx::query("UPDATE lab_projects SET plan = json_set(plan, '$.plates[0].added_at', '2019-01-01T00:00:00+00:00')")
+        .execute(&pool)
+        .await
+        .expect("age plan");
+    lab.update_project(&id, input, EditGuard::default())
+        .await
+        .expect("save");
+    assert!(link(&pool, "old").await.is_none());
 }
 
 #[tokio::test]
