@@ -522,7 +522,7 @@ pub async fn execute(action: Action, context: &ToolContext) -> Result<(), String
             };
             context
                 .spools
-                .replace(&spool_id, input)
+                .replace(&spool_id, input, Some(&spool.updated_at))
                 .await
                 .map(|_| ())
                 .map_err(|error| error.to_string())

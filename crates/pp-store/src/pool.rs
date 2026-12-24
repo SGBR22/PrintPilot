@@ -29,6 +29,18 @@ pub struct MigrationReport {
 /// Режим WAL и `busy_timeout` включены по умолчанию: это снимает класс ошибок
 /// `database is locked`, который проявлялся в предыдущей реализации.
 pub async fn connect(db_path: &Path) -> Result<SqlitePool, StoreError> {
+    connect_watched(db_path, |_| {}).await
+}
+
+/// То же, но `on_write` получает имя таблицы при каждой записи.
+///
+/// Ловит запись из любого места программы, поэтому новый сценарий не может
+/// забыть сообщить об изменении. Вызывается до фиксации транзакции и из потока
+/// SQLite: обработчик обязан быть мгновенным, а перечитывать данные — позже.
+pub async fn connect_watched(
+    db_path: &Path,
+    on_write: impl Fn(&str) + Clone + Send + Sync + 'static,
+) -> Result<SqlitePool, StoreError> {
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -45,6 +57,16 @@ pub async fn connect(db_path: &Path) -> Result<SqlitePool, StoreError> {
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
         .acquire_timeout(Duration::from_secs(10))
+        .after_connect(move |connection, _| {
+            let on_write = on_write.clone();
+            Box::pin(async move {
+                connection
+                    .lock_handle()
+                    .await?
+                    .set_update_hook(move |change| on_write(change.table));
+                Ok(())
+            })
+        })
         .connect_with(options)
         .await?;
 

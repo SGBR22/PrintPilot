@@ -100,7 +100,7 @@ async fn replace_changes_weight_and_keeps_identity() {
     patch.purchase_cost = None;
     let updated = fixture
         .service
-        .replace(&created.spool.id, patch)
+        .replace(&created.spool.id, patch, None)
         .await
         .expect("replace");
 
@@ -150,7 +150,7 @@ async fn missing_spool_reports_not_found() {
 
     let error = fixture
         .service
-        .replace("nope", input("A", "B", 10))
+        .replace("nope", input("A", "B", 10), None)
         .await
         .expect_err("missing replace");
     assert_eq!(error.code(), "not_found");
@@ -189,7 +189,11 @@ async fn failed_update_does_not_change_stored_row() {
 
     let error = fixture
         .service
-        .replace(&created.spool.id, input("Bambu Lab", "PETG HF", 5_000))
+        .replace(
+            &created.spool.id,
+            input("Bambu Lab", "PETG HF", 5_000),
+            None,
+        )
         .await
         .expect_err("replace must fail");
     assert_eq!(error.code(), "validation_error");
@@ -217,7 +221,11 @@ async fn event_log_failure_does_not_fail_or_duplicate_the_spool() {
         .expect("create succeeds without event log");
     fixture
         .service
-        .replace(&created.spool.id, input("Bambu Lab", "PLA Basic", 700))
+        .replace(
+            &created.spool.id,
+            input("Bambu Lab", "PLA Basic", 700),
+            None,
+        )
         .await
         .expect("replace succeeds without event log");
 

@@ -7,6 +7,7 @@ members = [
     "crates/pp-api",
     "crates/pp-app",
     "src-tauri",
+    "mobile/src-tauri",
 ]
 default-members = ["crates/pp-app"]
 

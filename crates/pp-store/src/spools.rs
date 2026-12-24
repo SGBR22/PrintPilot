@@ -41,7 +41,7 @@ const UPDATE: &str = "\
 UPDATE spools SET manufacturer = ?2, name = ?3, material = ?4, color_hex = ?5, \
     color_name = ?6, nominal_weight_g = ?7, remaining_weight_g = ?8, \
     purchase_cost_minor = ?9, purchase_currency = ?10, note = ?11, updated_at = ?12 \
-WHERE id = ?1";
+WHERE id = ?1 AND updated_at = ?13";
 
 const DELETE: &str = "DELETE FROM spools WHERE id = ?1";
 
@@ -101,8 +101,9 @@ pub async fn insert(pool: impl sqlx::SqliteExecutor<'_>, spool: &Spool) -> Resul
     Ok(())
 }
 
-/// Заменяет содержимое катушки. Возвращает `false`, если её уже нет.
-pub async fn replace(pool: &SqlitePool, spool: &Spool) -> Result<bool, StoreError> {
+/// Заменяет содержимое катушки, если она не менялась с `base` (`updated_at`).
+/// Возвращает `false`, если её уже нет или она изменилась.
+pub async fn replace(pool: &SqlitePool, spool: &Spool, base: &str) -> Result<bool, StoreError> {
     let (cost_minor, cost_currency) = split_cost(spool.purchase_cost.as_ref());
     let result = sqlx::query(UPDATE)
         .bind(&spool.id)
@@ -117,6 +118,7 @@ pub async fn replace(pool: &SqlitePool, spool: &Spool) -> Result<bool, StoreErro
         .bind(cost_currency)
         .bind(spool.note.as_deref())
         .bind(&spool.updated_at)
+        .bind(base)
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)

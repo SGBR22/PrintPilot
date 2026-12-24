@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use pp_domain::SpoolInput;
 use pp_service::{SpoolListView, SpoolView};
@@ -27,10 +27,14 @@ pub async fn read(
 /// Добавление катушки.
 pub async fn create(
     State(state): State<ApiState>,
+    headers: HeaderMap,
     payload: Result<Json<SpoolInput>, JsonRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Json(input) = payload.map_err(|rejection| ApiError::validation(rejection.body_text()))?;
-    let view = state.spools.create(input).await?;
+    let view = state
+        .spools
+        .create_as(super::new_id(&headers)?, input)
+        .await?;
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -38,10 +42,16 @@ pub async fn create(
 pub async fn update(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     payload: Result<Json<SpoolInput>, JsonRejection>,
 ) -> Result<Json<SpoolView>, ApiError> {
     let Json(input) = payload.map_err(|rejection| ApiError::validation(rejection.body_text()))?;
-    Ok(Json(state.spools.replace(&id, input).await?))
+    Ok(Json(
+        state
+            .spools
+            .replace(&id, input, super::base(&headers))
+            .await?,
+    ))
 }
 
 /// Удаление катушки.

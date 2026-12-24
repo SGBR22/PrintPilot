@@ -37,6 +37,10 @@ pub enum DomainError {
         id: String,
     },
 
+    /// Запись изменили на другом устройстве, пока её правили здесь.
+    #[error("запись уже изменена на другом устройстве")]
+    Conflict,
+
     /// Раскладка рабочего пространства нарушает инварианты сетки.
     ///
     /// Такое значение не должно попасть ни в базу, ни на экран: раскладка
@@ -106,6 +110,7 @@ impl DomainError {
             | Self::InvalidPrinterWorkspace { .. }
             | Self::InvalidAmsLink { .. }
             | Self::InvalidLab { .. } => "validation_error",
+            Self::Conflict => "conflict",
             Self::SpoolNotFound { .. } | Self::LabNotFound { .. } => "not_found",
         }
     }

@@ -119,7 +119,7 @@ async fn replace_updates_row_and_reports_missing() {
     let updated = spool.clone().with_input(changed).expect("updated");
 
     assert!(
-        spools::replace(&fixture.pool, &updated)
+        spools::replace(&fixture.pool, &updated, &spool.updated_at)
             .await
             .expect("replace")
     );
@@ -138,7 +138,7 @@ async fn replace_updates_row_and_reports_missing() {
     let mut ghost = loaded.clone();
     ghost.id = "missing".to_owned();
     assert!(
-        !spools::replace(&fixture.pool, &ghost)
+        !spools::replace(&fixture.pool, &ghost, &loaded.updated_at)
             .await
             .expect("replace missing")
     );
