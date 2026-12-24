@@ -349,3 +349,44 @@ async fn moonraker_history_is_imported_without_duplicates() {
     );
     assert_eq!(done.filament_source, Some(FilamentSource::Moonraker));
 }
+
+#[tokio::test]
+async fn sent_file_is_kept_and_exported_without_overwriting() {
+    let (dir, pool, _) = fixture().await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(&downloads).expect("downloads");
+    let history = HistoryService::new(pool.clone())
+        .with_files(dir.path().join("prints"), Some(downloads.clone()));
+    let mut print = snapshot("RUNNING", 80);
+    let name = "..\\Кубик: 1/2.gcode.3mf";
+    print.telemetry.task.name = Some(name.into());
+    let job = history
+        .observe(&print, Utc::now())
+        .await
+        .expect("observe")
+        .expect("job");
+    assert!(history.export(&job.id).await.expect("export").is_none());
+
+    let sent = dir.path().join("sent.3mf");
+    std::fs::write(&sent, b"project").expect("sent");
+    history
+        .set_details(&job.id, Some(name), SliceDetails::default(), Some(&sent))
+        .await
+        .expect("details");
+    for expected in ["_Кубик_ 1_2.gcode.3mf", "_Кубик_ 1_2 (2).gcode.3mf"] {
+        let path = history.export(&job.id).await.expect("export");
+        let path = path.expect("saved");
+        assert_eq!(path, downloads.join(expected));
+        assert_eq!(std::fs::read(path).expect("copy"), b"project");
+    }
+
+    // «Загрузки» закрыты (защита папок Windows): файл всё равно сохраняется.
+    let closed = HistoryService::new(pool).with_files(
+        dir.path().join("prints"),
+        Some(dir.path().join("no-such-folder")),
+    );
+    let path = closed.export(&job.id).await.expect("export");
+    let path = path.expect("fallback");
+    assert!(path.starts_with(dir.path().join("exports")));
+    assert_eq!(std::fs::read(path).expect("copy"), b"project");
+}

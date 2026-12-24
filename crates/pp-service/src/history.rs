@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
+use tokio::io::AsyncWriteExt as _;
 
 use chrono::{DateTime, Duration, Utc};
 use pp_domain::history::{
@@ -87,7 +88,55 @@ pub struct HistoryService {
     gate: Arc<tokio::sync::Mutex<()>>,
     /// Каталог картинок и файлов заданий; без него они не сохраняются.
     dir: Option<PathBuf>,
+    downloads: Option<PathBuf>,
     uploads: Uploads,
+}
+
+/// Копирует файл под свободным именем: «имя», «имя (2)»…
+async fn copy_new(source: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let mut source = tokio::fs::File::open(source).await?;
+    for copy in 1..1000 {
+        let suffix = if copy == 1 {
+            String::new()
+        } else {
+            format!(" ({copy})")
+        };
+        let path = dir.join(format!("{name}{suffix}.gcode.3mf"));
+        let mut options = tokio::fs::OpenOptions::new();
+        let mut target = match options.write(true).create_new(true).open(&path).await {
+            Ok(target) => target,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let written = match tokio::io::copy(&mut source, &mut target).await {
+            Ok(_) => target.flush().await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = written {
+            drop(target);
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(error);
+        }
+        return Ok(path);
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+/// Имя файла из названия задания: без расширения и знаков, запрещённых в Windows.
+fn export_name(name: &str) -> String {
+    let name = name.strip_suffix(".3mf").unwrap_or(name);
+    let name = name.strip_suffix(".gcode").unwrap_or(name);
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .take(120)
+        .collect();
+    let clean = clean.trim_matches([' ', '.']);
+    if clean.is_empty() { "print" } else { clean }.to_owned()
 }
 
 impl HistoryService {
@@ -98,14 +147,17 @@ impl HistoryService {
             pool,
             gate: Arc::default(),
             dir: None,
+            downloads: None,
             uploads: Uploads::default(),
         }
     }
 
-    /// Сохраняет картинки моделей и файлы заданий в каталоге.
+    /// Сохраняет картинки моделей и файлы заданий в каталоге `dir`, а по просьбе
+    /// пользователя выкладывает файл задания в `downloads`.
     #[must_use]
-    pub fn with_files(mut self, dir: PathBuf) -> Self {
+    pub fn with_files(mut self, dir: PathBuf, downloads: Option<PathBuf>) -> Self {
         self.dir = Some(dir);
+        self.downloads = downloads;
         self
     }
 
@@ -149,9 +201,34 @@ impl HistoryService {
         }
     }
 
-    /// Сохранённый файл задания; `None` — его не было или он вытеснен новыми.
-    pub async fn archive(&self, job_id: &str) -> Option<Vec<u8>> {
-        tokio::fs::read(self.file(job_id, "3mf")?).await.ok()
+    /// Копирует файл задания в «Загрузки» и возвращает путь копии; если Windows не
+    /// пускает туда программу — в папку `exports` рядом с историей. Готовые файлы не
+    /// перезаписывает. `None` — файла не было или он вытеснен новыми.
+    pub async fn export(&self, job_id: &str) -> Result<Option<PathBuf>, ServiceError> {
+        let Some((source, dir)) = self.file(job_id, "3mf").zip(self.dir.as_ref()) else {
+            return Ok(None);
+        };
+        let Some(job) = store::get(&self.pool, job_id).await? else {
+            return Ok(None);
+        };
+        if !tokio::fs::try_exists(&source).await.unwrap_or(false) {
+            return Ok(None);
+        }
+        let name = export_name(job.name.as_deref().unwrap_or_default());
+        if let Some(downloads) = &self.downloads {
+            match copy_new(&source, downloads, &name).await {
+                Ok(path) => return Ok(Some(path)),
+                Err(error) => tracing::warn!(%error, "downloads folder is not writable"),
+            }
+        }
+        let exports = dir.with_file_name("exports");
+        tokio::fs::create_dir_all(&exports)
+            .await
+            .map_err(ServiceError::Export)?;
+        copy_new(&source, &exports, &name)
+            .await
+            .map(Some)
+            .map_err(ServiceError::Export)
     }
 
     /// Задания и итоги по отбору.
@@ -400,6 +477,9 @@ impl HistoryService {
             job.tracking.preview = write_file(&path, &bytes).await;
         }
         if let (Some(source), Some(path)) = (source, self.file(job_id, "3mf")) {
+            if let Some(dir) = &self.dir {
+                let _ = tokio::fs::create_dir_all(dir).await;
+            }
             job.tracking.archived = tokio::fs::copy(source, &path).await.is_ok();
             if let Some(dir) = self.dir.clone() {
                 let _ = tokio::task::spawn_blocking(move || trim(&dir, ARCHIVE_BYTES)).await;

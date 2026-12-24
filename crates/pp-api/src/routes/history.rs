@@ -33,15 +33,12 @@ pub async fn preview(
     Ok((headers, image).into_response())
 }
 
-/// Файл задания, который прислала Bambu Studio.
-pub async fn file(
+/// Кладёт файл задания, который прислала Bambu Studio, в «Загрузки».
+pub async fn export(
     State(state): State<ApiState>,
     Path(id): Path<String>,
-) -> Result<Response, ApiError> {
-    let bytes = state
-        .history
-        .archive(&id)
-        .await
-        .ok_or_else(|| ApiError::NotFoundItem("Файл задания не сохранён".to_owned()))?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = state.history.export(&id).await?;
+    let path = path.ok_or_else(|| ApiError::NotFoundItem("Файл задания не сохранён".to_owned()))?;
+    Ok(Json(serde_json::json!({ "path": path })))
 }

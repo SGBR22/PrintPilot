@@ -39,17 +39,22 @@ export function daysAgo(date: Date, now: Date): number {
   return Math.round((dayStart(now).getTime() - date.getTime()) / DAY_MS);
 }
 
-/** Время печати по дням, а за долгий период — по неделям или месяцам. */
+/**
+ * Время печати по дням, а за долгий период — по неделям или месяцам.
+ * Первый столбик захватывает неполные сутки в начале периода: итоги их тоже считают.
+ */
 export function activity(jobs: readonly PrintJob[], days: number | null, now: Date): Bucket[] {
   const today = dayStart(now);
   const shift = (count: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - count);
   const starts: Date[] = [];
   if (days !== null && days <= 30) {
-    for (let back = days - 1; back >= 0; back -= 1) starts.push(shift(back));
+    for (let back = days; back >= 0; back -= 1) starts.push(shift(back));
   } else if (days !== null && days <= 90) {
     for (let back = Math.ceil(days / 7) - 1; back >= 0; back -= 1) starts.push(shift(back * 7 + 6));
   } else {
-    for (let back = 11; back >= 0; back -= 1) starts.push(new Date(today.getFullYear(), today.getMonth() - back, 1));
+    const oldest = new Date(Math.min(now.getTime(), ...jobs.map((job) => Date.parse(job.started_at))));
+    const months = (today.getFullYear() - oldest.getFullYear()) * 12 + today.getMonth() - oldest.getMonth();
+    for (let back = days === null ? Math.max(11, months) : 12; back >= 0; back -= 1) starts.push(new Date(today.getFullYear(), today.getMonth() - back, 1));
   }
   const buckets = starts.map((from, index) => ({ from, to: starts[index + 1] ?? shift(-1), seconds: 0, jobs: 0 }));
   for (const job of jobs) {

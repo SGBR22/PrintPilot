@@ -96,6 +96,7 @@
   {#if view?.error}<p class="bad" role="alert">{t(`bridge.error.${view.error}`)}</p>{/if}
 
   {#if view?.listening}
+    <p class="muted">{t('bridge.limits')}</p>
     <ol>
       <li class:done={view.trusted === true}>
         <b>{t('bridge.step.trust')}</b>

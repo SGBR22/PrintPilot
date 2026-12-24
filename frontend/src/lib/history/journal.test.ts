@@ -39,11 +39,15 @@ describe('журнал печати', () => {
 
   it('каждое задание периода попадает ровно в один столбик', () => {
     const jobs = [job(now), job(new Date(2026, 11, 18, 0, 0)), job(new Date(2026, 10, 30, 12, 0))];
-    expect(activity(jobs, 7, now).map((bucket) => bucket.jobs)).toEqual([1, 0, 0, 0, 0, 0, 1]);
+    expect(activity(jobs, 7, now).map((bucket) => bucket.jobs)).toEqual([0, 1, 0, 0, 0, 0, 0, 1]);
     for (const days of [30, 90, 365, null]) {
       expect(activity(jobs, days, now).reduce((sum, bucket) => sum + bucket.jobs, 0)).toBe(3);
     }
     expect(activity(jobs, null, now)).toHaveLength(12);
+    // Сутки начала периода неполные, а «всё время» достаёт до самой старой печати.
+    expect(activity([job(new Date(2026, 11, 17, 20, 0))], 7, now)[0]?.jobs).toBe(1);
+    expect(activity([job(new Date(2026, 0, 2)), job(new Date(2024, 0, 2))], null, now)[0]?.jobs).toBe(1);
+    expect(activity([job(new Date(2025, 11, 28))], 365, now)[0]?.jobs).toBe(1);
   });
 
   it('сравнивает с планом только законченную печать', () => {

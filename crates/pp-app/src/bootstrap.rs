@@ -185,6 +185,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
 
     let session_token = generate_session_token();
     let cancel = CancellationToken::new();
+    let downloads = directories::UserDirs::new()
+        .and_then(|dirs| dirs.download_dir().map(std::path::Path::to_path_buf));
 
     let mut state = ApiState::new(
         SettingsService::new(pool.clone()),
@@ -193,7 +195,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         system,
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
-        pp_service::HistoryService::new(pool.clone()).with_files(paths.data_dir.join("prints")),
+        pp_service::HistoryService::new(pool.clone())
+            .with_files(paths.data_dir.join("prints"), downloads),
         session_token.clone(),
         cancel.clone(),
     );

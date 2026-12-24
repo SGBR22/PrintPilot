@@ -197,9 +197,9 @@ export function getJobPreview(id: string): Promise<Blob> {
   return fetchBlob(`/history/${encodeURIComponent(id)}/preview`);
 }
 
-/** Файл задания, который прислала Bambu Studio. */
-export function getJobFile(id: string): Promise<Blob> {
-  return fetchBlob(`/history/${encodeURIComponent(id)}/file`);
+/** Кладёт файл задания в «Загрузки»; окно программы само файлы не скачивает. */
+export function exportJobFile(id: string): Promise<{ path: string }> {
+  return request(`/history/${encodeURIComponent(id)}/export`, { method: 'POST' });
 }
 
 export interface PrintHistory {

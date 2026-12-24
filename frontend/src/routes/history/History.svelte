@@ -155,7 +155,7 @@
         <div><dt>{t('history.total.failed')}</dt><dd>{formatPercent(failureShare(history.totals), locale)}</dd></div>
       </dl>
       <figure>
-        <figcaption>{t('history.activity')}</figcaption>
+        <figcaption>{t(days === null || days > 90 ? 'history.activity.months' : days > 30 ? 'history.activity.weeks' : 'history.activity')}</figcaption>
         <div class="bars">
           {#each bars as bar (bar.from.getTime())}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex (подсказка столбика доступна с клавиатуры) -->

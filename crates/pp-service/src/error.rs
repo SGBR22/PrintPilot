@@ -14,6 +14,10 @@ pub enum ServiceError {
     /// Нарушение доменного правила.
     #[error(transparent)]
     Domain(#[from] DomainError),
+
+    /// Файл задания не записан.
+    #[error("Не удалось сохранить файл: {0}")]
+    Export(std::io::Error),
 }
 
 impl ServiceError {
@@ -24,6 +28,8 @@ impl ServiceError {
             Self::Domain(error) => error.code(),
             Self::Store(StoreError::Domain(error)) => error.code(),
             Self::Store(_) => "internal",
+            // Причина — диск или права: пользователь должен её увидеть.
+            Self::Export(_) => "validation_error",
         }
     }
 
@@ -43,7 +49,7 @@ impl ServiceError {
         match self {
             // Ошибка ввода приходит от клиента и означает неверный запрос,
             // а не испорченную базу: восстановление здесь недопустимо.
-            Self::Domain(_) => false,
+            Self::Domain(_) | Self::Export(_) => false,
             Self::Store(error) => error.is_corrupt(),
         }
     }

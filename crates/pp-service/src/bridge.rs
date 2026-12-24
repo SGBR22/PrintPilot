@@ -43,6 +43,8 @@ const MAX_LINE: u64 = 4096;
 const MAX_COPY: u64 = 1024 * 1024 * 1024;
 /// Сколько принятых файлов держать до начала печати.
 const KEEP_UPLOADS: usize = 4;
+/// Пауза перед новой попыткой открыть приём.
+const RETRY: Duration = Duration::from_secs(15);
 /// Через столько после команды старта имя файла больше ничего не доказывает.
 const START_WINDOW: Duration = Duration::from_secs(30 * 60);
 /// Ключ `app_meta`: принтер, для которого включён приём.
@@ -246,7 +248,10 @@ impl BridgeService {
         lock(&self.live)
     }
 
-    /// Возвращает приём печати, включённый в прошлый раз.
+    /// Возвращает приём печати, включённый в прошлый раз, и следит за ним до остановки.
+    ///
+    /// Адрес облачного принтера становится известен не сразу после запуска, а порты
+    /// может держать закрывающаяся программа, поэтому неудача повторяется.
     pub async fn resume(&self) {
         // Копии прошлого сеанса ни с чем уже не связать.
         let _ = tokio::fs::remove_dir_all(self.dir.join("incoming")).await;
@@ -257,6 +262,21 @@ impl BridgeService {
             }
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "bridge settings were not read"),
+        }
+        loop {
+            tokio::select! {
+                () = self.stop.cancelled() => return,
+                () = tokio::time::sleep(RETRY) => {}
+            }
+            let _gate = self.gate.lock().await;
+            let failed = {
+                let live = self.live();
+                let retry = live.view.error.is_some_and(|code| code != "certificate");
+                retry.then(|| live.view.printer_id.clone()).flatten()
+            };
+            if let Some(id) = failed {
+                self.launch(id).await;
+            }
         }
     }
 
@@ -283,7 +303,7 @@ impl BridgeService {
     pub async fn select(&self, printer_id: Option<String>) -> Result<BridgeView, PrinterError> {
         let _gate = self.gate.lock().await;
         if let Some(id) = &printer_id {
-            self.printers.lan_access(id).await?;
+            self.printers.snapshot(id)?;
         }
         pp_store::meta::put(
             &self.pool,
@@ -310,10 +330,13 @@ impl BridgeService {
         match result {
             Ok(stop) => {
                 live.view.listening = true;
+                live.view.error = None;
                 live.stop = Some(stop);
             }
             Err(code) => {
-                tracing::warn!(code, "print bridge did not start");
+                if live.view.error != Some(code) {
+                    tracing::warn!(code, "print bridge did not start");
+                }
                 live.view.error = Some(code);
             }
         }
@@ -321,7 +344,7 @@ impl BridgeService {
 
     async fn open(&self, id: &str) -> Result<CancellationToken, &'static str> {
         let unavailable = |error: PrinterError| {
-            tracing::warn!(%error, "bridge printer is unavailable");
+            tracing::debug!(%error, "bridge printer is unavailable");
             "printer_unavailable"
         };
         let snapshot = self.printers.snapshot(id).map_err(unavailable)?;

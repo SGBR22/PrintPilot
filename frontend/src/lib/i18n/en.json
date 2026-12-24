@@ -1059,7 +1059,7 @@
     "history.today": "Today",
     "history.yesterday": "Yesterday",
     "history.year": "Year",
-    "history.activity": "Print time across the period",
+    "history.activity": "Print time by day",
     "history.left": "{time} left",
     "history.fact": "Actual",
     "history.plan": "Estimate",
@@ -1087,9 +1087,13 @@
     "bridge.waiting": "Waiting for Bambu Studio",
     "bridge.developer.hint": "With recent firmware the printer accepts non-cloud prints only in LAN Only and Developer modes.",
     "bridge.developer.off": "Developer mode is off on the printer: it may reject the print command.",
-    "bridge.error.ports_busy": "The required ports (8883, 990, 3000, 3002) are used by another program.",
-    "bridge.error.printer_unavailable": "No local access to the printer: check its access code and certificate in the settings.",
-    "bridge.error.certificate": "The certificate could not be prepared."
+    "bridge.error.ports_busy": "The required ports (8883, 990, 3000, 3002) are not available: another program uses them, or on Linux port 990 needs administrator rights. The app keeps trying.",
+    "bridge.error.printer_unavailable": "The printer cannot be reached on the local network. Open the printer page and check its IP address and access code; for a cloud printer, the camera code and certificate. The app keeps trying.",
+    "bridge.error.certificate": "The certificate could not be prepared.",
+    "history.activity.weeks": "Print time by week",
+    "history.activity.months": "Print time by month",
+    "bridge.limits": "Print, pause and stop work from Bambu Studio as usual. Moving axes and heating with Studio buttons may not work through this printer: the app blocks free G-code. Job files take up to 2 GB in the data folder; old ones are removed automatically.",
+    "history.saved": "Saved: {path}"
   },
   "lists": {
     "whatsNew.items": [

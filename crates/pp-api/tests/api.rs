@@ -1016,3 +1016,32 @@ async fn lab_notes_survive_spool_removal_and_are_searchable() {
     assert_eq!(notes[0]["spool_id"], Value::Null);
     assert_eq!(notes[0]["rating"], 4);
 }
+
+#[tokio::test]
+async fn bridge_and_history_files_are_guarded() {
+    let harness = harness().await;
+    for (method, path) in [
+        (Method::GET, "/api/v1/bridge"),
+        (Method::GET, "/api/v1/history/unknown/preview"),
+        (
+            Method::POST,
+            "/api/v1/history/..%2F..%2Fstudio.sqlite3/export",
+        ),
+    ] {
+        let (status, _) = send(&harness.app, request(method.clone(), path, None, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+        let (status, body) = send(
+            &harness.app,
+            request(method.clone(), path, None, Some(TOKEN)),
+        )
+        .await;
+        assert!(
+            status.is_client_error() || status.is_server_error(),
+            "{path}"
+        );
+        assert!(body["error"]["code"].is_string(), "{path}");
+        if path.contains("history") {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+}

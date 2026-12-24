@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Паспорт печати: картинка, время против расчёта, расход по катушкам, файл. */
   import type { JobFilament, PrintJob } from '$lib/api/client';
-  import { getJobFile } from '$lib/api/client';
+  import { exportJobFile } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { LocaleCode } from '$lib/api/types';
   import { formatDateTime, formatNumber } from '$lib/format';
@@ -24,6 +24,7 @@
 
   let dialog: HTMLDialogElement;
   let saving = $state(false);
+  let saved = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   $effect(() => dialog.showModal());
@@ -47,12 +48,7 @@
     saving = true;
     error = null;
     try {
-      const url = URL.createObjectURL(await getJobFile(job.id));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${(job.name ?? 'print').replace(/(\.gcode)?\.3mf$/i, '').replace(/[\\/:*?"<>|]/g, '_')}.gcode.3mf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      saved = (await exportJobFile(job.id)).path;
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -126,6 +122,7 @@
         {/if}
       {/if}
 
+      {#if saved}<p class="saved" role="status">{t('history.saved', { path: saved })}</p>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <footer>
         {#if job.has_file}
@@ -269,6 +266,11 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 10px;
+  }
+
+  .saved {
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 
   .error {
