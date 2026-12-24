@@ -1,0 +1,48 @@
+[package]
+name = "printpilot-mobile"
+description = "Мобильная оболочка PrintPilot на Tauri 2"
+version.workspace = true
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "printpilot_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-barcode-scanner = "2"
+tauri-plugin-biometric = "2"
+tauri-plugin-opener = "2"
+
+[dev-dependencies]
+keyring = "3"
+pp-app = { workspace = true }
+tempfile = "3"
+
+# Точка входа Android создаётся макросом Tauri и требует `no_mangle`, поэтому
+# запрет `unsafe` здесь — `deny`, а не `forbid`; своего `unsafe` в крейте нет.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"

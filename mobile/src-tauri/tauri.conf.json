@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PrintPilot",
+  "identifier": "dev.printpilot.mobile",
+  "build": {
+    "frontendDist": "../../frontend/dist-mobile",
+    "devUrl": "http://127.0.0.1:1421",
+    "beforeDevCommand": { "script": "npm run dev:mobile", "cwd": "../.." },
+    "beforeBuildCommand": { "script": "npm run build:mobile", "cwd": "../.." }
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [{ "label": "main", "title": "PrintPilot", "url": "mobile.html" }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://core.localhost; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost http://core.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "android": { "minSdkVersion": 31 }
+  }
+}

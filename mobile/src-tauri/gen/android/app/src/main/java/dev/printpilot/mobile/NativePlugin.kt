@@ -1,0 +1,102 @@
+package dev.printpilot.mobile
+
+import android.app.Activity
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.view.HapticFeedbackConstants
+import android.view.WindowManager
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@InvokeArg
+class TextArgs {
+  lateinit var text: String
+}
+
+@InvokeArg
+class FlagArgs {
+  var on: Boolean = false
+}
+
+private const val KEY_ALIAS = "printpilot-token"
+private const val STORE = "AndroidKeyStore"
+private const val IV_BYTES = 12
+
+/** То, чего нет в WebView: хранилище ключей, вибрация, экран без гашения. */
+@TauriPlugin
+class NativePlugin(private val activity: Activity) : Plugin(activity) {
+  @Command
+  fun seal(invoke: Invoke) = answer(invoke) {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key())
+    val sealed = cipher.iv + cipher.doFinal(it.toByteArray())
+    Base64.encodeToString(sealed, Base64.NO_WRAP)
+  }
+
+  @Command
+  fun unseal(invoke: Invoke) = answer(invoke) {
+    val sealed = Base64.decode(it, Base64.NO_WRAP)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV_BYTES))
+    String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
+  }
+
+  /** Системный отклик: уважает настройки вибрации телефона. */
+  @Command
+  fun haptic(invoke: Invoke) {
+    val effect = when (invoke.parseArgs(TextArgs::class.java).text) {
+      "confirm" -> HapticFeedbackConstants.CONFIRM
+      "reject" -> HapticFeedbackConstants.REJECT
+      "hold" -> HapticFeedbackConstants.LONG_PRESS
+      else -> HapticFeedbackConstants.CLOCK_TICK
+    }
+    activity.runOnUiThread { activity.window.decorView.performHapticFeedback(effect) }
+    invoke.resolve()
+  }
+
+  @Command
+  fun keepAwake(invoke: Invoke) {
+    val on = invoke.parseArgs(FlagArgs::class.java).on
+    activity.runOnUiThread {
+      val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+      if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    }
+    invoke.resolve()
+  }
+
+  private fun answer(invoke: Invoke, work: (String) -> String) {
+    try {
+      val text = work(invoke.parseArgs(TextArgs::class.java).text)
+      invoke.resolve(JSObject().put("text", text))
+    } catch (error: Exception) {
+      invoke.reject(error.message ?: "keystore")
+    }
+  }
+
+  private fun key(): SecretKey {
+    val store = KeyStore.getInstance(STORE).apply { load(null) }
+    (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
+    generator.init(
+      KeyGenParameterSpec.Builder(
+        KEY_ALIAS,
+        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+      )
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .build(),
+    )
+    return generator.generateKey()
+  }
+}

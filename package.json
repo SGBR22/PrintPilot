@@ -12,6 +12,8 @@
     "frontend:install": "npm --prefix frontend install",
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
+    "dev:mobile": "npm --prefix frontend run dev:mobile",
+    "build:mobile": "npm --prefix frontend run build:mobile",
     "check": "npm --prefix frontend run check",
     "test": "npm --prefix frontend run test -- --run",
     "tauri": "tauri",

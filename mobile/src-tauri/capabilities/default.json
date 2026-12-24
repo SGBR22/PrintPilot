@@ -1,0 +1,19 @@
+{
+  "identifier": "default",
+  "description": "Права мобильной оболочки: свои команды, камера для QR-кода, отпечаток пальца и открытие страницы загрузки.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": [
+    "core:default",
+    "barcode-scanner:allow-scan",
+    "barcode-scanner:allow-cancel",
+    "barcode-scanner:allow-check-permissions",
+    "barcode-scanner:allow-request-permissions",
+    "barcode-scanner:allow-open-app-settings",
+    "biometric:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://github.com/SGBR22/PrintPilot/releases*" }]
+    }
+  ]
+}
