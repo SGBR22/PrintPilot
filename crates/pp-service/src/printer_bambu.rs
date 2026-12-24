@@ -549,6 +549,7 @@ fn merge_task(
     if is_printing(after) && !is_printing(before) {
         task.cancelled = false;
     }
+    task.state_known |= after.is_some() && report.get("gcode_state").is_some();
     if let Some(name) = text("subtask_name") {
         task.name = Some(name);
     }

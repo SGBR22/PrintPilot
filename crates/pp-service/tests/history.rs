@@ -70,6 +70,7 @@ fn snapshot(state: &str, percent: u8) -> PrinterSnapshot {
         ..Telemetry::default()
     };
     telemetry.task.name = Some("Кубик".into());
+    telemetry.task.state_known = true;
     telemetry.task.start_mapping = Some(vec![Some((0, 1))]);
     PrinterSnapshot {
         printer: Printer {
@@ -224,6 +225,72 @@ async fn cancelled_job_uses_ams_and_accepts_late_cancel_code() {
     assert_eq!(view.items[0].filaments[0].grams, Some(10.0));
 }
 
+/// Печать закончилась, пока приложение не видело принтер.
+#[tokio::test]
+async fn gap_does_not_stretch_the_job_or_lose_usage() {
+    let (_dir, pool, spool) = fixture().await;
+    let sync = AmsSyncService::new(pool.clone());
+    let history = HistoryService::new(pool.clone());
+    let seen = Utc::now() - Duration::hours(70);
+    let job = history
+        .observe(&snapshot("RUNNING", 80), seen)
+        .await
+        .expect("observe")
+        .expect("opened");
+
+    // Первый отчёт после подключения — без состояния: старое не в счёт.
+    let mut partial = snapshot("RUNNING", 80);
+    partial.telemetry.task.state_known = false;
+    history
+        .observe(&partial, Utc::now())
+        .await
+        .expect("old state");
+    partial.telemetry.task.state_known = true;
+    partial.telemetry.state = None;
+    history
+        .observe(&partial, Utc::now())
+        .await
+        .expect("no state");
+
+    history
+        .observe(&snapshot("FINISH", 70), Utc::now())
+        .await
+        .expect("finish");
+    sync.refresh_weights("p1", &ams(70))
+        .await
+        .expect("ams usage");
+    history.settle("p1", Utc::now()).await.expect("settle");
+
+    let view = history.list(&HistoryFilter::default()).await.expect("list");
+    let done = &view.items[0];
+    assert_eq!((view.items.len(), done.id.as_str()), (1, job.id.as_str()));
+    // Оставалось 20 минут — столько и записано, а не трое суток.
+    assert_eq!(done.duration_s, 20 * 60);
+    assert_eq!(done.filament_source, Some(FilamentSource::Ams));
+    assert_eq!(done.filaments[0].grams, Some(100.0));
+    assert_eq!(
+        done.filaments[0].spool_id.as_deref(),
+        Some(spool.id.as_str())
+    );
+}
+
+#[tokio::test]
+async fn same_file_started_after_a_gap_is_a_second_job() {
+    let (_dir, pool, _) = fixture().await;
+    let history = HistoryService::new(pool);
+    let seen = Utc::now() - Duration::hours(5);
+    history
+        .observe(&snapshot("RUNNING", 80), seen)
+        .await
+        .expect("observe");
+    let mut again = snapshot("RUNNING", 80);
+    again.telemetry.task.started_at = Some(Utc::now() - Duration::hours(1));
+    history.observe(&again, Utc::now()).await.expect("observe");
+    let view = history.list(&HistoryFilter::default()).await.expect("list");
+    let results: Vec<_> = view.items.iter().map(|job| job.result).collect();
+    assert_eq!(results, [JobResult::Running, JobResult::Unknown]);
+}
+
 #[tokio::test]
 async fn moonraker_history_is_imported_without_duplicates() {
     let (_dir, pool, _) = fixture().await;
@@ -250,6 +317,10 @@ async fn moonraker_history_is_imported_without_duplicates() {
     };
     assert_eq!(import(jobs.clone()).await, 2);
     assert_eq!(import(jobs.clone()).await, 0);
+    let mut renamed = printer.clone();
+    renamed.name = "Voron 2".into();
+    let repeated = history.import_moonraker(&renamed, &jobs).await;
+    assert_eq!(repeated.expect("import"), 0);
 
     // Идущее задание закончилось ошибкой: запись обновилась, а не удвоилась.
     jobs[0]["status"] = json!("klippy_shutdown");

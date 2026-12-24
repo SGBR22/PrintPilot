@@ -4,8 +4,13 @@
 -- принтера, материал и цвет хранятся копией. Остаток катушек эти таблицы не
 -- меняют: со склада по-прежнему списывает только AMS.
 --
--- Откат: удалить обе таблицы (`DROP TABLE print_job_filaments; DROP TABLE
--- print_jobs;`), остальные данные от них не зависят.
+-- Откат до 0.7.2 (при закрытом приложении и с копией базы), вместе с 0011:
+--   DROP TABLE print_job_filaments;
+--   DROP TABLE print_jobs;
+--   DROP TABLE ams_slots;
+--   DELETE FROM dashboard_widgets WHERE kind = 'print_history';
+--   DELETE FROM _sqlx_migrations WHERE version IN (11, 12);
+-- Остальные данные от этих таблиц не зависят.
 
 CREATE TABLE IF NOT EXISTS print_jobs (
     id              TEXT PRIMARY KEY NOT NULL,

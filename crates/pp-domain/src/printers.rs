@@ -297,6 +297,8 @@ pub struct PrintTask {
     pub start_mapping: Option<Vec<Option<(u8, u8)>>>,
     /// Печать отменил пользователь.
     pub cancelled: bool,
+    /// Состояние печати пришло уже в этом соединении, а не осталось от прошлого.
+    pub state_known: bool,
 }
 
 impl PrintTask {

@@ -527,7 +527,8 @@ async fn skipped_spool_is_not_asked_again_after_empty_slot() {
     assert_eq!(step(&empty).await, 0);
     assert_eq!(step(&pla).await, 1, "катушку вставили в пустой слот");
     service
-        .confirm("p1", &pla, vec![decision_skip(0, 0)])
+        // Принтер уже выключен: снимка нет, но отказаться можно.
+        .confirm("p1", &AmsState::default(), vec![decision_skip(0, 0)])
         .await
         .expect("skip");
     assert_eq!(step(&pla).await, 0);

@@ -958,6 +958,8 @@ impl PrinterService {
         snapshot.connection = ConnectionState::Connecting;
         self.publish(snapshot);
         let mut next = snapshot.clone();
+        // Состояние от прошлого соединения могло устареть на часы.
+        next.telemetry.task.state_known = false;
         let (last_report, mut reports_received) = watch::channel(tokio::time::Instant::now());
         let id = row.printer.id.clone();
         let links = self.links.clone();

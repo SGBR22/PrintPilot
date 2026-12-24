@@ -212,7 +212,7 @@ pub struct PrintJob {
 /// Что сделать с записью задания после очередного отчёта.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobStep {
-    /// Ничего: задания нет и не было.
+    /// Ничего не менять.
     Nothing,
     /// Началось новое задание.
     Open,
@@ -255,8 +255,8 @@ pub fn next_step(open: Option<&PrintJob>, telemetry: &Telemetry, now: DateTime<U
         "FAILED" => JobResult::Failed,
         "IDLE" if telemetry.task.cancelled => JobResult::Cancelled,
         "IDLE" => JobResult::Unknown,
-        // Незнакомое состояние прошивки: ждём понятного.
-        _ => return JobStep::Keep,
+        // Состояние неизвестно: это не подтверждение, что печать идёт.
+        _ => return JobStep::Nothing,
     };
     JobStep::Close(result, end_time(job, now))
 }
@@ -413,7 +413,7 @@ mod tests {
         );
         assert_eq!(
             next_step(Some(&open), &Telemetry::default(), at(11)),
-            JobStep::Keep
+            JobStep::Nothing
         );
         assert_eq!(
             next_step(Some(&open), &report("FINISH", None), at(11)),

@@ -337,7 +337,16 @@ impl AmsSyncService {
                 .iter()
                 .find(|unit| unit.index == decision.ams_unit)
                 .and_then(|unit| unit.trays.iter().find(|tray| tray.slot == decision.slot))
-                .map(|tray| AmsSlotState::observe(printer_id, decision.ams_unit, tray));
+                .map(|tray| AmsSlotState::observe(printer_id, decision.ams_unit, tray))
+                .or_else(|| {
+                    // Принтер не на связи: пропустить можно и по сохранённому слоту.
+                    let saved = before.filter(|_| decision.action == AmsImportAction::Skip)?;
+                    Some(AmsSlotState {
+                        pending: false,
+                        previous_spool_id: None,
+                        ..saved.clone()
+                    })
+                });
             if let Some(mut state) = answered {
                 state.uuid = state
                     .uuid

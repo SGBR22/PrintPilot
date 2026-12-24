@@ -125,7 +125,10 @@ impl HistoryService {
         snapshot: &PrinterSnapshot,
         now: DateTime<Utc>,
     ) -> Result<Option<PrintJob>, ServiceError> {
-        if snapshot.stale || snapshot.connection != ConnectionState::Connected {
+        if snapshot.stale
+            || snapshot.connection != ConnectionState::Connected
+            || !snapshot.telemetry.task.state_known
+        {
             return Ok(None);
         }
         let _gate = self.gate.lock().await;
@@ -135,7 +138,7 @@ impl HistoryService {
         match (next_step(open.as_ref(), telemetry, now), open) {
             (JobStep::Open, _) => Ok(Some(self.open(snapshot, now).await?)),
             (JobStep::Replace(ended), Some(job)) => {
-                self.close(job, JobResult::Unknown, ended).await?;
+                self.close(job, JobResult::Unknown, ended, now).await?;
                 Ok(Some(self.open(snapshot, now).await?))
             }
             (JobStep::Keep, Some(job)) => {
@@ -155,7 +158,7 @@ impl HistoryService {
                 Ok(Some(next))
             }
             (JobStep::Close(result, ended), Some(job)) => {
-                self.close(job, result, ended).await?;
+                self.close(job, result, ended, now).await?;
                 Ok(None)
             }
             _ => {
@@ -275,6 +278,7 @@ impl HistoryService {
         mut job: PrintJob,
         result: JobResult,
         ended: DateTime<Utc>,
+        now: DateTime<Utc>,
     ) -> Result<(), ServiceError> {
         job.result = result;
         if result == JobResult::Finished {
@@ -282,8 +286,11 @@ impl HistoryService {
         }
         job.finished_at = Some(ended);
         job.duration_s = (ended - job.started_at).num_seconds().max(0);
-        self.count_filament(&mut job, ended + Duration::minutes(AMS_LAG_MINUTES))
-            .await?;
+        // Расход за время без связи списывается при подключении, поэтому
+        // промежуток считается от «сейчас», а не от показанного конца.
+        job.tracking.last_seen = Some(now);
+        let until = usage_end(&job, ended);
+        self.count_filament(&mut job, until).await?;
         store::save(&self.pool, &job).await?;
         tracing::info!(result = job.result.as_str(), "print job recorded");
         Ok(())
@@ -320,12 +327,29 @@ impl HistoryService {
             return Ok(());
         }
         job.tracking.plan = Some(plan);
-        let until = job
-            .finished_at
-            .map_or_else(Utc::now, |end| end + Duration::minutes(AMS_LAG_MINUTES));
+        let until = match job.finished_at {
+            Some(end) => self.clip(&job, usage_end(&job, end)).await?,
+            None => Utc::now(),
+        };
         self.count_filament(&mut job, until).await?;
         store::save(&self.pool, &job).await?;
         Ok(())
+    }
+
+    /// Обрезает промежуток началом следующей печати: её расход чужой.
+    async fn clip(
+        &self,
+        job: &PrintJob,
+        until: DateTime<Utc>,
+    ) -> Result<DateTime<Utc>, ServiceError> {
+        let Some(printer_id) = &job.printer_id else {
+            return Ok(until);
+        };
+        Ok(store::open_job(&self.pool, printer_id)
+            .await?
+            .map_or(until, |next| {
+                until.min(next.started_at - Duration::milliseconds(1))
+            }))
     }
 
     /// Досчитывает списания AMS, пришедшие вскоре после конца печати.
@@ -338,14 +362,11 @@ impl HistoryService {
         let Some(end) = job.finished_at else {
             return Ok(());
         };
-        let mut until = end + Duration::minutes(AMS_LAG_MINUTES);
+        let until = usage_end(&job, end);
         if now > until + Duration::minutes(1) {
             return Ok(());
         }
-        // Дальше идёт уже следующая печать: её расход чужой.
-        if let Some(next) = store::open_job(&self.pool, printer_id).await? {
-            until = until.min(next.started_at - Duration::milliseconds(1));
-        }
+        let until = self.clip(&job, until).await?;
         let before = job.clone();
         self.count_filament(&mut job, until).await?;
         if job != before {
@@ -364,10 +385,15 @@ impl HistoryService {
     ) -> Result<usize, ServiceError> {
         let mut changed = 0;
         for value in jobs {
-            let Some(job) = moonraker_job(printer, value) else {
+            let Some(mut job) = moonraker_job(printer, value) else {
                 continue;
             };
-            if store::get(&self.pool, &job.id).await?.as_ref() != Some(&job) {
+            let known = store::get(&self.pool, &job.id).await?;
+            if let Some(known) = &known {
+                // Имя принтера в истории — на момент печати.
+                job.printer_name.clone_from(&known.printer_name);
+            }
+            if known.as_ref() != Some(&job) {
                 store::save(&self.pool, &job).await?;
                 changed += 1;
             }
@@ -513,6 +539,11 @@ impl HistoryService {
             }
         }
     }
+}
+
+/// До какого времени списания AMS относятся к законченному заданию.
+fn usage_end(job: &PrintJob, end: DateTime<Utc>) -> DateTime<Utc> {
+    job.tracking.last_seen.map_or(end, |seen| seen.max(end)) + Duration::minutes(AMS_LAG_MINUTES)
 }
 
 /// Запись истории Moonraker как задание; без начала или номера — `None`.
