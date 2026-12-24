@@ -132,24 +132,26 @@
     {/each}
   </div>
 
-  <form
-    class="search"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void search();
-    }}
-  >
-    <input
-      bind:value={folder}
-      placeholder={t('assistant.models.folder')}
-      aria-label={t('assistant.models.folder')}
-    />
-    <Button type="submit" disabled={locked}>{t('assistant.models.search')}</Button>
-    {#if found !== null}
-      <span role="status">{t('assistant.models.found', { count: found })}</span>
-    {/if}
-  </form>
-  <p class="pp-muted hint">{t('assistant.models.searchHint')}</p>
+  {#if !device.phone}
+    <form
+      class="search"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void search();
+      }}
+    >
+      <input
+        bind:value={folder}
+        placeholder={t('assistant.models.folder')}
+        aria-label={t('assistant.models.folder')}
+      />
+      <Button type="submit" disabled={locked}>{t('assistant.models.search')}</Button>
+      {#if found !== null}
+        <span role="status">{t('assistant.models.found', { count: found })}</span>
+      {/if}
+    </form>
+    <p class="pp-muted hint">{t('assistant.models.searchHint')}</p>
+  {/if}
 </section>
 
 {#if doomed}

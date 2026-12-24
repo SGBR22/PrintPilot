@@ -43,6 +43,16 @@
     stopScan();
   }
 
+  /** Системная «Назад»: true — шаг назад сделан здесь. */
+  export function back(): boolean {
+    if (step === 'start') return false;
+    if (step === 'scan') stopScan();
+    // Ожидание не прерывается: ответ с компьютера уже в пути.
+    if (step !== 'wait') step = step === 'check' ? 'manual' : 'start';
+    error = '';
+    return true;
+  }
+
   async function pair(link: string): Promise<void> {
     const from = step;
     error = '';
@@ -156,7 +166,7 @@
     height: 100%;
     max-width: 480px;
     margin: 0 auto;
-    padding: calc(var(--safe-top) + 32px) 24px calc(var(--safe-bottom) + 16px);
+    padding: calc(var(--safe-top) + 32px) 24px calc(max(var(--safe-bottom), var(--keyboard)) + 16px);
     overflow-y: auto;
   }
 

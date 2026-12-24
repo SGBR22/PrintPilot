@@ -28,6 +28,7 @@ function applyInsets(text: string): void {
   const sides = { top, right, left, bottom: keyboard > 0 ? 0 : bottom };
   for (const [name, value] of Object.entries(sides)) document.documentElement.style.setProperty(`--safe-${name}`, `${value}px`);
   document.documentElement.style.setProperty('--keyboard', `${keyboard}px`);
+  if (keyboard > 0) requestAnimationFrame(() => document.activeElement?.scrollIntoView({ block: 'center' }));
 }
 
 if (onPhone) {

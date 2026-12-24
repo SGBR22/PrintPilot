@@ -52,6 +52,8 @@ export interface Inputs {
   progress?: () => number;
   /** Первый кадр с картинкой готов. */
   ready?: () => void;
+  /** Когда сцене двигаться; без ответа — пока окно в фокусе. */
+  awake?: () => boolean;
 }
 
 /** Запускает сцену и возвращает функцию остановки. */
@@ -244,7 +246,7 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     pause();
     slow = 0;
     previous = performance.now();
-    if (!inputs.motion() || prefersReducedMotion() || !document.hasFocus()) return draw();
+    if (!inputs.motion() || prefersReducedMotion() || !(inputs.awake?.() ?? document.hasFocus())) return draw();
     for (const video of videos) void video.play().catch(() => {});
     raf = requestAnimationFrame(tick);
   }
@@ -280,6 +282,7 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
   window.addEventListener('blur', sync);
   window.addEventListener('resize', draw);
   sync();
+  if (waiting === 0) inputs.ready?.();
 
   return () => {
     stopped = true;

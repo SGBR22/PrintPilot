@@ -42,6 +42,7 @@
   };
   const LOCK_AFTER_MS = 60_000;
 
+  let pairing = $state<ReturnType<typeof Pair>>();
   let host = $state<Host | null>(null);
   let ready = $state(false);
   let locked = $state(prefs.lock);
@@ -157,6 +158,10 @@
   }
 
   function back(): void {
+    if (pairing) {
+      if (!pairing.back()) toBackground();
+      return;
+    }
     const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
     const top = dialogs[dialogs.length - 1];
     const step = backStep(window.location.hash, Boolean(top), home);
@@ -216,7 +221,7 @@
 {#if !ready}
   <span></span>
 {:else if !host}
-  <Pair onpaired={(next) => (host = next)} />
+  <Pair bind:this={pairing} onpaired={(next) => (host = next)} />
 {:else if locked}
   <main class="lock">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg>

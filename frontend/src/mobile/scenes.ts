@@ -24,7 +24,7 @@ vec3 base=mix(vec3(.80,.72,.62),vec3(.30,.115,.05),dark)*(.94+.12*h11(k));
 float occ=mix(1.,smoothstep(0.,.55,up),mix(.35,.85,dark));
 vec3 c=base*occ*(mix(.80,.10,dark)+d*fall*mix(.42,1.7,dark))+sp*fall*mix(vec3(.30,.26,.2),vec3(.95,.55,.28),dark);
 if(prog>=0.){float line=1.-prog,e=(s.y+bend)-line;c*=mix(mix(.86,.45,dark),1.,smoothstep(-.004,.004,e));
-float hot=exp(-abs(e)*70.)*(.5+.5*exp(-pow((s.x-w*(.5+.46*sin(T*.9)))*7.,2.)));c+=hot*vec3(1.,.42,.10)*mix(.35,1.,dark);}
+float hx=(s.x-w*(.5+.46*sin(T*.9)))*7.,hot=exp(-abs(e)*70.)*(.5+.5*exp(-hx*hx));c+=hot*vec3(1.,.42,.10)*mix(.35,1.,dark);}
 o=vec4(c+grain(),1);}`;
 
 /** Смола: густая глянцевая поверхность, в глубине ходит свет засветки. */
@@ -33,7 +33,7 @@ float H(vec2 p){vec2 a=vec2(vn(p*1.5+T*.045),vn(p*1.5-T*.04+5.));return vn(p*1.7
 void main(){vec2 s=S();float e=.012,h=H(s);
 vec3 n=normalize(vec3(h-H(s+vec2(e,0)),h-H(s+vec2(0,e)),e*1.5));
 vec3 l=normalize(vec3(-.45,-.7,.62)),l2=normalize(vec3(.7,.25,.5));
-float fr=pow(1.-n.z,2.2),sp=pow(max(0.,dot(reflect(-l,n),vec3(0,0,1))),46.),s2=pow(max(0.,dot(reflect(-l2,n),vec3(0,0,1))),14.);
+float fr=pow(max(0.,1.-n.z),2.2),sp=pow(max(0.,dot(reflect(-l,n),vec3(0,0,1))),46.),s2=pow(max(0.,dot(reflect(-l2,n),vec3(0,0,1))),14.);
 float cure=prog<0.?.35+.15*sin(T*.4):.35+.65*exp(-abs(s.y-(1.-prog))*7.);
 vec3 deep=mix(vec3(.70,.84,.82),vec3(.006,.05,.055),dark),lit=mix(vec3(.90,.97,.95),vec3(.02,.34,.31),dark);
 vec3 c=mix(deep,lit,smoothstep(.35,1.05,h)*mix(1.,cure,dark));
@@ -48,7 +48,7 @@ void main(){vec2 s=S();float w=R.x/R.y;
 float br=vn(vec2(s.x*4.,s.y*620.))*.55+vn(vec2(s.x*11.+9.,s.y*1500.))*.45;
 float big=vn(s*2.+3.);
 float x=(s.x-w*(.5+.42*sin(T*.11)))/w+(big-.5)*.5+(br-.5)*.10;
-float an=exp(-x*x*7.)+.30*exp(-pow(x+.75,2.)*18.);
+float an=exp(-x*x*7.)+.30*exp(-(x+.75)*(x+.75)*18.);
 vec2 hc=vec2(w*.78,.94);float r=length((s-hc)*vec2(1.15,1.))+(vn(s*3.+T*.03)-.5)*.10;
 float reach=prog<0.?.52+.03*sin(T*.3):.40+prog*.75;
 float t=clamp(1.12-r/reach,0.,1.);

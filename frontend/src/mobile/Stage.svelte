@@ -21,9 +21,22 @@
   const progress = $derived(printing.length ? Math.max(...printing.map((item) => item.telemetry.progress_percent ?? 0)) / 100 : -1);
   const still = $derived(THEME_STILLS[palette][themeState.resolved]);
 
+  // Android забирает видеопамять у фонового приложения: сцена строится заново,
+  // а до первого кадра виден снимок темы.
+  let attempt = $state(0);
+
   function gl(canvas: HTMLCanvasElement): { destroy: () => void } {
-    return {
-      destroy: runScene(canvas, { frag: PHONE_SCENES[palette], scale: 0.6, minScale: 0.4 }, {
+    let timer = 0;
+    const revive = () => {
+      if (!document.hidden) attempt += 1;
+    };
+    const lost = () => {
+      canvas.classList.remove('is-ready');
+      timer = window.setTimeout(revive, 1000);
+      document.addEventListener('visibilitychange', revive, { once: true });
+    };
+    canvas.addEventListener('webglcontextlost', lost);
+    const stop = runScene(canvas, { frag: PHONE_SCENES[palette], scale: 0.6, minScale: 0.4 }, {
         dark: () => dark,
         busy: () => printing.length > 0,
         motion: () => fx.motion && !liteState.on,
@@ -31,14 +44,24 @@
         speed: () => fx.speed / 100,
         quality: () => (liteState.on ? 'eco' : fx.quality),
         progress: () => progress,
-      }),
+        // WebView получает фокус только с первым касанием; фон и так стоит, пока экран скрыт.
+        awake: () => true,
+        ready: () => canvas.classList.add('is-ready'),
+      });
+    return {
+      destroy: () => {
+        canvas.removeEventListener('webglcontextlost', lost);
+        document.removeEventListener('visibilitychange', revive);
+        clearTimeout(timer);
+        stop();
+      },
     };
   }
 </script>
 
 {#if fx.scene}
   <div class="stage" aria-hidden="true" style:background-image="url({still})">
-    {#key `${palette}${dark}${fx.motion}${liteState.on}${fx.quality}`}<canvas use:gl></canvas>{/key}
+    {#key `${palette}${dark}${fx.motion}${liteState.on}${fx.quality}${attempt}`}<canvas use:gl></canvas>{/key}
   </div>
   <div class="pp-scene-dim" aria-hidden="true"></div>
 {/if}
@@ -55,7 +78,12 @@
   canvas {
     width: 100%;
     height: 100%;
-    animation: m-fade 600ms;
+    opacity: 0;
+    transition: opacity 600ms;
+  }
+
+  canvas:global(.is-ready) {
+    opacity: 1;
   }
 
   /* Текст без карточки читается на любом кадре. */

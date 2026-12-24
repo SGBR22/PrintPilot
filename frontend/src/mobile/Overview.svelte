@@ -54,7 +54,7 @@
   });
 
   const kilos = (grams: number) => formatNumber(Math.round(grams / 10) / 100, locale);
-  const running = (id: string) => jobs.find((job) => job.printer_id === id && job.result === 'running') ?? jobs.find((job) => job.printer_id === id);
+  const running = (id: string) => jobs.find((job) => job.printer_id === id && job.result === 'running');
 
   function describe(item: AttentionItem): { text: string; href: string } {
     switch (item.kind) {
