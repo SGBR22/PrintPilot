@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use pp_app::{AppPaths, Core, CoreConfig, bootstrap};
 use serde::Serialize;
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 /// Данные, которые фронтенд получает при старте.
 #[derive(Debug, Clone, Serialize)]
@@ -37,10 +37,46 @@ struct ShellState {
     runtime: tokio::runtime::Handle,
 }
 
+/// Масштаб интерфейса для окна: на большом мониторе содержимое растёт вместе
+/// с окном, а не остаётся мелким посреди пустоты. Шаг 0,05 — чтобы не
+/// пересчитывать страницу на каждый пиксель.
+fn ui_zoom(width: f64, height: f64) -> f64 {
+    let fit = (width / 2130.0).min(height / 1150.0);
+    (fit * 20.0).round().clamp(20.0, 40.0) / 20.0
+}
+
+/// Подгоняет масштаб под текущий размер окна.
+fn fit_zoom(app_handle: &tauri::AppHandle) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    let (Ok(size), Ok(factor)) = (window.inner_size(), window.scale_factor()) else {
+        return;
+    };
+    // Свёрнутое окно сообщает нулевой размер.
+    if size.width == 0 || size.height == 0 {
+        return;
+    }
+    let size = size.to_logical::<f64>(factor);
+    if let Err(error) = window.set_zoom(ui_zoom(size.width, size.height)) {
+        eprintln!("PrintPilot Studio: масштаб не применился: {error}");
+    }
+}
+
 /// Отдаёт фронтенду адрес API и токен сессии.
 #[tauri::command]
 fn bootstrap_info(state: tauri::State<'_, ShellState>) -> BootstrapInfo {
     state.info.clone()
+}
+
+/// Окно выбора папки проекта; `None` — пользователь передумал.
+#[tauri::command]
+async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
+    let folder = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .pick_folder()
+        .await?;
+    Some(folder.path().display().to_string())
 }
 
 fn main() -> ExitCode {
@@ -80,7 +116,7 @@ fn main() -> ExitCode {
             core: Mutex::new(Some(core)),
             runtime: runtime.handle().clone(),
         })
-        .invoke_handler(tauri::generate_handler![bootstrap_info])
+        .invoke_handler(tauri::generate_handler![bootstrap_info, pick_folder])
         .build(tauri::generate_context!());
 
     let app = match app {
@@ -92,6 +128,16 @@ fn main() -> ExitCode {
     };
 
     app.run(|app_handle, event| {
+        if matches!(
+            event,
+            RunEvent::Ready
+                | RunEvent::WindowEvent {
+                    event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                    ..
+                }
+        ) {
+            fit_zoom(app_handle);
+        }
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             shutdown_core(app_handle);
         }
@@ -130,6 +176,27 @@ fn shutdown_core(app_handle: &tauri::AppHandle) {
     if let Some(core) = core {
         if let Err(error) = state.runtime.block_on(core.shutdown()) {
             eprintln!("PrintPilot Studio: ошибка остановки ядра: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ui_zoom;
+
+    #[test]
+    fn zoom_grows_only_on_large_windows() {
+        for (width, height, zoom) in [
+            (1280.0, 800.0, 1.0),
+            (1920.0, 1032.0, 1.0),
+            (2560.0, 1392.0, 1.2),
+            (3440.0, 1392.0, 1.2),
+            (3840.0, 2112.0, 1.8),
+        ] {
+            assert!(
+                (ui_zoom(width, height) - zoom).abs() < 1e-9,
+                "{width}x{height}"
+            );
         }
     }
 }

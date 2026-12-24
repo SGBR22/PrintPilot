@@ -236,6 +236,7 @@ pub async fn propose(name: &str, args: &Value, context: &ToolContext) -> Result<
                 tags: Vec::new(),
                 files: Vec::new(),
                 spool_ids: Vec::new(),
+                details: None,
             };
             let project = Project::create(input.clone()).map_err(|error| error.to_string())?;
             Ok(Proposal {
@@ -451,6 +452,7 @@ fn printer_proposal(
                 PrinterCommand::SetLight {
                     node: light.node.clone(),
                     on,
+                    percent: None,
                 },
                 format!("{verb} подсветку{which} принтера {printer_name}"),
             )

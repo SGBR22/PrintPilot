@@ -1,5 +1,5 @@
 /**
- * Декор палитры «Тушь»: киноварная печать у заголовка, круг энсо на фоне,
+ * Декор палитры «Тушь»: киноварная печать у заголовка,
  * волосяные линии и воздух. Только под `[data-palette='sumi']`.
  */
 
@@ -35,41 +35,6 @@
   background: var(--pp-ink);
 }
 
-/* Круг энсо, написанный одним движением кисти, — в углу рабочей области. */
-[data-palette='sumi'] .workspace {
-  position: relative;
-  isolation: isolate;
-}
-
-[data-palette='sumi'] .workspace > * {
-  position: relative;
-  z-index: 1;
-}
-
-[data-palette='sumi'] .workspace::after {
-  content: '';
-  position: absolute;
-  right: 40px;
-  bottom: 24px;
-  z-index: 0;
-  width: min(32vw, 400px);
-  aspect-ratio: 1;
-  pointer-events: none;
-  background: var(--pp-ink);
-  opacity: 0.92;
-  -webkit-mask: url('./scenes/sumi.webp') center / contain no-repeat;
-  mask: url('./scenes/sumi.webp') center / contain no-repeat;
-  animation: pp-sumi-ink 1200ms var(--pp-ease-out) 150ms both;
-}
-
-@keyframes pp-sumi-ink {
-  from {
-    opacity: 0;
-    filter: blur(10px);
-    transform: scale(0.96) rotate(-6deg);
-  }
-}
-
 /* Меню: тонкие пункты, активный — красная черта слева. */
 [data-palette='sumi'] .sidebar .nav a {
   font-weight: 300;
@@ -92,9 +57,9 @@
   color: var(--pp-accent-ink);
 }
 
-[data-palette='sumi'] ::selection {
-  background: var(--pp-accent-soft);
-  color: var(--pp-ink);
+[data-palette='sumi'] {
+  --pp-selection: var(--pp-accent-soft);
+  --pp-selection-ink: var(--pp-ink);
 }
 
 [data-palette='sumi'] :focus-visible {

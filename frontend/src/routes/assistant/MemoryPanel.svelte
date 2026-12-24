@@ -48,7 +48,7 @@
 </script>
 
 <!-- Выводы делаются в фоне после ответа: при открытии список обновляется. -->
-<details class="memory" ontoggle={() => void load()}>
+<details class="memory" open ontoggle={() => void load()}>
   <summary>{t('assistant.learning.title')} <span class="pp-muted">({total})</span></summary>
   <p class="pp-muted">{t('assistant.learning.hint')}</p>
 

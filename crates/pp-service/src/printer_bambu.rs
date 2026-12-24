@@ -7,9 +7,10 @@
 
 use std::{sync::Arc, time::Duration};
 
+use pp_domain::history::BAMBU_CANCEL_ERROR;
 use pp_domain::printers::{
     AmsState, AmsTray, AmsUnit, BED_HARD_MAX_CELSIUS, CameraMode, FanState, Heater, LightState,
-    NOZZLE_HARD_MAX_CELSIUS, PrinterCapabilities, PrinterCommand, PrinterConnection,
+    NOZZLE_HARD_MAX_CELSIUS, PrintTask, PrinterCapabilities, PrinterCommand, PrinterConnection,
     PrinterProtocol, SensorReading, Telemetry, TemperatureLimits,
 };
 use pp_store::printers::Registration;
@@ -361,6 +362,12 @@ pub(crate) fn merge_with_model(
     let job = text("subtask_name");
     let changed_job = job.is_some() && job != telemetry.job;
     let current_state = state.clone().or_else(|| telemetry.state.clone());
+    seen |= merge_task(
+        &mut telemetry.task,
+        report,
+        telemetry.state.as_deref(),
+        state.as_deref(),
+    );
     let idle = current_state.as_deref() == Some("IDLE");
     let terminal = matches!(
         current_state.as_deref(),
@@ -512,6 +519,83 @@ pub(crate) fn merge_with_model(
     seen
 }
 
+/// Состояния, в которых задание идёт.
+fn is_printing(state: Option<&str>) -> bool {
+    matches!(state, Some("PREPARE" | "RUNNING" | "PAUSE"))
+}
+
+/// Обновляет сведения о задании для истории печати.
+///
+/// Раскладка `ams_mapping` приходит один раз, в команде старта, поэтому
+/// хранится до конца печати; `mapping` новых прошивок — часть полного отчёта.
+fn merge_task(
+    task: &mut PrintTask,
+    report: &Value,
+    before: Option<&str>,
+    after: Option<&str>,
+) -> bool {
+    let known = task.clone();
+    let text = |key: &str| {
+        let value = report.get(key)?;
+        let value = value
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| Some(value.as_u64()?.to_string()))?;
+        (!value.is_empty() && value != "0").then_some(value)
+    };
+    if after.is_some() && is_printing(before) && !is_printing(after) {
+        task.start_mapping = None;
+    }
+    if is_printing(after) && !is_printing(before) {
+        task.cancelled = false;
+    }
+    task.state_known |= after.is_some() && report.get("gcode_state").is_some();
+    if let Some(name) = text("subtask_name") {
+        task.name = Some(name);
+    }
+    // У печати по локальной сети номер — «0»: прежний облачный не её.
+    if report.get("task_id").is_some() {
+        task.id = text("task_id");
+    }
+    if let Some(file) = text("gcode_file") {
+        task.file = Some(file);
+    }
+    if report.get("plate_idx").is_some() {
+        task.plate_index = text("plate_idx").and_then(|plate| plate.parse().ok());
+    }
+    if let Some(started) = text("gcode_start_time").and_then(|time| time.parse().ok()) {
+        task.started_at = chrono::DateTime::from_timestamp(started, 0);
+    }
+    let slots = |key: &str, location: fn(u64) -> Option<(u8, u8)>| {
+        let items = report.get(key)?.as_array()?;
+        (!items.is_empty()).then(|| {
+            items
+                .iter()
+                .map(|item| item.as_u64().and_then(location))
+                .collect::<Vec<_>>()
+        })
+    };
+    if let Some(mapping) = slots("mapping", |value| {
+        // Юнит в старшем байте; 254 и 255 — внешние катушки.
+        let (unit, slot) = (u8::try_from(value >> 8).ok()?, (value & 0xFF) as u8);
+        (unit < 254).then_some((unit, slot))
+    }) {
+        task.mapping = Some(mapping);
+    }
+    if let Some(mapping) = slots("ams_mapping", |value| match value {
+        0..=15 => Some(((value / 4) as u8, (value % 4) as u8)),
+        16..=23 => Some(((128 + value - 16) as u8, 0)),
+        24..=27 => Some((16, (value - 24) as u8)),
+        _ => None,
+    }) {
+        task.start_mapping = Some(mapping);
+    }
+    if report.get("print_error").and_then(Value::as_u64) == Some(u64::from(BAMBU_CANCEL_ERROR)) {
+        task.cancelled = true;
+    }
+    *task != known
+}
+
 /// Проверочная обёртка без модели: датчик камеры в таких отчётах не ждём.
 #[cfg(test)]
 pub(crate) fn merge(telemetry: &mut Telemetry, report: &Value) -> bool {
@@ -578,6 +662,7 @@ fn fan_states(report: &Value) -> Option<Vec<FanState>> {
                 name: name.map(str::to_owned),
                 percent: fan_percent(value),
                 controllable,
+                switch_only: false,
             });
         }
     };
@@ -599,7 +684,11 @@ fn light_states(report: &Value) -> Option<Vec<LightState>> {
             .filter_map(|item| {
                 let node = item.get("node")?.as_str()?.trim().to_owned();
                 let mode = item.get("mode")?.as_str()?.trim().to_owned();
-                (!node.is_empty() && !mode.is_empty()).then_some(LightState { node, mode })
+                (!node.is_empty() && !mode.is_empty()).then_some(LightState {
+                    node,
+                    mode,
+                    percent: None,
+                })
             })
             .collect();
         if !lights.is_empty() {
@@ -613,6 +702,7 @@ fn light_states(report: &Value) -> Option<Vec<LightState>> {
     Some(vec![LightState {
         node: "chamber_light".to_owned(),
         mode: if (cfg >> 7) & 1 == 1 { "on" } else { "off" }.to_owned(),
+        percent: None,
     }])
 }
 
@@ -695,6 +785,13 @@ fn ams_state(report: &Value) -> Option<AmsState> {
             _ => None,
         })
         .filter(|tray| *tray != u32::from(u8::MAX));
+    // Бит `юнит * 4 + слот` снят — в слоте нет катушки, даже если принтер
+    // ещё помнит её материал.
+    let exists = ams
+        .get("tray_exist_bits")
+        .and_then(Value::as_str)
+        .and_then(|bits| u64::from_str_radix(bits.trim_start_matches("0x"), 16).ok());
+    let mut empty_slots = Vec::new();
     let mut units = Vec::new();
     for (position, unit) in ams.get("ams")?.as_array()?.iter().enumerate() {
         let index = unit
@@ -705,6 +802,18 @@ fn ams_state(report: &Value) -> Option<AmsState> {
         let mut trays = Vec::new();
         if let Some(items) = unit.get("tray").and_then(Value::as_array) {
             for (position, tray) in items.iter().enumerate() {
+                let slot = tray
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| id.parse::<u8>().ok())
+                    .unwrap_or_else(|| u8::try_from(position).unwrap_or(u8::MAX));
+                if index < 4
+                    && slot < 4
+                    && exists.is_some_and(|bits| (bits >> (index * 4 + slot)) & 1 == 0)
+                {
+                    empty_slots.push((index, slot));
+                    continue;
+                }
                 let material = tray
                     .get("tray_type")
                     .and_then(Value::as_str)
@@ -713,11 +822,6 @@ fn ams_state(report: &Value) -> Option<AmsState> {
                 if material.is_none() && color.is_none() {
                     continue;
                 }
-                let slot = tray
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse::<u8>().ok())
-                    .unwrap_or_else(|| u8::try_from(position).unwrap_or(u8::MAX));
                 let remaining_percent = signed(tray.get("remain"))
                     .filter(|value| (0..=100).contains(value))
                     .map(|value| value as u8);
@@ -727,6 +831,16 @@ fn ams_state(report: &Value) -> Option<AmsState> {
                     color,
                     remaining_percent,
                     active: active == Some(u32::from(index) * 4 + u32::from(slot)),
+                    // У катушки две метки, `tray_uuid` у них общий.
+                    uuid: ["tray_uuid", "tag_uid"]
+                        .into_iter()
+                        .filter_map(|key| tray.get(key)?.as_str())
+                        .find(|id| {
+                            id.len() <= 64
+                                && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                                && id.bytes().any(|byte| byte != b'0')
+                        })
+                        .map(str::to_owned),
                 });
             }
         }
@@ -740,7 +854,7 @@ fn ams_state(report: &Value) -> Option<AmsState> {
             trays,
         });
     }
-    (!units.is_empty()).then_some(AmsState { units })
+    (!units.is_empty() || !empty_slots.is_empty()).then_some(AmsState { units, empty_slots })
 }
 
 /// Приводит числовое поле отчёта к целому: Bambu присылает и строки, и числа.
@@ -978,7 +1092,7 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             let index = fan_index(fan)?;
             gcode(format!("M106 P{index} S{}", percent * 255 / 100))
         }
-        PrinterCommand::SetLight { node, on } => json!({"system": {
+        PrinterCommand::SetLight { node, on, .. } => json!({"system": {
             "sequence_id": "0",
             "command": "ledctrl",
             "led_node": node,
@@ -989,7 +1103,9 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             "interval_time": 0
         }}),
         // Аварийная остановка идёт отдельным путём, без общего мьютекса.
-        PrinterCommand::EmergencyStop => return Err(PrinterError::Unsupported),
+        PrinterCommand::EmergencyStop | PrinterCommand::SetOutput { .. } => {
+            return Err(PrinterError::Unsupported);
+        }
         // Пользовательские макросы есть только у Klipper.
         PrinterCommand::RunMacro { .. } => return Err(PrinterError::Unsupported),
         // Глобальный номер лотка: юнит × 4 + слот; 255 — выгрузить в AMS.
@@ -1060,13 +1176,10 @@ async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>
     .await
 }
 
-/// Забирает кадр с адреса и закреплённым отпечатком сертификата.
-pub(crate) async fn frame_with(
-    address: std::net::IpAddr,
-    secret: &str,
+/// TLS, который признаёт только сертификат с закреплённым отпечатком.
+pub(crate) fn pinned_connector(
     pin: &str,
-    port: u16,
-) -> Result<Vec<u8>, PrinterError> {
+) -> Result<rumqttc::tokio_rustls::TlsConnector, PrinterError> {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(Arc::new(provider))
@@ -1078,7 +1191,17 @@ pub(crate) async fn frame_with(
             algorithms,
         )))
         .with_no_client_auth();
-    let connector = rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config));
+    Ok(rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config)))
+}
+
+/// Забирает кадр с адреса и закреплённым отпечатком сертификата.
+pub(crate) async fn frame_with(
+    address: std::net::IpAddr,
+    secret: &str,
+    pin: &str,
+    port: u16,
+) -> Result<Vec<u8>, PrinterError> {
+    let connector = pinned_connector(pin)?;
     let socket = tokio::net::TcpStream::connect((address, port))
         .await
         .map_err(|_| PrinterError::Network)?;
@@ -1352,6 +1475,37 @@ mod tests {
     use tokio::time::timeout;
 
     #[test]
+    fn task_details_survive_until_the_print_ends() {
+        let mut telemetry = Telemetry::default();
+        merge(
+            &mut telemetry,
+            &json!({"command": "project_file", "subtask_name": "Кубик", "ams_mapping": [2, -1, 16, 255]}),
+        );
+        merge(
+            &mut telemetry,
+            &json!({"gcode_state": "RUNNING", "task_id": "0", "gcode_file": "/data/Metadata/plate_2.gcode",
+                    "gcode_start_time": "1790000000", "mapping": [258, 65535, 65024]}),
+        );
+        let task = &telemetry.task;
+        assert_eq!(task.name.as_deref(), Some("Кубик"));
+        assert_eq!((task.id.as_deref(), task.plate()), (None, Some(2)));
+        assert!(task.started_at.is_some());
+        assert_eq!(
+            task.start_mapping,
+            Some(vec![Some((0, 2)), None, Some((128, 0)), None])
+        );
+        assert_eq!(task.mapping, Some(vec![Some((1, 2)), None, None]));
+
+        // Отмена приходит отдельным отчётом и должна дожить до FAILED.
+        merge(&mut telemetry, &json!({"print_error": 50_348_044}));
+        merge(&mut telemetry, &json!({"print_error": 0}));
+        merge(&mut telemetry, &json!({"gcode_state": "FAILED"}));
+        assert!(telemetry.task.cancelled && telemetry.task.start_mapping.is_none());
+        merge(&mut telemetry, &json!({"gcode_state": "PREPARE"}));
+        assert!(!telemetry.task.cancelled);
+    }
+
+    #[test]
     fn serial_is_read_from_certificate_common_name() {
         let key = rcgen::KeyPair::generate().expect("key");
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
@@ -1601,6 +1755,27 @@ mod tests {
         timeout(Duration::from_secs(5), run)
             .await
             .expect("MQTT fixture completes");
+    }
+
+    #[test]
+    fn ams_rfid_and_empty_slots_are_read() {
+        let zero = "0".repeat(32);
+        let report = json!({"ams": {
+            "tray_exist_bits": "5",
+            "ams": [{"id": "0", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_uuid": "AB12", "tag_uid": "FF01"},
+                {"id": "1", "tray_type": "PLA", "tray_uuid": "CD34"},
+                {"id": "2", "tray_type": "PETG", "tray_uuid": zero}
+            ]}]
+        }});
+        let ams = ams_state(&report).expect("ams");
+        let uuids: Vec<_> = ams.units[0]
+            .trays
+            .iter()
+            .map(|t| t.uuid.as_deref())
+            .collect();
+        assert_eq!(uuids, [Some("AB12"), None]);
+        assert_eq!(ams.empty_slots, [(0, 1)]);
     }
 
     #[test]
@@ -1992,6 +2167,7 @@ mod tests {
         let light = payload(&PrinterCommand::SetLight {
             node: "chamber_light".into(),
             on: true,
+            percent: None,
         })
         .expect("light");
         assert_eq!(light["system"]["command"], json!("ledctrl"));

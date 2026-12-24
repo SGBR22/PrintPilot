@@ -4,12 +4,6 @@
  * окна `ToonStage.svelte` ставит `data-toon='paused'`.
  */
 
-@property --toon-turn {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
 [data-palette='toon'] .shell {
   background: none;
 }
@@ -333,9 +327,9 @@
   }
 }
 
-[data-palette='toon'] ::selection {
-  background: var(--pp-toon-pop);
-  color: #17130f;
+[data-palette='toon'] {
+  --pp-selection: var(--pp-toon-pop);
+  --pp-selection-ink: #17130f;
 }
 
 [data-palette='toon'] :focus-visible {

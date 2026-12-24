@@ -250,3 +250,76 @@ async fn ams_usage_sums_spent_grams_per_spool_within_period() {
         ]
     );
 }
+
+/// Обновление заполненной базы 0.7.2 и откат по инструкции из миграции 0012.
+#[tokio::test]
+async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
+    use sqlx::migrate::Migrator;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let pool = pp_store::connect(&dir.path().join("studio.sqlite3"))
+        .await
+        .expect("connect");
+    let old = Migrator {
+        migrations: pp_store::pool::MIGRATIONS
+            .iter()
+            .filter(|migration| migration.version <= 10)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into(),
+        ..Migrator::DEFAULT
+    };
+    old.run(&pool).await.expect("0.7.2");
+    for sql in [
+        "INSERT INTO printers VALUES ('p', 'SN', '{}', NULL, NULL)",
+        "INSERT INTO spools (id, manufacturer, name, material, color_hex, nominal_weight_g, \
+             remaining_weight_g, added_at, updated_at) \
+         VALUES ('s', 'Bambu', 'PLA', 'pla', '#ffffff', 1000, 640, '2026', '2026')",
+        "INSERT INTO ams_spool_links VALUES ('p', 0, 1, 's', '2026', '2026')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.expect(sql);
+    }
+    let layout = pp_domain::dashboard::DashboardLayout::default_layout();
+    pp_store::dashboard::replace(&pool, &layout)
+        .await
+        .expect("layout");
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(sql)
+                .fetch_one(&pool)
+                .await
+                .expect(sql)
+        }
+    };
+    let widgets = count("SELECT COUNT(*) FROM dashboard_widgets").await;
+    assert!(widgets > 0);
+
+    pp_store::migrate(&pool).await.expect("0.8.0");
+    assert_eq!(
+        count("SELECT COUNT(*) FROM dashboard_widgets").await,
+        widgets
+    );
+    assert_eq!(count("SELECT remaining_weight_g FROM spools").await, 640);
+    assert_eq!(count("SELECT COUNT(*) FROM ams_spool_links").await, 1);
+
+    // Старая версия новую базу не открывает, а после отката — открывает.
+    assert!(old.run(&pool).await.is_err());
+    let script = concat!(
+        include_str!("../../../migrations/0013_lab_details.sql"),
+        include_str!("../../../migrations/0012_print_history.sql")
+    );
+    let steps: Vec<&str> = script
+        .lines()
+        .filter_map(|line| line.strip_prefix("--   "))
+        .collect();
+    assert_eq!(steps.len(), 8);
+    for sql in steps {
+        sqlx::query(sql).execute(&pool).await.expect(sql);
+    }
+    old.run(&pool).await.expect("0.7.2 again");
+    assert_eq!(
+        count("SELECT COUNT(*) FROM dashboard_widgets").await,
+        widgets
+    );
+}

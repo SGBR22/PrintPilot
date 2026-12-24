@@ -285,7 +285,7 @@
     align-items: flex-start;
     gap: 4px;
     width: 100%;
-    padding: 7px 9px;
+    padding: 9px 9px 6px;
     border-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
     box-shadow: inset 0 0 0 1px var(--pp-line);
@@ -302,6 +302,7 @@
 
   .card--more {
     height: 100%;
+    padding-block: 7px;
     justify-content: center;
     align-items: center;
     font-size: 11px;

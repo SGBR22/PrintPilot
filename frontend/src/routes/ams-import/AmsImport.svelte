@@ -31,6 +31,7 @@
     action: AmsImportAction;
     spool: SpoolInput | null;
     spool_id: string | null;
+    previous_empty: boolean;
   }
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
@@ -53,9 +54,13 @@
   const linkedTrays = $derived((plan?.trays ?? []).filter((tray) => tray.status === 'linked'));
   let unlinking = $state<string | null>(null);
   let unlinkError = $state<string | null>(null);
-  const selected = $derived(
-    Object.values(decisions).filter((entry) => entry.action !== 'skip').length,
-  );
+
+  const changeOf = (tray: AmsTrayImport) =>
+    plan?.changes.find((change) => change.ams_unit === tray.ams_unit && change.slot === tray.slot);
+  const isChosen = (id: string, except: string) =>
+    Object.entries(decisions).some(
+      ([slot, entry]) => slot !== except && entry.action === 'link_existing' && entry.spool_id === id,
+    );
 
   function key(tray: AmsTrayImport): string {
     return `${tray.ams_unit}:${tray.slot}`;
@@ -86,12 +91,17 @@
     try {
       plan = await getAmsImportPlan(printerId);
       const next: Record<string, DecisionDraft> = {};
+      const taken = new Set<string>();
       for (const tray of plan.trays) {
-        if (tray.status === 'new') {
+        // Две одинаковые катушки не должны получить одну и ту же запись склада.
+        const match = tray.candidates.find((candidate) => !taken.has(candidate.spool_id));
+        if (match) taken.add(match.spool_id);
+        if (tray.status === 'new' || (tray.status === 'matches_existing' && !match)) {
           next[key(tray)] = {
             action: 'create_new',
             spool: tray.draft ? { ...tray.draft } : null,
             spool_id: null,
+            previous_empty: false,
           };
         } else if (tray.status === 'matches_existing') {
           // По умолчанию — привязка к первому совпадению: так склад не
@@ -99,7 +109,8 @@
           next[key(tray)] = {
             action: 'link_existing',
             spool: tray.draft ? { ...tray.draft } : null,
-            spool_id: tray.candidates[0]?.spool_id ?? null,
+            spool_id: match?.spool_id ?? null,
+            previous_empty: false,
           };
         }
       }
@@ -117,7 +128,11 @@
 
   function setAction(tray: AmsTrayImport, action: AmsImportAction): void {
     const entry = decisions[key(tray)];
-    if (entry) entry.action = action;
+    if (!entry) return;
+    entry.action = action;
+    if (action === 'link_existing') {
+      entry.spool_id ??= [...tray.candidates, ...(plan?.others ?? [])][0]?.spool_id ?? null;
+    }
   }
 
   async function unlink(tray: AmsTrayImport): Promise<void> {
@@ -137,9 +152,8 @@
 
   async function submit(): Promise<void> {
     if (!printerId || submitting) return;
-    const payload = Object.entries(decisions)
-      .filter(([, entry]) => entry.action !== 'skip')
-      .map(([slotKey, entry]) => {
+    // «Пропустить» тоже отправляется: ядро больше не спросит об этой катушке.
+    const payload = Object.entries(decisions).map(([slotKey, entry]) => {
         const [unit = 0, slot = 0] = slotKey.split(':').map(Number);
         return {
           ams_unit: unit,
@@ -147,6 +161,7 @@
           action: entry.action,
           spool: entry.action === 'create_new' ? entry.spool : null,
           spool_id: entry.action === 'link_existing' ? entry.spool_id : null,
+          previous_empty: entry.previous_empty,
         };
       });
     submitting = true;
@@ -162,16 +177,16 @@
   }
 </script>
 
-<section class="screen" aria-busy={loading}>
+<section class="pp-page screen" aria-busy={loading}>
   <header class="head">
     <div>
-      <h1>{t('amsImport.title')}</h1>
-      <p class="subtitle">
+      <h1 class="pp-page__title">{t('amsImport.title')}</h1>
+      <p class="pp-page__subtitle">
         {t('amsImport.subtitle').replace('{printer}', printerName)}
       </p>
     </div>
     {#if printerId}
-      <a class="back" href="#/printers/{encodeURIComponent(printerId)}">
+      <a class="btn back" href="#/printers/{encodeURIComponent(printerId)}">
         {t('amsImport.back')}
       </a>
     {/if}
@@ -203,6 +218,10 @@
         {#each actionable as tray (key(tray))}
           {@const entry = decisions[key(tray)]}
           {@const trayKey = key(tray)}
+          {@const previous = changeOf(tray)?.previous}
+          {@const rest = plan.others.filter(
+            (other) => !tray.candidates.some((candidate) => candidate.spool_id === other.spool_id),
+          )}
           <li class="tray">
             <header class="tray__head">
               <span
@@ -216,7 +235,9 @@
                 {tray.slot + 1}
               </span>
               <span class="tray__material">
-                {tray.material_raw ?? '—'} ({materialLabel(tray.material)})
+                {tray.material_raw && tray.material_raw !== materialLabel(tray.material)
+                  ? `${tray.material_raw} (${materialLabel(tray.material)})`
+                  : materialLabel(tray.material)}
               </span>
               <span class="tray__remain">
                 {t('amsImport.remaining')}:
@@ -230,7 +251,7 @@
                   type="radio"
                   name="action-{trayKey}"
                   checked={entry?.action === 'link_existing'}
-                  disabled={tray.candidates.length === 0}
+                  disabled={plan.others.length === 0}
                   onchange={() => setAction(tray, 'link_existing')}
                 />
                 {t('amsImport.action.link')}
@@ -264,8 +285,8 @@
                     entry.spool_id = (event.target as HTMLSelectElement).value;
                   }}
                 >
-                  {#each tray.candidates as candidate (candidate.spool_id)}
-                    <option value={candidate.spool_id}>
+                  {#each [...tray.candidates, ...rest] as candidate (candidate.spool_id)}
+                    <option value={candidate.spool_id} disabled={isChosen(candidate.spool_id, trayKey)}>
                       {candidate.manufacturer}
                       {candidate.name} — {formatNumber(candidate.remaining_weight_g, locale)}
                       / {formatNumber(candidate.nominal_weight_g, locale)} г
@@ -298,6 +319,15 @@
                 </label>
               </div>
             {/if}
+            {#if entry && previous && !(entry.action === 'link_existing' && entry.spool_id === previous.spool_id)}
+              <label class="previous">
+                <input type="checkbox" bind:checked={entry.previous_empty} />
+                {t('amsImport.previousEmpty', {
+                  name: `${previous.manufacturer} ${previous.name}`,
+                  grams: formatNumber(previous.remaining_weight_g, locale),
+                })}
+              </label>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -307,7 +337,7 @@
       {/if}
 
       <footer class="foot">
-        <Button variant="solid" disabled={selected === 0 || submitting} onclick={() => void submit()}>
+        <Button variant="solid" disabled={submitting} onclick={() => void submit()}>
           {t('amsImport.confirm')}
         </Button>
       </footer>
@@ -341,11 +371,18 @@
 </section>
 
 <style>
+  .previous {
+    display: flex;
+    gap: var(--pp-space-2);
+    align-items: baseline;
+    color: var(--pp-ink-muted);
+    font-size: var(--pp-text-small);
+  }
+
   .screen {
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-4);
-    padding: var(--pp-space-6);
     max-width: 960px;
   }
 
@@ -356,31 +393,27 @@
     gap: var(--pp-space-4);
   }
 
-  h1 {
-    font-size: 1.25rem;
-    margin: 0;
-  }
-
-  .subtitle {
-    color: var(--pp-ink-muted);
-    margin: var(--pp-space-1) 0 0;
-  }
-
   .back {
+    flex: none;
+    padding: 8px 14px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-card, var(--pp-surface));
     color: var(--pp-ink);
-    font-family: var(--pp-label-font);
-    font-size: 0.8rem;
-    text-transform: var(--pp-label-transform);
+    font-size: 13px;
     text-decoration: none;
-    border-bottom: 1px solid var(--pp-line-strong);
-    padding-bottom: 2px;
   }
 
   .state {
     color: var(--pp-ink-muted);
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--pp-space-3);
+    padding: var(--pp-space-5);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    background: var(--pp-card, var(--pp-surface));
   }
 
   .linked__title {
@@ -398,6 +431,10 @@
   }
 
   .linked__row {
+    padding: var(--pp-space-3) var(--pp-space-4);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    background: var(--pp-card, var(--pp-surface));
     display: flex;
     align-items: center;
     gap: var(--pp-space-3);
@@ -425,8 +462,11 @@
   }
 
   .tray {
-    border: 1px solid var(--pp-line);
-    padding: var(--pp-space-3);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    box-shadow: var(--pp-shadow);
+    background: var(--pp-card, var(--pp-surface));
+    padding: var(--pp-space-4);
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-3);

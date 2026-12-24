@@ -5,19 +5,19 @@
  * Интерфейс важнее сцены: если окно теряет плавность, разрешение сцены
  * снижается, а на минимуме она замирает до следующего фокуса.
  */
+import type { EffectQuality } from '$lib/api/types';
+import { isSlow } from '$lib/theme/lite.svelte';
 import { prefersReducedMotion } from '$lib/ui/motion';
 
-const FPS = 30;
+const FPS = { auto: 30, eco: 20, max: 60 } as const;
 const MIN_SCALE = 0.3;
-/** Кадр окна дольше этого (мс) заметен глазу; дольше 400 — система придержала окно. */
-const SLOW_FRAME = 24;
 const WIPE_W = 240;
 const WIPE_H = 150;
 
 const HEAD = `#version 300 es
 precision highp float;precision highp int;
 out vec4 o;
-uniform float T,dark,busy;uniform vec2 R,M;uniform sampler2D t0,t1,wipe;
+uniform float T,dark,busy,prog,hour;uniform vec2 R,M;uniform vec3 hit;uniform sampler2D t0,t1,wipe;
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
@@ -33,13 +33,25 @@ export interface Scene {
   textures?: readonly string[];
   /** Ролики t0 и t1: один файл с разным началом, секунды. */
   video?: { url: string; starts: readonly number[] };
-  /** Запотевшее стекло, которое протирает курсор. */
-  wipe?: boolean;
+  /** След курсора: протёртое стекло, мокрая кисть, вмятина на ткани. */
+  wipe?: boolean | { width: number; fade: number };
+  /** Живой слой t1: рисуется на холсте несколько раз в секунду. */
+  paint?: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, time: number) => void };
+  /** Ниже этой чёткости сцена не опускается, а замирает. */
+  minScale?: number;
 }
 
 export interface Inputs {
   dark: () => boolean;
   busy: () => boolean;
+  motion: () => boolean;
+  cursor: () => boolean;
+  speed: () => number;
+  quality: () => EffectQuality;
+  /** Ход печати от 0 до 1; -1 — ничего не печатается. */
+  progress?: () => number;
+  /** Первый кадр с картинкой готов. */
+  ready?: () => void;
 }
 
 /** Запускает сцену и возвращает функцию остановки. */
@@ -70,10 +82,14 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
   }
   gl.useProgram(program);
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const u = { T: at('T'), R: at('R'), M: at('M'), dark: at('dark'), busy: at('busy') };
+  const u = { T: at('T'), R: at('R'), M: at('M'), dark: at('dark'), busy: at('busy'), prog: at('prog'), hour: at('hour'), hit: at('hit') };
 
   let stopped = false;
-  let scale = scene.scale;
+  const quality = inputs.quality();
+  const minScale = scene.minScale ?? MIN_SCALE;
+  let scale = Math.max(minScale, scene.scale * (quality === 'eco' ? 0.6 : 1));
+  let usual = 16;
+  let best = Infinity;
   let raf = 0;
   let last = 0;
   let previous = 0;
@@ -82,6 +98,8 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
   const pointer = { x: 0.6, y: 0.5 };
   const target = { ...pointer };
   let busy = inputs.busy() ? 1 : 0;
+  let progress = inputs.progress?.() ?? -1;
+  const hit = { x: 0, y: 0, at: -99 };
 
   function texture(unit: number): WebGLTexture {
     const tex = gl!.createTexture();
@@ -94,6 +112,7 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     return tex;
   }
 
+  let waiting = scene.textures?.length ?? 0;
   scene.textures?.forEach((url, unit) => {
     gl.uniform1i(at(`t${unit}`), unit);
     texture(unit);
@@ -105,7 +124,9 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      waiting -= 1;
       draw();
+      if (waiting === 0) inputs.ready?.();
     };
     image.src = url;
   });
@@ -125,6 +146,17 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     return video;
   });
 
+  const layer = scene.paint ? document.createElement('canvas').getContext('2d') : null;
+  let painted = -1;
+  if (layer && scene.paint) {
+    layer.canvas.width = scene.paint.width;
+    layer.canvas.height = scene.paint.height;
+    gl.uniform1i(at('t1'), 1);
+    texture(1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
+
+  const brush = typeof scene.wipe === 'object' ? scene.wipe : { width: 13, fade: 0.012 };
   const wipe = scene.wipe ? document.createElement('canvas').getContext('2d') : null;
   let trace: { x: number; y: number } | null = null;
   if (wipe) {
@@ -149,6 +181,13 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
       gl!.activeTexture(gl!.TEXTURE0 + unit);
       gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, video);
     });
+    if (layer && Math.abs(time - painted) > 0.12) {
+      painted = time;
+      scene.paint!.draw(layer, time);
+      gl!.activeTexture(gl!.TEXTURE1);
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, layer.canvas);
+      gl!.generateMipmap(gl!.TEXTURE_2D);
+    }
     if (wipe) {
       gl!.activeTexture(gl!.TEXTURE2);
       gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, wipe.canvas);
@@ -158,6 +197,10 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     gl!.uniform2f(u.M, pointer.x, pointer.y);
     gl!.uniform1f(u.dark, inputs.dark() ? 1 : 0);
     gl!.uniform1f(u.busy, busy);
+    gl!.uniform1f(u.prog, progress);
+    const clock = new Date();
+    gl!.uniform1f(u.hour, clock.getHours() + clock.getMinutes() / 60);
+    gl!.uniform3f(u.hit, hit.x, hit.y, hit.at);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
   }
 
@@ -165,21 +208,27 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     raf = requestAnimationFrame(tick);
     const frame = now - previous;
     previous = now;
-    slow = frame > SLOW_FRAME && frame < 400 ? slow + 1 : Math.max(0, slow - 0.25);
-    if (slow > 12) {
+    // Кадр дольше 400 мс — система придержала окно, это не нагрузка.
+    if (frame < 400) {
+      usual += (frame - usual) * 0.1;
+      best = Math.min(best, usual);
+      slow = isSlow(frame, best) ? slow + 1 : Math.max(0, slow - 0.25);
+    }
+    if (slow > 12 && quality !== 'max') {
       slow = 0;
-      if (scale <= MIN_SCALE) return pause();
-      scale = Math.max(MIN_SCALE, scale * 0.75);
+      if (scale <= minScale) return pause();
+      scale = Math.max(minScale, scale * 0.75);
     }
     const dt = now - last;
-    if (dt < 1000 / FPS - 3) return;
+    if (dt < 1000 / FPS[quality] - 3) return;
     last = now;
-    time += Math.min(dt, 100) / 1000;
+    time += (Math.min(dt, 100) / 1000) * inputs.speed();
     pointer.x += (target.x - pointer.x) * 0.07;
     pointer.y += (target.y - pointer.y) * 0.07;
     busy += ((inputs.busy() ? 1 : 0) - busy) * 0.03;
+    progress = inputs.progress?.() ?? -1;
     if (wipe) {
-      wipe.fillStyle = 'rgb(0 0 0 / 0.012)';
+      wipe.fillStyle = `rgb(0 0 0 / ${brush.fade})`;
       wipe.fillRect(0, 0, WIPE_W, WIPE_H);
     }
     draw();
@@ -195,18 +244,19 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     pause();
     slow = 0;
     previous = performance.now();
-    if (prefersReducedMotion() || !document.hasFocus()) return draw();
+    if (!inputs.motion() || prefersReducedMotion() || !document.hasFocus()) return draw();
     for (const video of videos) void video.play().catch(() => {});
     raf = requestAnimationFrame(tick);
   }
 
   function onMove(event: PointerEvent): void {
+    if (!inputs.cursor()) return;
     target.x = event.clientX / window.innerWidth;
     target.y = event.clientY / window.innerHeight;
     if (!wipe || !raf) return;
     const to = { x: target.x * WIPE_W, y: target.y * WIPE_H };
     wipe.strokeStyle = 'rgb(255 255 255 / 0.5)';
-    wipe.lineWidth = 13;
+    wipe.lineWidth = brush.width;
     wipe.beginPath();
     wipe.moveTo((trace ?? to).x, (trace ?? to).y);
     wipe.lineTo(to.x, to.y);
@@ -214,10 +264,18 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     trace = to;
   }
 
+  function onDown(event: PointerEvent): void {
+    if (!inputs.cursor()) return;
+    hit.x = event.clientX / window.innerWidth;
+    hit.y = event.clientY / window.innerHeight;
+    hit.at = time;
+  }
+
   // Смена темы и настройки движения приходит атрибутами корня.
   const watcher = new MutationObserver(sync);
   watcher.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-motion'] });
   window.addEventListener('pointermove', onMove, { passive: true, capture: true });
+  window.addEventListener('pointerdown', onDown, { passive: true, capture: true });
   window.addEventListener('focus', sync);
   window.addEventListener('blur', sync);
   window.addEventListener('resize', draw);
@@ -229,6 +287,7 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     for (const video of videos) video.removeAttribute('src');
     watcher.disconnect();
     window.removeEventListener('pointermove', onMove, { capture: true });
+    window.removeEventListener('pointerdown', onDown, { capture: true });
     window.removeEventListener('focus', sync);
     window.removeEventListener('blur', sync);
     window.removeEventListener('resize', draw);

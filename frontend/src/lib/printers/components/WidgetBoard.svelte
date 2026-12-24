@@ -5,6 +5,7 @@
   import { contentWidth } from '$lib/dashboard/fit';
   import {
     CELL_WIDTH,
+    fillGaps,
     gridMetrics,
     reflowForColumns,
     ROW_HEIGHT,
@@ -51,12 +52,14 @@
 
   const elements = new Map<string, HTMLElement>();
   // В узком окне — временная перекладка, сохранённые координаты не трогаем.
-  const visible = $derived(
-    reflowForColumns(
+  const visible = $derived.by(() => {
+    const placed = reflowForColumns(
       visibleWidgets(workspace).map((widget) => ({ ...widget, hidden: false })),
       columns,
-    ),
-  );
+    );
+    if (editing) return placed;
+    return fillGaps(placed, columns, ({ kind }) => definitionFor(kind).limits);
+  });
   const narrow = $derived(columns < 12);
   const rows = $derived(
     Math.max(8, ...visible.map((widget) => widget.row + widget.height)) + (editing ? 2 : 0),
@@ -68,7 +71,7 @@
     const safeGap = Number.isFinite(gap) ? gap : 12;
     const fit = gridMetrics(contentWidth(board.parentElement), safeGap);
     columns = fit.columns;
-    metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
+    metrics = { cell: fit.cell, row: fit.row, gap: safeGap };
   }
 
   onMount(() => {
@@ -214,7 +217,7 @@
   class="printer-board"
   class:is-editing={editing && !narrow}
   bind:this={board}
-  style="grid-template-columns: repeat({columns}, {metrics.cell}px); grid-auto-rows: {ROW_HEIGHT}px; --enter-rows: {rows}"
+  style="grid-template-columns: repeat({columns}, {metrics.cell}px); grid-auto-rows: {metrics.row}px; --enter-rows: {rows}"
 >
   {#each visible as widget, position (widget.id)}
     {@const definition = definitionFor(widget.kind)}

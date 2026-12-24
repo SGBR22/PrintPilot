@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ROUTE, parseHash, parsePrinterId, printerHref, ROUTES, routeHref } from './router';
+import { DEFAULT_ROUTE, labHref,
+  parseHash,
+  parseLabProjectId, parsePrinterId, printerHref, ROUTES, routeHref } from './router';
 import { amsImportHref, parseAmsImportPrinterId, routeSection } from './router';
 import { parseSettingsTab, settingsHref, SETTINGS_TABS } from './router';
 
@@ -87,8 +89,19 @@ describe('вкладки настроек', () => {
     expect(parseSettingsTab('#/dashboard')).toBe('appearance');
   });
 
-  it('старая ссылка на диагностику работает', () => {
+  it('старые ссылки на вкладки работают', () => {
     expect(parseHash('#/settings/diagnostics')).toBe('settings');
-    expect(parseSettingsTab('#/settings/Diagnostics')).toBe('diagnostics');
+    expect(parseSettingsTab('#/settings/Diagnostics')).toBe('system');
+    expect(parseSettingsTab('#/settings/updates')).toBe('system');
+    expect(parseSettingsTab('#/settings/interface')).toBe('appearance');
+  });
+});
+
+describe('lab project address', () => {
+  it('opens the gallery or one project', () => {
+    expect(parseHash('#/lab/AbC-1')).toBe('lab');
+    expect(parseLabProjectId(labHref('AbC-1'))).toBe('AbC-1');
+    expect(parseLabProjectId('#/lab')).toBeNull();
+    expect(parseLabProjectId('#/lab/a/b')).toBeNull();
   });
 });

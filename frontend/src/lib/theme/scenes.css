@@ -1,40 +1,62 @@
 /**
- * Сцена в правом нижнем углу каждой темы: рендер катушки или хотэнда
- * в материалах палитры. У «Туши» — мазок кисти (`sumi.css`).
+ * Общие правила живого фона и выключателей эффектов (`lib/theme/effects.ts`).
+ * `data-scene` — за интерфейсом есть сцена, `data-off` — выключенные эффекты,
+ * `data-lite` — облегчённый вид для слабой видеокарты.
  */
 
-.workspace {
-  background: var(--pp-scene, none) right 28px bottom 8px / min(34vw, 430px) auto no-repeat;
+:root[data-scene] {
+  --pp-card: color-mix(in srgb, var(--pp-surface) var(--pp-panel, 100%), transparent);
 }
 
-[data-palette='blueprint'] {
-  --pp-scene: url('./scenes/blueprint.webp');
+[data-scene] .shell {
+  background: none;
 }
 
-[data-palette='atlas'] {
-  --pp-scene: url('./scenes/atlas.webp');
+/* Внутри карточки своя подложка уже есть: вторая рисовала бы прямоугольник. */
+[data-scene] .workspace__content [class*='empty']:not(:is(.widget, .pp-widget, .card, .panel) *) {
+  background: var(--pp-card);
+  color: var(--pp-ink-soft);
 }
 
-[data-palette='nothing'] {
-  --pp-scene: url('./scenes/nothing.webp');
+/* Фишки и контурные кнопки стоят прямо на сцене — им нужна подложка. */
+[data-scene] :is(.chip.chip:not(.is-active), .btn.btn:not([data-variant='solid'])) {
+  background: var(--pp-card);
 }
 
-[data-palette='glass'] {
-  --pp-scene: url('./scenes/glass.webp');
+[data-scene] :is(.pp-page__title, .pp-workspace__title, .pp-page__subtitle, .pp-workspace__subtitle) {
+  text-shadow: 0 1px 18px var(--pp-bg);
 }
 
-[data-palette='terminal'] {
-  --pp-scene: url('./scenes/terminal.webp');
+[data-scene] :is(.pp-page__subtitle, .pp-workspace__subtitle) {
+  color: var(--pp-ink-soft);
 }
 
-[data-palette='concrete'] {
-  --pp-scene: url('./scenes/concrete.webp');
+[data-scene] :is(.hint, .sort > .pp-label, .tabs a:not(.is-active)) {
+  color: var(--pp-ink-soft);
+  text-shadow: 0 0 10px var(--pp-bg), 0 0 4px var(--pp-bg);
 }
 
-[data-palette='carbon'] {
-  --pp-scene: url('./scenes/carbon.webp');
+/* Яркость сцены: фон палитры поверх кадра, под интерфейсом. */
+.pp-scene-dim {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--pp-bg);
+  opacity: var(--pp-dim, 0);
+  pointer-events: none;
 }
 
-[data-palette='clay'] {
-  --pp-scene: url('./scenes/clay.webp');
+/* Без матового стекла карточки становятся плотными, иначе текст спорит с фоном. */
+:root:is([data-off~='frost'], [data-lite])[data-palette='glass'] {
+  --pp-glass-blur: none;
+  --pp-surface: var(--pp-surface-opaque);
+}
+
+[data-off~='cards'] :is(.pp-board__cell, .pp-board__cell::after, .pp-enter, .pp-stagger > *) {
+  animation: none !important;
+}
+
+/* Размытие и подсветка на входе дороже самого движения. */
+[data-lite] :is(.pp-board__cell, .pp-enter, .pp-stagger > *) {
+  animation-name: pp-enter !important;
 }

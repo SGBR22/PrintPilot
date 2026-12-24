@@ -185,6 +185,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
 
     let session_token = generate_session_token();
     let cancel = CancellationToken::new();
+    let downloads = directories::UserDirs::new()
+        .and_then(|dirs| dirs.download_dir().map(std::path::Path::to_path_buf));
 
     let mut state = ApiState::new(
         SettingsService::new(pool.clone()),
@@ -193,6 +195,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         system,
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
+        pp_service::HistoryService::new(pool.clone())
+            .with_files(paths.data_dir.join("prints"), downloads),
         session_token.clone(),
         cancel.clone(),
     );
@@ -220,6 +224,22 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         state.ams_sync.clone(),
         cancel.child_token(),
     );
+    tokio::spawn(
+        state
+            .history
+            .clone()
+            .run(printers.clone(), cancel.child_token()),
+    );
+    let bridge = pp_service::BridgeService::new(
+        printers.clone(),
+        pool.clone(),
+        &state.history,
+        paths.data_dir.join("bridge"),
+        cancel.child_token(),
+    );
+    state.bridge = Some(bridge.clone());
+    // Порты и сеть не должны задерживать запуск программы.
+    tokio::spawn(async move { bridge.resume().await });
     let assistant = pp_service::assistant::AssistantService::new(
         paths.data_dir.join("assistant"),
         pp_service::assistant::ToolContext {
@@ -354,7 +374,7 @@ fn spawn_ams_usage(
     cancel: CancellationToken,
 ) {
     tokio::spawn(async move {
-        let mut seen: std::collections::HashMap<String, Vec<(u8, u8, Option<u8>)>> =
+        let mut seen: std::collections::HashMap<String, pp_domain::printers::AmsState> =
             std::collections::HashMap::new();
         loop {
             tokio::select! {
@@ -367,15 +387,13 @@ fn spawn_ams_usage(
                 .filter_map(|(id, snapshot)| Some((id.clone(), snapshot.telemetry.ams.clone()?)))
                 .collect();
             for (printer_id, ams) in current {
-                let key: Vec<(u8, u8, Option<u8>)> = ams
-                    .units
-                    .iter()
-                    .flat_map(|unit| {
-                        unit.trays
-                            .iter()
-                            .map(move |tray| (unit.index, tray.slot, tray.remaining_percent))
-                    })
-                    .collect();
+                // Климат и выбранный лоток меняются часто, а склада не касаются.
+                let mut key = ams.clone();
+                for unit in &mut key.units {
+                    unit.humidity = None;
+                    unit.temperature = None;
+                    unit.trays.iter_mut().for_each(|tray| tray.active = false);
+                }
                 if seen.get(&printer_id) == Some(&key) {
                     continue;
                 }

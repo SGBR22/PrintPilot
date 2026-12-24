@@ -1,102 +1,80 @@
 <script lang="ts">
-  /** Лаборатория: проекты, заметки и журнал экспериментов. */
+  /** Лаборатория: галерея проектов, заметки и эксперименты со сравнением. */
   import { onMount } from 'svelte';
 
-  import type {
-    LabNote,
-    LabProject,
-    NoteInput,
-    NoteKind,
-    ProjectInput,
-    ProjectStatus,
-  } from '$lib/api/client';
-  import {
-    getNotes,
-    getProjects,
-    getSpools,
-    removeNote,
-    removeProject,
-    saveNote,
-    saveProject,
-  } from '$lib/api/client';
+  import { labHref } from '$app/router';
+  import type { LabNote, LabProject, NoteInput, ProjectStatus } from '$lib/api/client';
+  import { getNotes, getProjectFiles, getProjects, getSpools, openProject, saveNote, saveProject } from '$lib/api/client';
   import type { Spool } from '$lib/api/types';
-  import { formatDate, formatMoney, formatNumber } from '$lib/format';
-  import { list, parseParams } from '$lib/lab/text';
+  import { formatDate } from '$lib/format';
   import type { LocaleCode } from '$lib/i18n';
   import { t } from '$lib/i18n';
+  import FolderField from '$lib/lab/FolderField.svelte';
+  import Icon from '$lib/lab/Icon.svelte';
+  import LabImage from '$lib/lab/LabImage.svelte';
+  import NoteCard from '$lib/lab/NoteCard.svelte';
+  import NoteDialog from '$lib/lab/NoteDialog.svelte';
+  import { spoolName } from '$lib/lab/labels';
+  import { blankNote, compare, emptyDetails, errorText, guessRoles, quickNote, savesDone, toInput } from '$lib/lab/model';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
-  import { materialLabel } from '$lib/spools/labels';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
-  import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
-  type Tab = 'projects' | 'notes' | 'experiments';
+  const TABS = ['projects', 'notes', 'experiments'] as const;
   const STATUSES: ProjectStatus[] = ['idea', 'active', 'done', 'archived'];
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
 
-  let tab = $state<Tab>('projects');
+  let tab = $state<(typeof TABS)[number]>('projects');
   let query = $state('');
-  let statusFilter = $state<ProjectStatus | 'all'>('all');
+  let status = $state<ProjectStatus | 'all'>('all');
   let projects = $state<LabProject[]>([]);
   let notes = $state<LabNote[]>([]);
   let spools = $state<Spool[]>([]);
+  let loaded = $state(false);
   let error = $state<string | null>(null);
-  let pendingRemove = $state<{ kind: 'project' | 'note'; id: string; name: string } | null>(null);
+  let editing = $state<NoteInput | LabNote | null>(null);
+  let quick = $state('');
+  let picked = $state<string[]>([]);
+  let creating = $state<{ name: string; folder: string } | null>(null);
+  let busy = $state(false);
 
-  /** Форма проекта: списки хранятся строками, как их видит пользователь. */
-  let projectForm = $state<{
-    id?: string;
-    name: string;
-    status: ProjectStatus;
-    description: string;
-    due: string;
-    tags: string;
-    files: string;
-    spoolIds: string[];
-  } | null>(null);
-
-  let noteForm = $state<{
-    id?: string;
-    kind: NoteKind;
-    title: string;
-    body: string;
-    tags: string;
-    projectId: string;
-    printerId: string;
-    spoolId: string;
-    params: string;
-    result: string;
-    rating: string;
-  } | null>(null);
-
-  const printers = $derived(printersState.snapshots.map((snapshot) => snapshot.printer));
-  const kind = $derived<NoteKind>(tab === 'experiments' ? 'experiment' : 'note');
-
+  const needle = $derived(query.trim().toLowerCase());
   const shownProjects = $derived(
-    projects.filter((project) => {
-      if (statusFilter !== 'all' && project.status !== statusFilter) return false;
-      const needle = query.trim().toLowerCase();
-      if (needle === '') return true;
-      return `${project.name} ${project.description} ${project.tags.join(' ')}`
-        .toLowerCase()
-        .includes(needle);
-    }),
+    projects.filter(
+      (project) =>
+        (status === 'all' ? project.status !== 'archived' || needle !== '' : project.status === status) &&
+        matches(
+          project.name,
+          project.description,
+          ...project.tags,
+          ...project.details.parts.map((part) => part.name),
+          ...project.details.steps.map((step) => step.text),
+        ),
+    ),
   );
+  const shownNotes = $derived(
+    notes.filter(
+      (note) =>
+        note.kind === (tab === 'experiments' ? 'experiment' : 'note') &&
+        matches(note.title, note.body, note.result, ...note.tags, ...Object.entries(note.params).flat(), context(note)),
+    ),
+  );
+  const compared = $derived(picked.flatMap((id) => notes.find((note) => note.id === id) ?? []));
 
-  function spoolLabel(id: string | null): string {
-    const spool = spools.find((item) => item.id === id);
-    if (!spool) return t('lab.none');
-    const color = spool.color_name ?? spool.color_hex;
-    return `${spool.manufacturer} ${materialLabel(spool.material)} ${color}`;
+  function matches(...fields: string[]): boolean {
+    return needle === '' || fields.join('\n').toLowerCase().includes(needle);
   }
 
-  function printerLabel(id: string | null): string {
-    return printers.find((printer) => printer.id === id)?.name ?? t('lab.none');
-  }
-
-  function projectLabel(id: string | null): string {
-    return projects.find((project) => project.id === id)?.name ?? t('lab.none');
+  function context(note: LabNote): string {
+    const spool = spools.find((item) => item.id === note.spool_id);
+    return [
+      projects.find((project) => project.id === note.project_id)?.name,
+      printersState.snapshots.find(({ printer }) => printer.id === note.printer_id)?.printer.name,
+      spool && spoolName(spool),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   async function run(work: () => Promise<unknown>): Promise<boolean> {
@@ -105,138 +83,78 @@
       await work();
       return true;
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      error = errorText(cause);
       return false;
     }
   }
 
-  async function loadProjects(): Promise<void> {
-    await run(async () => {
-      projects = await getProjects();
+  const loadNotes = () =>
+    run(async () => {
+      notes = await getNotes();
     });
-  }
 
-  async function loadNotes(): Promise<void> {
-    if (tab === 'projects') return;
-    const wanted = kind;
-    const q = query.trim();
+  async function create(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const form = creating;
+    if (!form || busy) return;
+    busy = true;
+    let id = '';
     await run(async () => {
-      const found = await getNotes({ kind: wanted, q: q === '' ? undefined : q });
-      if (wanted === kind) notes = found;
+      const project = await saveProject({
+        name: form.name,
+        status: 'active',
+        description: '',
+        due_date: null,
+        tags: [],
+        files: [],
+        spool_ids: [],
+        details: emptyDetails(form.folder),
+      });
+      id = project.id;
+      const { files } = await getProjectFiles(id);
+      const details = guessRoles(project.details, files);
+      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id);
     });
+    busy = false;
+    // Проект уже создан: даже если папка не прочиталась, показываем его.
+    if (id) window.location.hash = labHref(id);
   }
 
-  function editProject(project?: LabProject): void {
-    noteForm = null;
-    projectForm = {
-      id: project?.id,
-      name: project?.name ?? '',
-      status: project?.status ?? 'idea',
-      description: project?.description ?? '',
-      due: project?.due_date ?? '',
-      tags: project?.tags.join(', ') ?? '',
-      files: project?.files.join('\n') ?? '',
-      spoolIds: [...(project?.spool_ids ?? [])],
-    };
-  }
-
-  function editNote(note?: LabNote): void {
-    projectForm = null;
-    noteForm = {
-      id: note?.id,
-      kind: note?.kind ?? kind,
-      title: note?.title ?? '',
-      body: note?.body ?? '',
-      tags: note?.tags.join(', ') ?? '',
-      projectId: note?.project_id ?? '',
-      printerId: note?.printer_id ?? '',
-      spoolId: note?.spool_id ?? '',
-      params: Object.entries(note?.params ?? {})
-        .map(([key, value]) => `${key} = ${value}`)
-        .join('\n'),
-      result: note?.result ?? '',
-      rating: note?.rating ? String(note.rating) : '',
-    };
-  }
-
-  async function submitProject(): Promise<void> {
-    const form = projectForm;
-    if (!form) return;
-    const input: ProjectInput = {
-      name: form.name,
-      status: form.status,
-      description: form.description,
-      due_date: form.due === '' ? null : form.due,
-      tags: list(form.tags, /,/),
-      files: list(form.files, /\n/),
-      spool_ids: form.spoolIds,
-    };
-    if (await run(() => saveProject(input, form.id))) {
-      projectForm = null;
-      await loadProjects();
-    }
-  }
-
-  async function submitNote(): Promise<void> {
-    const form = noteForm;
-    if (!form) return;
-    const experiment = form.kind === 'experiment';
-    const input: NoteInput = {
-      kind: form.kind,
-      title: form.title,
-      body: form.body,
-      tags: list(form.tags, /,/),
-      project_id: form.projectId || null,
-      printer_id: experiment ? form.printerId || null : null,
-      spool_id: experiment ? form.spoolId || null : null,
-      params: experiment ? parseParams(form.params) : {},
-      result: experiment ? form.result : '',
-      rating: experiment && form.rating !== '' ? Number(form.rating) : null,
-    };
-    if (await run(() => saveNote(input, form.id))) {
-      noteForm = null;
+  async function saveQuick(): Promise<void> {
+    const parsed = quickNote(quick);
+    if (!parsed || busy) return;
+    busy = true;
+    if (await run(() => saveNote({ ...blankNote('note'), ...parsed }))) {
+      quick = '';
       await loadNotes();
     }
+    busy = false;
   }
 
-  async function confirmRemove(): Promise<void> {
-    const target = pendingRemove;
-    pendingRemove = null;
-    if (!target) return;
-    if (target.kind === 'project') {
-      await run(() => removeProject(target.id));
-      await loadProjects();
-    } else {
-      await run(() => removeNote(target.id));
-      await loadNotes();
-    }
+  function togglePick(id: string): void {
+    picked = picked.includes(id) ? picked.filter((item) => item !== id) : [...picked, id];
   }
 
-  function switchTab(next: Tab): void {
-    tab = next;
-    query = '';
-    projectForm = null;
-    noteForm = null;
-    notes = [];
-    void loadNotes();
-  }
-
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
-  function onSearch(): void {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void loadNotes(), 250);
+  function progress(project: LabProject): string {
+    const { steps, parts } = project.details;
+    return [
+      steps.length > 0 &&
+        `${t('lab.assembly')}: ${t('lab.done', { done: steps.filter((step) => step.done).length, total: steps.length })}`,
+      parts.length > 0 &&
+        `${t('lab.parts')}: ${t('lab.done', { done: parts.filter((part) => part.have).length, total: parts.length })}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   onMount(() => {
     const stop = startPrinterStream();
-    void loadProjects();
     void run(async () => {
-      spools = (await getSpools()).items;
+      await savesDone();
+      [projects, notes, spools] = await Promise.all([getProjects(), getNotes(), getSpools().then((page) => page.items)]);
+      loaded = true;
     });
-    return () => {
-      stop();
-      clearTimeout(searchTimer);
-    };
+    return stop;
   });
 </script>
 
@@ -247,467 +165,365 @@
     <p class="pp-page__subtitle">{t('lab.subtitle')}</p>
   </header>
 
-  <div class="lab__bar">
-    <div class="lab__tabs" role="tablist">
-      {#each ['projects', 'notes', 'experiments'] as const as item (item)}
-        <button
-          type="button"
-          role="tab"
-          class="lab__tab"
-          aria-selected={tab === item}
-          onclick={() => switchTab(item)}>{t(`lab.tab.${item}`)}</button
-        >
+  <div class="bar">
+    <div class="lab-tabs" role="tablist">
+      {#each TABS as item (item)}
+        <button type="button" role="tab" aria-selected={tab === item} onclick={() => (tab = item)}>{t(`lab.tab.${item}`)}</button>
       {/each}
     </div>
-    <input
-      class="lab__search"
-      type="search"
-      bind:value={query}
-      oninput={onSearch}
-      placeholder={t('lab.search')}
-      aria-label={t('lab.search')}
-    />
+    <input class="lab-input search" type="search" bind:value={query} placeholder={t('lab.search')} aria-label={t('lab.search')} />
     {#if tab === 'projects'}
-      <Button variant="solid" onclick={() => editProject()}>{t('lab.new.project')}</Button>
-    {:else}
-      <Button variant="solid" onclick={() => editNote()}>
-        {t(tab === 'notes' ? 'lab.new.note' : 'lab.new.experiment')}
-      </Button>
+      <select class="lab-input status" bind:value={status} aria-label={t('lab.field.status')}>
+        <option value="all">{t('lab.status.all')}</option>
+        {#each STATUSES as item (item)}<option value={item}>{t(`lab.status.${item}`)}</option>{/each}
+      </select>
+      <Button variant="solid" onclick={() => (creating = { name: '', folder: '' })}>{t('lab.new.project')}</Button>
+    {:else if tab === 'experiments'}
+      <Button variant="solid" onclick={() => (editing = blankNote('experiment'))}>{t('lab.new.experiment')}</Button>
     {/if}
   </div>
 
-  {#if error}<p class="lab__error" role="alert">{error}</p>{/if}
-
-  {#if projectForm}
-    <form
-      class="lab__form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void submitProject();
-      }}
-    >
-      <label class="wide">{t('lab.field.name')}<input bind:value={projectForm.name} maxlength="120" required /></label>
-      <label
-        >{t('lab.field.status')}
-        <select bind:value={projectForm.status}>
-          {#each STATUSES as status (status)}<option value={status}>{t(`lab.status.${status}`)}</option>{/each}
-        </select>
-      </label>
-      <label>{t('lab.field.due')}<input type="date" bind:value={projectForm.due} /></label>
-      <label class="wide"
-        >{t('lab.field.description')}<textarea bind:value={projectForm.description} rows="3" maxlength="4000"
-        ></textarea></label
-      >
-      <label class="wide">{t('lab.field.tags')}<input bind:value={projectForm.tags} /></label>
-      <label class="wide">{t('lab.field.files')}<textarea bind:value={projectForm.files} rows="2"></textarea></label>
-      <fieldset class="wide">
-        <legend>{t('lab.field.spools')}</legend>
-        <div class="lab__spools">
-          {#each spools as spool (spool.id)}
-            <label class="lab__check">
-              <input type="checkbox" value={spool.id} bind:group={projectForm.spoolIds} />
-              <span class="lab__swatch" style:background={spool.color_hex}></span>
-              {spoolLabel(spool.id)} · {formatNumber(spool.remaining_weight_g, locale)}
-              {t('unit.grams')}
-            </label>
-          {/each}
-        </div>
-      </fieldset>
-      <div class="wide lab__actions">
-        <Button variant="solid" type="submit">{t('lab.save')}</Button>
-        <Button onclick={() => (projectForm = null)}>{t('lab.cancel')}</Button>
-      </div>
-    </form>
-  {/if}
-
-  {#if noteForm}
-    <form
-      class="lab__form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void submitNote();
-      }}
-    >
-      <label class="wide">{t('lab.field.title')}<input bind:value={noteForm.title} maxlength="200" required /></label>
-      <label
-        >{t('lab.field.project')}
-        <select bind:value={noteForm.projectId}>
-          <option value="">{t('lab.none')}</option>
-          {#each projects as project (project.id)}<option value={project.id}>{project.name}</option>{/each}
-        </select>
-      </label>
-      <label>{t('lab.field.tags')}<input bind:value={noteForm.tags} /></label>
-      {#if noteForm.kind === 'experiment'}
-        <label
-          >{t('lab.field.printer')}
-          <select bind:value={noteForm.printerId}>
-            <option value="">{t('lab.none')}</option>
-            {#each printers as printer (printer.id)}<option value={printer.id}>{printer.name}</option>{/each}
-          </select>
-        </label>
-        <label
-          >{t('lab.field.spool')}
-          <select bind:value={noteForm.spoolId}>
-            <option value="">{t('lab.none')}</option>
-            {#each spools as spool (spool.id)}<option value={spool.id}>{spoolLabel(spool.id)}</option>{/each}
-          </select>
-        </label>
-        <label class="wide"
-          >{t('lab.field.params')}<textarea
-            bind:value={noteForm.params}
-            rows="3"
-            placeholder="сопло = 240&#10;скорость = 80%"
-          ></textarea></label
-        >
-        <label class="wide">{t('lab.field.result')}<input bind:value={noteForm.result} maxlength="2000" /></label>
-        <label
-          >{t('lab.field.rating')}
-          <select bind:value={noteForm.rating}>
-            <option value="">{t('lab.none')}</option>
-            {#each [1, 2, 3, 4, 5] as value (value)}<option value={String(value)}>{'★'.repeat(value)}</option>{/each}
-          </select>
-        </label>
-      {/if}
-      <label class="wide">{t('lab.field.body')}<textarea bind:value={noteForm.body} rows="5" maxlength="20000"></textarea></label>
-      <div class="wide lab__actions">
-        <Button variant="solid" type="submit">{t('lab.save')}</Button>
-        <Button onclick={() => (noteForm = null)}>{t('lab.cancel')}</Button>
-      </div>
-    </form>
-  {/if}
+  {#if error}<p class="lab-error" role="alert">{error}</p>{/if}
 
   {#if tab === 'projects'}
-    <div class="lab__chips">
-      {#each ['all', ...STATUSES] as const as status (status)}
-        <button
-          type="button"
-          class="pp-chip lab__chip"
-          aria-pressed={statusFilter === status}
-          onclick={() => (statusFilter = status)}>{t(`lab.status.${status}`)}</button
-        >
-      {/each}
-    </div>
-    {#if shownProjects.length === 0}
-      <p class="pp-muted lab__empty">{t('lab.empty.projects')}</p>
-    {:else}
-      <div class="lab__grid">
+    {#if shownProjects.length > 0}
+      <div class="gallery">
         {#each shownProjects as project (project.id)}
-          <article class="lab__card">
-            <header class="lab__card-head">
-              <h2>{project.name}</h2>
-              <span class="pp-chip" data-tone={project.status === 'done' ? 'success' : undefined}>
-                {t(`lab.status.${project.status}`)}
-              </span>
-            </header>
-            {#if project.due_date}<p class="pp-muted">{t('lab.field.due')}: {formatDate(project.due_date, locale)}</p>{/if}
-            {#if project.description}<p class="lab__text">{project.description}</p>{/if}
-            {#if project.tags.length}<p class="pp-muted">#{project.tags.join(' #')}</p>{/if}
-            {#if project.spool_ids.length}
-              <p class="lab__totals" title={t('lab.totals.hint')}>
-                {t('lab.totals', {
-                  used: formatNumber(project.totals.used_g, locale),
-                  remaining: formatNumber(project.totals.remaining_g, locale),
-                })}
-                {#each project.totals.spent as money (money.currency)}
-                  · {formatMoney(money.amount_minor, money.currency, locale)}
-                {/each}
-              </p>
-              <ul class="lab__list">
-                {#each project.spool_ids as id (id)}<li>{spoolLabel(id)}</li>{/each}
-              </ul>
-            {/if}
-            {#if project.files.length}
-              <ul class="lab__list pp-mono">
-                {#each project.files as file (file)}<li>{file}</li>{/each}
-              </ul>
-            {/if}
-            <div class="lab__actions">
-              <Button onclick={() => editProject(project)}>{t('lab.edit')}</Button>
-              <Button onclick={() => (pendingRemove = { kind: 'project', id: project.id, name: project.name })}>
-                {t('lab.remove')}
-              </Button>
+          <article class="project">
+            <div class="cover"><LabImage projectId={project.id} path={project.details.cover} seed={project.name} /></div>
+            <div class="body">
+              <span class="lab-status" data-status={project.status}>{t(`lab.status.${project.status}`)}</span>
+              <h2><a href={labHref(project.id)}>{project.name}</a></h2>
+              {#if project.description}<p class="about">{project.description}</p>{/if}
+              <footer>
+                <span class="lab-hint">{progress(project) || t('lab.updated', { date: formatDate(project.updated_at, locale) })}</span>
+                {#if project.details.folder}
+                  <button
+                    type="button"
+                    class="lab-icon folder"
+                    title={t('lab.folder.open')}
+                    aria-label={`${t('lab.folder.open')}: ${project.name}`}
+                    onclick={() => run(() => openProject(project.id))}><Icon name="folder" size={20} /></button
+                  >
+                {/if}
+              </footer>
             </div>
           </article>
         {/each}
       </div>
+    {:else if loaded && projects.length > 0}
+      <p class="lab-hint">{t('lab.empty.filtered')}</p>
+    {:else if loaded}
+      <div class="lab-panel empty">
+        <div class="empty__art"><LabImage projectId="" path="" seed="PrintPilot" /></div>
+        <div>
+          <h2>{t('lab.empty.projects')}</h2>
+          <p class="lab-hint">{t('lab.empty.projects.hint')}</p>
+          <Button variant="solid" onclick={() => (creating = { name: '', folder: '' })}>{t('lab.new.project')}</Button>
+        </div>
+      </div>
     {/if}
-  {:else if notes.length === 0}
-    <p class="pp-muted lab__empty">{t(tab === 'notes' ? 'lab.empty.notes' : 'lab.empty.experiments')}</p>
-  {:else if tab === 'notes'}
-    <div class="lab__grid">
-      {#each notes as note (note.id)}
-        <article class="lab__card">
-          <header class="lab__card-head">
-            <h2>{note.title}</h2>
-            <span class="pp-muted">{formatDate(note.updated_at, locale)}</span>
-          </header>
-          {#if note.project_id}<p class="pp-muted">{t('lab.field.project')}: {projectLabel(note.project_id)}</p>{/if}
-          <!-- Текст показывается как есть: заметки может писать помощник, HTML не исполняется. -->
-          {#if note.body}<p class="lab__text">{note.body}</p>{/if}
-          {#if note.tags.length}<p class="pp-muted">#{note.tags.join(' #')}</p>{/if}
-          <div class="lab__actions">
-            <Button onclick={() => editNote(note)}>{t('lab.edit')}</Button>
-            <Button onclick={() => (pendingRemove = { kind: 'note', id: note.id, name: note.title })}>
-              {t('lab.remove')}
-            </Button>
-          </div>
-        </article>
-      {/each}
-    </div>
   {:else}
-    <div class="lab__table-wrap">
-      <table class="lab__table">
-        <thead>
-          <tr>
-            <th>{t('lab.col.date')}</th>
-            <th>{t('lab.col.what')}</th>
-            <th>{t('lab.col.where')}</th>
-            <th>{t('lab.col.params')}</th>
-            <th>{t('lab.col.result')}</th>
-            <th>{t('lab.col.rating')}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each notes as note (note.id)}
-            <tr>
-              <td class="pp-mono">{formatDate(note.created_at, locale)}</td>
-              <td>
-                <strong>{note.title}</strong>
-                {#if note.project_id}<br /><span class="pp-muted">{projectLabel(note.project_id)}</span>{/if}
-              </td>
-              <td>{printerLabel(note.printer_id)}<br /><span class="pp-muted">{spoolLabel(note.spool_id)}</span></td>
-              <td class="pp-mono">
-                {#each Object.entries(note.params) as [key, value] (key)}<div>{key} = {value}</div>{/each}
-              </td>
-              <td class="lab__text">{note.result}</td>
-              <td aria-label={note.rating ? `${note.rating}/5` : undefined}>{note.rating ? '★'.repeat(note.rating) : '—'}</td>
-              <td class="lab__row-actions">
-                <Button onclick={() => editNote(note)}>{t('lab.edit')}</Button>
-                <Button onclick={() => (pendingRemove = { kind: 'note', id: note.id, name: note.title })}>
-                  {t('lab.remove')}
-                </Button>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    {#if tab === 'notes'}
+      <form
+        class="lab-panel quick"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void saveQuick();
+        }}
+      >
+        <textarea
+          class="lab-input lab-input--quiet"
+          rows="2"
+          maxlength="20000"
+          bind:value={quick}
+          placeholder={t('lab.quick.placeholder')}
+          aria-label={t('lab.quick.placeholder')}
+          onkeydown={(event) => {
+            if (event.key === 'Enter' && event.ctrlKey) void saveQuick();
+          }}
+        ></textarea>
+        <Button variant="solid" type="submit" disabled={busy || quick.trim() === ''}>{t('lab.quick.save')}</Button>
+      </form>
+    {:else if compared.length > 0}
+      <section class="lab-panel" aria-label={t('lab.compare')}>
+        <div class="lab-panel__head">
+          <h2>{t('lab.compare')}</h2>
+          <Button onclick={() => (picked = [])}>{t('lab.compare.clear')}</Button>
+        </div>
+        {#if compared.length < 2}
+          <p class="lab-hint">{t('lab.compare.hint')}</p>
+        {:else}
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr><td></td>{#each compared as note (note.id)}<th scope="col">{note.title}</th>{/each}</tr>
+              </thead>
+              <tbody>
+                {#each compare(compared) as row (row.key)}
+                  <tr class:differs={row.differs}>
+                    <th scope="row">{row.key}</th>
+                    {#each row.values as value, index (index)}<td>{value || t('lab.none')}</td>{/each}
+                  </tr>
+                {/each}
+                <tr>
+                  <th scope="row">{t('lab.field.result')}</th>
+                  {#each compared as note (note.id)}<td class="result">{note.result || t('lab.none')}</td>{/each}
+                </tr>
+                <tr>
+                  <th scope="row">{t('lab.field.rating')}</th>
+                  {#each compared as note (note.id)}<td>{note.rating ? `${note.rating} / 5` : t('lab.none')}</td>{/each}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </section>
+    {/if}
+
+    {#if shownNotes.length > 0}
+      <div class="notes">
+        {#each shownNotes as note (note.id)}
+          <NoteCard {note} context={context(note)} onopen={() => (editing = note)}>
+            {#if note.kind === 'experiment'}
+              <label class="pick" title={picked.length >= 3 && !picked.includes(note.id) ? t('lab.compare.full') : undefined}>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(note.id)}
+                  disabled={picked.length >= 3 && !picked.includes(note.id)}
+                  onchange={() => togglePick(note.id)}
+                />{t('lab.compare.pick')}</label
+              >
+            {/if}
+          </NoteCard>
+        {/each}
+      </div>
+    {:else if loaded && needle !== ''}
+      <p class="lab-hint">{t('lab.empty.filtered')}</p>
+    {:else if loaded && tab === 'notes'}
+      <p class="lab-hint">{t('lab.empty.notes')}</p>
+    {:else if loaded}
+      <div class="lab-panel empty">
+        <div class="empty__art"><LabImage projectId="" path="" seed="Pressure advance" /></div>
+        <div>
+          <h2>{t('lab.empty.experiments')}</h2>
+          <p class="lab-hint">{t('lab.empty.experiments.hint')}</p>
+          <Button variant="solid" onclick={() => (editing = blankNote('experiment'))}>{t('lab.new.experiment')}</Button>
+        </div>
+      </div>
+    {/if}
   {/if}
 </div>
 
-{#if pendingRemove}
-  <ConfirmDialog
-    title={t('lab.removeTitle', { name: pendingRemove.name })}
-    message={t(pendingRemove.kind === 'project' ? 'lab.removeProjectHint' : 'lab.removeNoteHint')}
-    confirmLabel={t('lab.remove')}
-    onconfirm={() => void confirmRemove()}
-    oncancel={() => (pendingRemove = null)}
-  />
+{#if editing}
+  <NoteDialog note={editing} {projects} {spools} onclose={() => (editing = null)} onsaved={() => void loadNotes()} />
+{/if}
+
+{#if creating}
+  <dialog class="lab-dialog" aria-labelledby="create-title" {@attach (node) => node.showModal()} onclose={() => (creating = null)}>
+    <form onsubmit={create}>
+      <h2 id="create-title">{t('lab.new.project')}</h2>
+      <label class="lab-field"
+        >{t('lab.field.name')}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="lab-input" bind:value={creating.name} maxlength="200" required autofocus placeholder={t('lab.create.name')} />
+      </label>
+      <div class="lab-field">
+        {t('lab.folder')}
+        <FolderField value={creating.folder} onchange={(value) => creating && (creating.folder = value)} />
+        <span class="lab-hint">{t('lab.create.hint')}</span>
+      </div>
+      {#if error}<p class="lab-error" role="alert">{error}</p>{/if}
+      <div class="lab-row end">
+        <Button onclick={() => (creating = null)}>{t('lab.cancel')}</Button>
+        <Button variant="solid" type="submit" disabled={busy}>{t('lab.create')}</Button>
+      </div>
+    </form>
+  </dialog>
 {/if}
 
 <style>
-  .lab {
-    display: flex;
-    flex-direction: column;
-    gap: var(--pp-space-4, 16px);
-  }
-
-  .lab__bar,
-  .lab__chips,
-  .lab__actions {
+  .bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
     align-items: center;
+    gap: var(--pp-space-3);
   }
 
-  .lab__tabs {
+  .search {
+    flex: 1 1 220px;
+  }
+
+  .status {
+    width: auto;
+  }
+
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: var(--pp-space-5);
+  }
+
+  .project {
+    position: relative;
     display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius);
+    border-radius: var(--pp-radius-lg);
+    background: var(--pp-surface);
+    transition: border-color 180ms var(--pp-ease);
+  }
+
+  .project:hover {
+    border-color: var(--pp-line-strong);
+  }
+
+  .cover {
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border-bottom: 1px solid var(--pp-line);
+  }
+
+  .cover > :global(*) {
+    transition: transform 500ms var(--pp-ease);
+  }
+
+  .project:hover .cover > :global(*) {
+    transform: scale(1.03);
+  }
+
+  .body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    padding: var(--pp-space-4) var(--pp-space-5);
+  }
+
+  h2 {
+    font-size: 19px;
+    overflow-wrap: anywhere;
+  }
+
+  .project a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .about {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--pp-ink-soft);
+    font-size: 14px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .project footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+    margin-top: auto;
+  }
+
+  .folder {
+    position: relative;
+    z-index: 1;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--pp-line-strong);
+    color: var(--pp-ink);
+  }
+
+  .empty {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--pp-space-7);
+    padding: 0;
     overflow: hidden;
   }
 
-  .lab__tab {
-    padding: 8px 14px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
+  .empty__art {
+    height: 320px;
   }
 
-  .lab__tab[aria-selected='true'] {
-    background: var(--pp-accent);
-    color: var(--pp-accent-ink);
-  }
-
-  .lab__chip {
-    cursor: pointer;
-  }
-
-  .lab__chip[aria-pressed='true'] {
-    border-color: var(--pp-accent);
-    color: var(--pp-accent);
-  }
-
-  .lab__search,
-  .lab__form input:not([type='checkbox']),
-  .lab__form select,
-  .lab__form textarea {
-    padding: 8px 10px;
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius);
-    background: var(--pp-surface-2);
-    color: inherit;
-    font: inherit;
-  }
-
-  .lab__search {
-    flex: 1;
-    min-width: 160px;
-  }
-
-  .lab__form,
-  .lab__empty {
-    padding: var(--pp-space-6);
-    border: 1px dashed var(--pp-line-strong);
-    border-radius: var(--pp-radius);
-    text-align: center;
-  }
-
-  .lab__card,
-  .lab__empty {
-    animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
-  }
-
-  .lab__card {
-    background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius-lg);
-    padding: 16px;
-  }
-
-  .lab__form {
+  .empty > :last-child {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 12px;
+    justify-items: start;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-5);
   }
 
-  .lab__form label,
-  .lab__form fieldset {
+  .quick {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
+    align-items: flex-end;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-3);
   }
 
-  .lab__form fieldset {
-    margin: 0;
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius);
-  }
-
-  .lab__form .wide {
-    grid-column: 1 / -1;
-  }
-
-  .lab__spools {
+  .notes {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 6px;
-    max-height: 200px;
-    overflow: auto;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: var(--pp-space-4);
   }
 
-  .lab__form .lab__check {
-    flex-direction: row;
+  .pick {
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
-  }
-
-  .lab__swatch {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    border: 1px solid var(--pp-line);
-    flex: none;
-  }
-
-  .lab__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 12px;
-  }
-
-  .lab__card {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .lab__card p {
-    margin: 0;
-  }
-
-  .lab__card-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    align-items: baseline;
-  }
-
-  .lab__card-head h2 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .lab__text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .lab__totals {
-    font-weight: 600;
-  }
-
-  .lab__list {
-    margin: 0;
-    padding-left: 18px;
+    gap: 6px;
     font-size: 13px;
-    overflow-wrap: anywhere;
   }
 
-  .lab__table-wrap {
+  .end {
+    justify-content: flex-end;
+  }
+
+  .scroll {
     overflow-x: auto;
-    background: var(--pp-surface);
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius-lg);
   }
 
-  .lab__table {
+  table {
     width: 100%;
     border-collapse: collapse;
     font-size: 14px;
   }
 
-  .lab__table th,
-  .lab__table td {
-    padding: 10px 12px;
+  table :is(th, td) {
+    padding: 9px 12px;
     border-bottom: 1px solid var(--pp-line);
     text-align: left;
     vertical-align: top;
+    font-variant-numeric: tabular-nums;
   }
 
-  .lab__row-actions {
-    white-space: nowrap;
+  tbody th {
+    width: 220px;
+    color: var(--pp-ink-soft);
+    font-weight: 400;
   }
 
-  .lab__error {
-    margin: 0;
-    color: var(--pp-danger);
+  .differs td {
+    background: var(--pp-accent-soft);
+    font-weight: 600;
+  }
+
+  .result {
+    white-space: pre-wrap;
+  }
+
+  @media (max-width: 760px) {
+    .empty {
+      grid-template-columns: 1fr;
+    }
+
+    .empty__art {
+      height: 180px;
+    }
   }
 </style>

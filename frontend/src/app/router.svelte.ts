@@ -5,6 +5,7 @@ import { flushSync } from 'svelte';
 import {
   DEFAULT_ROUTE,
   parseHash,
+  parseLabProjectId,
   parsePrinterId,
   parseSettingsTab,
   printerHref,
@@ -16,6 +17,8 @@ export const routerState = $state({
   route: 'dashboard' as RouteId,
   /** Идентификатор открытого принтера, если маршрут — рабочее место. */
   printerId: null as string | null,
+  /** Открытый проект лаборатории; `null` — галерея. */
+  labProjectId: null as string | null,
   /** Открытая вкладка настроек. */
   settingsTab: 'appearance' as SettingsTab,
 });
@@ -27,6 +30,7 @@ export function initRouter(): () => void {
   const sync = () => {
     routerState.route = parseHash(window.location.hash);
     routerState.printerId = parsePrinterId(window.location.hash);
+    routerState.labProjectId = parseLabProjectId(window.location.hash);
     routerState.settingsTab = parseSettingsTab(window.location.hash);
   };
 
@@ -52,6 +56,7 @@ export function navigate(route: RouteId, printerId?: string): void {
 export function withViewTransition(update: () => void, doc: Document = document): void {
   const reduced =
     doc.documentElement.dataset.motion === 'reduced' ||
+    doc.documentElement.dataset.off?.split(' ').includes('transitions') ||
     (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   if (reduced || typeof doc.startViewTransition !== 'function') {
     update();

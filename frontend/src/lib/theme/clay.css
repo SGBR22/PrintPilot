@@ -81,9 +81,9 @@
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.7), 0 8px 18px -10px rgba(31, 60, 50, 0.35);
 }
 
-[data-palette='clay'] ::selection {
-  background: var(--pp-accent-soft);
-  color: var(--pp-ink);
+[data-palette='clay'] {
+  --pp-selection: var(--pp-accent-soft);
+  --pp-selection-ink: var(--pp-ink);
 }
 
 [data-palette='clay'] :focus-visible {

@@ -83,11 +83,6 @@
   box-shadow: 4px 4px 0 var(--pp-brutal-shadow);
 }
 
-[data-palette='concrete'] ::selection {
-  background: var(--pp-accent);
-  color: var(--pp-accent-ink);
-}
-
 [data-palette='concrete'] :focus-visible {
   outline: 3px solid var(--pp-accent);
   outline-offset: 2px;

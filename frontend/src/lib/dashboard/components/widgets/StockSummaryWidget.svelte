@@ -229,7 +229,8 @@
   .stock__chart {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    /* Один материал — столбик на сетке, а не сплошная плита во весь виджет. */
+    grid-auto-columns: minmax(0, 88px);
     gap: var(--pp-space-3);
     align-items: end;
     flex: 1 1 auto;

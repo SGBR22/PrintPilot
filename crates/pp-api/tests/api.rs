@@ -54,6 +54,7 @@ async fn harness() -> Harness {
         SystemService::new(pool.clone(), descriptor),
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
+        pp_service::HistoryService::new(pool.clone()),
         TOKEN,
         shutdown.clone(),
     );
@@ -967,6 +968,55 @@ async fn lab_project_totals_follow_linked_spools() {
 }
 
 #[tokio::test]
+async fn lab_project_folder_is_listed_and_guarded() {
+    let harness = harness().await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("схема.png"), "png").expect("file");
+    let body = serde_json::json!({
+        "name": "Лампа",
+        "details": { "folder": dir.path(), "steps": [{ "text": "Впаять втулки" }] },
+    })
+    .to_string();
+    let send_json = |method, path: String, body: Option<String>| {
+        let app = harness.app.clone();
+        async move { send(&app, request(method, &path, body.as_deref(), Some(TOKEN))).await }
+    };
+    let (status, project) =
+        send_json(Method::POST, "/api/v1/lab/projects".into(), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let url = format!(
+        "/api/v1/lab/projects/{}",
+        project["id"].as_str().expect("id")
+    );
+
+    let (_, files) = send_json(Method::GET, format!("{url}/files"), None).await;
+    assert_eq!(files["files"][0]["path"], "схема.png");
+    assert_eq!(files["files"][0]["kind"], "image");
+    for path in ["../x.png", "нет.png"] {
+        let (status, _) = send_json(
+            Method::POST,
+            format!("{url}/open"),
+            Some(serde_json::json!({ "path": path }).to_string()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+    }
+
+    // Запрос без содержания (помощник, прежний клиент) его не стирает.
+    let (_, edited) = send_json(
+        Method::PATCH,
+        url.clone(),
+        Some(r#"{"name": "Лампа 2"}"#.into()),
+    )
+    .await;
+    assert_eq!(edited["details"], project["details"]);
+
+    drop(dir);
+    let (status, gone) = send_json(Method::GET, format!("{url}/files"), None).await;
+    assert_eq!((status, &gone["exists"]), (StatusCode::OK, &false.into()));
+}
+
+#[tokio::test]
 async fn lab_notes_survive_spool_removal_and_are_searchable() {
     let harness = harness().await;
     let (_, spool) = create_spool(&harness.app, SPOOL_BODY).await;
@@ -1014,4 +1064,33 @@ async fn lab_notes_survive_spool_removal_and_are_searchable() {
     .await;
     assert_eq!(notes[0]["spool_id"], Value::Null);
     assert_eq!(notes[0]["rating"], 4);
+}
+
+#[tokio::test]
+async fn bridge_and_history_files_are_guarded() {
+    let harness = harness().await;
+    for (method, path) in [
+        (Method::GET, "/api/v1/bridge"),
+        (Method::GET, "/api/v1/history/unknown/preview"),
+        (
+            Method::POST,
+            "/api/v1/history/..%2F..%2Fstudio.sqlite3/export",
+        ),
+    ] {
+        let (status, _) = send(&harness.app, request(method.clone(), path, None, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+        let (status, body) = send(
+            &harness.app,
+            request(method.clone(), path, None, Some(TOKEN)),
+        )
+        .await;
+        assert!(
+            status.is_client_error() || status.is_server_error(),
+            "{path}"
+        );
+        assert!(body["error"]["code"].is_string(), "{path}");
+        if path.contains("history") {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
 }

@@ -1,0 +1,236 @@
+/* Лаборатория: общие поля и карточки. Поле выглядит текстом, пока его не трогают. */
+
+.lab-panel {
+  min-width: 0;
+  padding: var(--pp-space-5);
+  border: 1px solid var(--pp-line);
+  border-radius: var(--pp-radius-lg);
+  background: var(--pp-surface);
+}
+
+.lab-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pp-space-3);
+  margin-bottom: var(--pp-space-4);
+}
+
+.lab-panel__head h2 {
+  font-size: 18px;
+}
+
+.lab-panel__head > :last-child:not(h2) {
+  margin-left: auto;
+}
+
+.lab-hint {
+  color: var(--pp-ink-muted);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+
+.lab-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--pp-ink-soft);
+  font-size: 13px;
+}
+
+.lab-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: var(--pp-radius-control);
+  background: var(--pp-surface-opaque, var(--pp-surface));
+  color: var(--pp-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Сильное скругление темы срезало бы первую букву многострочного текста. */
+textarea.lab-input {
+  display: block;
+  border-radius: min(var(--pp-radius-control), 12px);
+  resize: vertical;
+  field-sizing: content;
+}
+
+.lab-input::placeholder {
+  color: var(--pp-ink-muted);
+  opacity: 1;
+}
+
+.lab-input.lab-input--quiet {
+  resize: none;
+  border-color: transparent;
+  background: transparent;
+  transition:
+    border-color 140ms var(--pp-ease),
+    background-color 140ms var(--pp-ease);
+}
+
+.lab-input--quiet:hover {
+  border-color: var(--pp-line);
+}
+
+.lab-input--quiet:focus {
+  border-color: var(--pp-line-strong);
+  background: var(--pp-surface-opaque, var(--pp-surface));
+}
+
+.lab-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--pp-radius-control);
+  color: var(--pp-ink-muted);
+  transition:
+    color 140ms var(--pp-ease),
+    background-color 140ms var(--pp-ease);
+}
+
+.lab-icon:hover:not(:disabled) {
+  background: var(--pp-surface-2);
+  color: var(--pp-ink);
+}
+
+.lab-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.lab-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lab-tags span {
+  padding: 2px 8px;
+  border: 1px solid var(--pp-line);
+  border-radius: 99px;
+  color: var(--pp-ink-soft);
+  font-size: 12px;
+}
+
+.lab-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.lab-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--pp-ink-muted);
+}
+
+.lab-status[data-status='active']::before {
+  border-color: var(--pp-accent);
+  background: var(--pp-accent);
+}
+
+.lab-status[data-status='done']::before {
+  border-color: var(--pp-ink);
+  background: var(--pp-ink);
+}
+
+.lab-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--pp-radius-control);
+  background: var(--pp-surface);
+}
+
+.lab-tabs button {
+  padding: 7px 14px;
+  border-radius: calc(var(--pp-radius-control) - 2px);
+  color: var(--pp-ink-soft);
+  font-size: 13px;
+}
+
+.lab-tabs button:hover {
+  color: var(--pp-ink);
+}
+
+.lab-tabs button:is([aria-selected='true'], [aria-checked='true']) {
+  background: var(--pp-surface-inverse);
+  color: var(--pp-ink-inverse);
+}
+
+.lab-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: var(--pp-radius-lg);
+  background: var(--pp-surface-opaque, var(--pp-surface));
+  color: var(--pp-ink);
+  box-shadow: var(--pp-shadow-hover);
+}
+
+.lab-dialog::backdrop {
+  background: rgba(10, 10, 10, 0.6);
+}
+
+.lab-dialog form {
+  display: grid;
+  gap: var(--pp-space-4);
+  padding: var(--pp-space-6);
+}
+
+.lab-dialog h2 {
+  font-size: 20px;
+}
+
+.lab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pp-space-3);
+}
+
+.lab-row > .lab-input {
+  flex: 1;
+  width: auto;
+}
+
+.lab-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--pp-space-4);
+}
+
+.lab-error {
+  color: var(--pp-danger-ink);
+  font-size: 14px;
+}
+
+.lab-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 50%;
+}
+
+.lab-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

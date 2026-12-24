@@ -54,9 +54,9 @@
 }
 
 /* Выделение текста — карандашом акцента. */
-[data-palette='blueprint'] ::selection {
-  background: var(--pp-accent-soft);
-  color: var(--pp-ink);
+[data-palette='blueprint'] {
+  --pp-selection: var(--pp-accent-soft);
+  --pp-selection-ink: var(--pp-ink);
 }
 
 /* Фокус — пунктирная рамка, как выносная линия. */

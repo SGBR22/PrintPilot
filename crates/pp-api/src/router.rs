@@ -82,6 +82,7 @@ pub fn router(state: ApiState) -> Router {
             "/printers/{id}/reconnect",
             post(routes::printers::reconnect),
         )
+        .route("/printers/ams/changes", get(routes::ams::changes))
         .route(
             "/printers/{id}/ams/import",
             get(routes::ams::import_plan).post(routes::ams::import_confirm),
@@ -122,6 +123,13 @@ pub fn router(state: ApiState) -> Router {
             post(routes::assistant::feedback).delete(routes::assistant::forget_episode),
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
+        .route("/history", get(routes::history::list))
+        .route("/history/{id}/preview", get(routes::history::preview))
+        .route("/history/{id}/export", post(routes::history::export))
+        .route(
+            "/bridge",
+            get(routes::bridge::read).put(routes::bridge::select),
+        )
         .route(
             "/lab/projects",
             get(routes::lab::projects).post(routes::lab::create_project),
@@ -130,6 +138,9 @@ pub fn router(state: ApiState) -> Router {
             "/lab/projects/{id}",
             patch(routes::lab::update_project).delete(routes::lab::remove_project),
         )
+        .route("/lab/projects/{id}/files", get(routes::lab::files))
+        .route("/lab/projects/{id}/image", get(routes::lab::image))
+        .route("/lab/projects/{id}/open", post(routes::lab::open))
         .route(
             "/lab/notes",
             get(routes::lab::notes).post(routes::lab::create_note),

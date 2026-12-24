@@ -17,7 +17,7 @@
 {#if printers.length === 0}
   <p class="empty">{t('overview.no_printers')} <a href="#/printers">{t('overview.add_printer')}</a></p>
 {:else}
-  <ul class="cards" bind:this={list}>
+  <ul class="cards" class:is-roomy={printers.length <= 4} bind:this={list}>
     {#each view.shown as snapshot (snapshot.printer.id)}
       {@const status = fleetStatus(snapshot)}
       {@const tm = snapshot.telemetry}
@@ -30,6 +30,7 @@
           <span class="card__state">
             {status === 'offline' ? t('overview.status.offline') : stateLabel(tm.state)}
           </span>
+          {#if status !== 'offline' && tm.job}<span class="card__job" title={tm.job}>{tm.job}</span>{/if}
           {#if status === 'printing'}
             <span class="bar" aria-hidden="true"><i style="width: {tm.progress_percent ?? 0}%"></i></span>
             <span class="card__meta">{percent(tm.progress_percent)} · {duration(tm.remaining_minutes)}</span>
@@ -51,8 +52,9 @@
   .cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    grid-auto-rows: min-content;
-    align-content: start;
+    /* Свободная высота достаётся карточкам, а не пустоте под ними. */
+    grid-auto-rows: minmax(min-content, 1fr);
+    container-type: size;
     gap: var(--pp-space-2);
     height: 100%;
     min-height: 0;
@@ -65,6 +67,7 @@
   .card {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 4px;
     height: 100%;
     padding: 8px 10px;
@@ -80,6 +83,44 @@
   .card:hover {
     border-color: var(--pp-accent);
     transform: translateY(var(--pp-hover-lift, 0));
+  }
+
+  .card__job {
+    display: none;
+    overflow: hidden;
+    color: var(--pp-ink-soft);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .is-roomy {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+
+  /* Правила ниже сильнее базовых: у них на класс больше. */
+  @container (min-height: 190px) {
+    .is-roomy .card {
+      gap: 8px;
+      padding: var(--pp-space-4);
+    }
+
+    .is-roomy .card__job {
+      display: block;
+    }
+
+    .is-roomy .card__name {
+      font-size: 22px;
+    }
+
+    .is-roomy .card__state {
+      font-size: 15px;
+      margin-bottom: 6px;
+    }
+
+    .is-roomy .card__meta {
+      font-size: 13px;
+    }
   }
 
   .card__head {

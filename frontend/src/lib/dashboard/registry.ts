@@ -38,6 +38,7 @@ const CODES: Record<WidgetKind, string> = {
   active_jobs: 'JOBS',
   filament_usage: 'USAGE',
   attention: 'ALERT',
+  print_history: 'HISTORY',
   printer_job: 'PJOB',
   printer_temperatures: 'PTEMP',
   printer_ams: 'PAMS',

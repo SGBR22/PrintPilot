@@ -44,13 +44,8 @@
 
 <style>
   .pending {
-    position: fixed;
-    right: 24px;
-    bottom: 24px;
-    z-index: 60;
     display: grid;
     gap: 10px;
-    width: min(360px, calc(100vw - 48px));
   }
 
   .item {

@@ -87,6 +87,9 @@ pub struct FanState {
     pub percent: Option<u8>,
     /// Можно ли управлять вентилятором вручную.
     pub controllable: bool,
+    /// Пин без ШИМ: только включить или выключить.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switch_only: bool,
 }
 
 /// Узел подсветки, о котором сообщает принтер.
@@ -96,6 +99,22 @@ pub struct LightState {
     pub node: String,
     /// Режим: `on`, `off`, `flashing` и т. п.
     pub mode: String,
+    /// Яркость, %; `None`, если принтер умеет только включать и выключать.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+}
+
+/// Прочий `output_pin` Klipper: не вентилятор и не подсветка.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputState {
+    /// Полное имя объекта для команды.
+    pub id: String,
+    /// Имя для интерфейса.
+    pub name: String,
+    /// Текущее значение, %.
+    pub percent: u8,
+    /// Есть ШИМ: можно задать промежуточное значение.
+    pub pwm: bool,
 }
 
 /// Один температурный датчик: факт и цель.
@@ -206,7 +225,7 @@ impl PrinterConnection {
 }
 
 /// Состояние транспортного соединения.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
     Connecting,
@@ -228,6 +247,9 @@ pub struct AmsTray {
     pub remaining_percent: Option<u8>,
     /// Выбрана ли катушка для следующей печати.
     pub active: bool,
+    /// Метка RFID катушки Bambu; у чужих катушек её нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
 }
 
 /// Юнит автоматической подачи материала (AMS).
@@ -248,6 +270,48 @@ pub struct AmsUnit {
 pub struct AmsState {
     /// Юниты AMS.
     pub units: Vec<AmsUnit>,
+    /// Слоты (юнит, номер), про которые принтер прямо сказал, что они пусты.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empty_slots: Vec<(u8, u8)>,
+}
+
+/// Сведения о задании для истории печати; наружу не отдаются.
+///
+/// Это последние присланные принтером значения: прошивка шлёт только
+/// изменения, поэтому после конца печати они не стираются.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrintTask {
+    /// Название (`subtask_name`).
+    pub name: Option<String>,
+    /// Номер задания; у печати по локальной сети его нет.
+    pub id: Option<String>,
+    /// Файл на принтере (`gcode_file`).
+    pub file: Option<String>,
+    /// Номер пластины, если прошивка сообщает его отдельно.
+    pub plate_index: Option<u32>,
+    /// Начало печати по часам принтера.
+    pub started_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Раскладка из полного отчёта: филамент проекта → слот AMS.
+    pub mapping: Option<Vec<Option<(u8, u8)>>>,
+    /// Раскладка из команды старта; действует только для этой печати.
+    pub start_mapping: Option<Vec<Option<(u8, u8)>>>,
+    /// Печать отменил пользователь.
+    pub cancelled: bool,
+    /// Состояние печати пришло уже в этом соединении, а не осталось от прошлого.
+    pub state_known: bool,
+}
+
+impl PrintTask {
+    /// Номер пластины: из имени файла `plate_2.gcode` или отдельного поля.
+    #[must_use]
+    pub fn plate(&self) -> Option<u32> {
+        self.file
+            .as_deref()
+            .and_then(|file| file.rsplit_once("plate_"))
+            .and_then(|(_, rest)| rest.strip_suffix(".gcode")?.parse().ok())
+            .or(self.plate_index)
+            .filter(|plate| *plate > 0)
+    }
 }
 
 /// Параметры, которые принтер отдаёт в телеметрии.
@@ -297,12 +361,18 @@ pub struct Telemetry {
     /// Узлы подсветки, о которых сообщил принтер.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lights: Vec<LightState>,
+    /// Прочие управляемые выходы прошивки.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<OutputState>,
     /// Все температурные датчики: факт и цель.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensors: Vec<SensorReading>,
     /// AMS присутствует только у части моделей и прошивок.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ams: Option<AmsState>,
+    /// Задание для истории печати.
+    #[serde(skip)]
+    pub task: PrintTask,
 }
 
 /// Что умеет конкретный принтер при текущем состоянии прошивки.
@@ -430,6 +500,14 @@ pub enum PrinterCommand {
     SetLight {
         node: String,
         on: bool,
+        /// Яркость, %; без неё подсветка включается полностью.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        percent: Option<u32>,
+    },
+    /// Прочий выход прошивки из отчёта принтера.
+    SetOutput {
+        output: String,
+        percent: u32,
     },
     /// Аварийная остановка: без ожидания очереди обычных команд.
     EmergencyStop,
@@ -520,7 +598,26 @@ impl PrinterCommand {
                 }
                 Ok(())
             }
-            Self::SetLight { node, .. } => validate_identifier("command.node", node),
+            Self::SetLight { node, percent, .. } => {
+                validate_identifier("command.node", node)?;
+                if percent.is_some_and(|percent| !(1..=100).contains(&percent)) {
+                    return Err(invalid(
+                        "command.percent",
+                        "яркость: допустимо 1–100 %".to_owned(),
+                    ));
+                }
+                Ok(())
+            }
+            Self::SetOutput { output, percent } => {
+                validate_identifier("command.output", output)?;
+                if *percent > 100 {
+                    return Err(invalid(
+                        "command.percent",
+                        "выход: допустимо 0–100 %".to_owned(),
+                    ));
+                }
+                Ok(())
+            }
             Self::RunMacro { name } => validate_macro(name),
             Self::AmsLoad {
                 celsius: Some(celsius),
@@ -612,6 +709,7 @@ impl PrinterCommand {
             Self::SetFan { .. } => "set_fan",
             Self::SetFanSpeed { .. } => "set_fan_speed",
             Self::SetLight { .. } => "set_light",
+            Self::SetOutput { .. } => "set_output",
             Self::EmergencyStop => "emergency_stop",
             Self::RunMacro { .. } => "run_macro",
             Self::AmsLoad { .. } => "ams_load",
@@ -792,7 +890,8 @@ mod tests {
         assert!(
             PrinterCommand::SetLight {
                 node: "chamber_light".into(),
-                on: true
+                on: true,
+                percent: None,
             }
             .validate()
             .is_ok()
@@ -800,7 +899,8 @@ mod tests {
         assert!(
             PrinterCommand::SetLight {
                 node: "bad/node".into(),
-                on: true
+                on: true,
+                percent: None,
             }
             .validate()
             .is_err()

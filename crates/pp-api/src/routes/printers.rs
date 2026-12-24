@@ -24,7 +24,7 @@ fn service(state: &ApiState) -> Result<&PrinterService, ApiError> {
     state.printers.as_ref().ok_or(ApiError::Internal)
 }
 
-fn error(error: PrinterError) -> ApiError {
+pub(crate) fn error(error: PrinterError) -> ApiError {
     match error {
         PrinterError::NotFound => ApiError::NotFoundItem(error.to_string()),
         // Сбой системного хранилища и базы — это сбой ядра, а не ошибка ввода:

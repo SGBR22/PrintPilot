@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
 
   import type { Palette } from '$lib/api/types';
+  import type { Effects } from '$lib/theme/effects';
   import { fleetStatus } from '$lib/dashboard/overview';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
@@ -24,11 +25,11 @@
   import watch from './watch.webm';
   import watchPoster from './watch.webp';
 
-  let { palette, dark }: { palette: Palette; dark: boolean } = $props();
+  let { palette, dark, fx, lite }: { palette: Palette; dark: boolean; fx: Effects; lite: boolean } = $props();
 
   const TICKS = Array.from({ length: 60 }, (_, i) => i);
 
-    let stage: HTMLElement | null = $state(null);
+  let stage: HTMLElement | null = $state(null);
   let now = $state(new Date());
 
   const printing = $derived(printersState.snapshots.some((snapshot) => fleetStatus(snapshot) === 'printing'));
@@ -45,21 +46,28 @@
   /** Живёт ровно столько, сколько холст: другая сцена получает новый. */
   function gl(canvas: HTMLCanvasElement): { destroy: () => void } | void {
     const scene = sceneFor(palette, dark);
-    if (scene) return { destroy: runScene(canvas, scene, { dark: () => dark, busy: () => printing }) };
+    if (scene) return { destroy: runScene(canvas, scene, {
+      dark: () => dark,
+      busy: () => printing,
+      motion: () => fx.motion,
+      cursor: () => fx.cursor,
+      speed: () => fx.speed / 100,
+      quality: () => (lite ? 'eco' : fx.quality),
+    }) };
   }
 
   // Механизм идёт только в активном окне, во время печати — быстрее.
   function playback(): void {
-    const run = document.hasFocus() && !prefersReducedMotion();
+    const run = fx.motion && document.hasFocus() && !prefersReducedMotion();
     for (const video of stage?.querySelectorAll('video') ?? []) {
-      video.playbackRate = printing ? 1 : 0.5;
+      video.playbackRate = (printing ? 1 : 0.5) * (fx.speed / 100);
       if (run) void video.play().catch(() => {});
       else video.pause();
     }
   }
 
   $effect(() => {
-    void [palette, printing];
+    void [palette, printing, fx.motion, fx.speed, fx.scene];
     playback();
   });
 
@@ -85,15 +93,17 @@
   });
 </script>
 
+{#if fx.scene}
 <div class="stage" bind:this={stage} aria-hidden="true">
   {#if palette === 'caliber'}
     <video class="watch" src={watch} poster={watchPoster} muted loop playsinline preload="auto"></video>
   {:else}
-    {#key `${palette}${dark}`}<canvas use:gl></canvas>{/key}
+    {#key `${palette}${dark}${fx.motion}${lite}${fx.quality}`}<canvas use:gl></canvas>{/key}
   {/if}
 </div>
+{/if}
 
-{#if palette === 'caliber' && !settingsState.values.sidebar_collapsed}
+{#if palette === 'caliber' && fx.extras && !settingsState.values.sidebar_collapsed}
   <svg class="dial" viewBox="-100 -100 200 200" aria-hidden="true">
     <circle class="case" r="97" />
     <circle class="face" r="89" />

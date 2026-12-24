@@ -44,7 +44,7 @@
       const item = node.querySelector('li');
       if (!item) return;
       const gap = Number.parseFloat(getComputedStyle(node).rowGap) || 0;
-      const step = item.getBoundingClientRect().height + gap;
+      const step = item.offsetHeight + gap;
       if (step > 0) fit = Math.max(1, Math.floor((node.clientHeight + gap) / step));
     };
     measure();

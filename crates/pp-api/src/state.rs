@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use pp_service::{
-    AmsSyncService, DashboardService, LabService, SettingsService, SpoolService, SystemService,
+    AmsSyncService, DashboardService, HistoryService, LabService, SettingsService, SpoolService,
+    SystemService,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,8 @@ pub struct ApiState {
     pub ams_sync: AmsSyncService,
     /// Лаборатория: проекты, заметки, эксперименты.
     pub lab: LabService,
+    /// История печати.
+    pub history: HistoryService,
     /// Токен текущей локальной сессии.
     ///
     /// Токен живёт только в памяти процесса и передаётся фронтенду через
@@ -32,6 +35,8 @@ pub struct ApiState {
     pub shutdown: CancellationToken,
     /// Подключения оборудования.
     pub printers: Option<pp_service::printers::PrinterService>,
+    /// Приём печати из Bambu Studio.
+    pub bridge: Option<pp_service::BridgeService>,
     /// Встроенный ИИ-помощник.
     pub assistant: Option<pp_service::assistant::AssistantService>,
     /// Сценарий авторизации Bambu Cloud.
@@ -51,6 +56,7 @@ impl ApiState {
         system: SystemService,
         ams_sync: AmsSyncService,
         lab: LabService,
+        history: HistoryService,
         session_token: impl Into<Arc<str>>,
         shutdown: CancellationToken,
     ) -> Self {
@@ -61,9 +67,11 @@ impl ApiState {
             system,
             ams_sync,
             lab,
+            history,
             session_token: session_token.into(),
             shutdown,
             printers: None,
+            bridge: None,
             assistant: None,
             cloud_login: None,
         }

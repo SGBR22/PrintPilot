@@ -4,6 +4,7 @@ import { DEFAULT_KIND_LIMITS } from '$lib/api/types';
 import type { WidgetInstance, WidgetKind } from '$lib/api/types';
 import {
   columnsForWidth,
+  fillGaps,
   gridMetrics,
   reflowForColumns,
   applyRect,
@@ -275,9 +276,34 @@ describe('reflowForColumns', () => {
 
   it('keeps 12 columns in a laptop window with a breathing cell', () => {
     // Область 1100 px — типичное окно ноутбука за вычетом боковой панели.
-    expect(gridMetrics(1100, 12)).toEqual({ columns: 12, cell: 80 });
-    expect(gridMetrics(1400, 12)).toEqual({ columns: 12, cell: 105 });
-    expect(gridMetrics(3000, 12)).toEqual({ columns: 12, cell: 112 });
-    expect(gridMetrics(1000, 12)).toEqual({ columns: 9, cell: 96 });
+    expect(gridMetrics(1100, 12)).toEqual({ columns: 12, cell: 80, row: 80 });
+    expect(gridMetrics(1400, 12)).toEqual({ columns: 12, cell: 105, row: 80 });
+    expect(gridMetrics(1842, 12)).toEqual({ columns: 12, cell: 142, row: 92 });
+    expect(gridMetrics(5000, 12)).toEqual({ columns: 12, cell: 200, row: 92 });
+    expect(gridMetrics(1000, 12)).toEqual({ columns: 9, cell: 96, row: 80 });
+  });
+
+  it('closes gaps for display without overlaps and within limits', () => {
+    const w = (id: string, column: number, row: number, width: number, height: number, hidden = false) =>
+      ({ id, column, row, width, height, hidden });
+    const free = { minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 6 };
+    const area = (list: { width: number; height: number }[]) => list.reduce((sum, item) => sum + item.width * item.height, 0);
+    const overlaps = (list: ReturnType<typeof w>[]) =>
+      list.some((a, i) => list.some((b, j) => j > i && rectsIntersect(a, b)));
+
+    // Просвет в две ячейки между тремя карточками: сосед уступает ряд, и доска закрыта целиком.
+    const source = [w('fleet', 0, 0, 6, 4), w('jobs', 6, 0, 6, 3), w('alerts', 8, 3, 4, 3), w('a', 0, 4, 4, 2), w('b', 4, 4, 4, 2)];
+    const out = fillGaps(source, 12, () => free);
+    expect(overlaps(out)).toBe(false);
+    expect(area(out)).toBe(12 * 6);
+    expect(source[0]).toMatchObject({ width: 6, height: 4 });
+
+    // Закреплённый размер не меняется, скрытый виджет места не занимает.
+    const fixed = fillGaps([w('ams', 0, 0, 5, 3), w('x', 5, 0, 4, 2), w('h', 5, 2, 4, 2, true)], 12, (item) =>
+      item.id === 'ams' ? { minWidth: 5, minHeight: 3, maxWidth: 5, maxHeight: 3 } : free,
+    );
+    expect(fixed[0]).toMatchObject({ width: 5, height: 3 });
+    expect(fixed[1]).toMatchObject({ column: 5, width: 7, height: 3 });
+    expect(fixed[2]).toMatchObject({ width: 4, height: 2 });
   });
 });

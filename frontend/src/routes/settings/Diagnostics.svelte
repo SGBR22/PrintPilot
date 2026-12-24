@@ -216,6 +216,7 @@
   }
 
   .rows > div:last-child {
+    padding-bottom: 0;
     border-bottom: 0;
   }
 
@@ -241,7 +242,7 @@
     grid-template-columns: 150px 132px 1fr;
     gap: var(--pp-space-3);
     align-items: baseline;
-    padding: var(--pp-space-2) 0;
+    padding: 9px 0 7px;
     border-bottom: 1px solid var(--pp-line);
     font-size: var(--pp-text-small);
   }

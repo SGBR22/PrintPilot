@@ -57,7 +57,7 @@
       compact = true;
       return tick().then(() => {
         if (!list || list.scrollHeight <= list.clientHeight + 1) return;
-        const row = list.querySelector('.fan')?.getBoundingClientRect().height ?? 30;
+        const row = list.querySelector<HTMLElement>('.fan')?.offsetHeight ?? 30;
         const gap = 6;
         // Строка «ещё K» ниже карточки, под неё оставляется место.
         visible = Math.max(1, Math.floor((list.clientHeight - 18 + gap) / (row + gap)));
@@ -125,7 +125,7 @@
           type="range"
           min="0"
           max="100"
-          step="5"
+          step={fan.switch_only ? 100 : 5}
           {value}
           style:--fill="{value}%"
           disabled={locked}
@@ -137,7 +137,7 @@
 
         {#if fan.controllable && !compact}
           <div class="fan__presets" role="group" aria-label={t('printers.fans_presets', { fan: fanLabel(fan) })}>
-            {#each FAN_PRESETS as preset (preset)}
+            {#each fan.switch_only ? [0, 100] : FAN_PRESETS as preset (preset)}
               <button
                 type="button"
                 class:is-active={value === preset}
@@ -162,7 +162,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     grid-auto-rows: min-content;
-    align-content: start;
+    align-content: safe center;
     gap: var(--pp-space-2);
     height: 100%;
     min-height: 0;
@@ -174,7 +174,7 @@
     display: flex;
     flex-direction: column;
     gap: 7px;
-    padding: 9px 10px 10px;
+    padding: 12px 10px 8px;
     border-radius: 10px;
     background: var(--pp-surface-2);
     box-shadow: inset 0 0 0 1px var(--pp-line);
@@ -386,6 +386,11 @@
   }
 
   .empty {
+    display: grid;
+    place-content: center;
+    height: 100%;
+    margin: 0;
+    text-align: center;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
   }

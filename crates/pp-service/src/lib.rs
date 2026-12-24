@@ -5,9 +5,12 @@
 //! ответы — этим занимается `pp-api`.
 
 pub mod assistant;
+pub mod bridge;
 pub mod dashboard_service;
 pub mod error;
+pub mod history;
 pub mod lab;
+pub mod lab_files;
 pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
@@ -37,9 +40,11 @@ pub(crate) async fn record_soft(
 /// Синхронизация AMS со складом катушек.
 pub mod ams_sync;
 
-pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSyncService};
+pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSlotChange, AmsSyncService};
+pub use bridge::{BridgeService, BridgeView};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
+pub use history::{HistoryFilter, HistoryService, HistoryTotals, HistoryView};
 pub use lab::{LabFound, LabService, NoteFilter, ProjectTotals, ProjectView};
 pub use pp_store::{AppEvent, SpoolUsage};
 pub use settings_service::{SettingsService, SettingsView};
@@ -50,6 +55,8 @@ pub use system_service::{DbHealth, HealthReport, SystemDescriptor, SystemReport,
 mod printer_bambu;
 /// Авторизация Bambu Cloud.
 pub mod printer_cloud;
+/// План слайсера из файла задания на карте принтера.
+mod printer_files;
 /// Транспорт Klipper через HTTP API Moonraker.
 mod printer_klipper;
 /// Подключения и регистрации оборудования.

@@ -34,7 +34,6 @@
     display: flex;
     height: 100%;
     background: var(--pp-wallpaper), var(--pp-bg);
-    background-attachment: fixed;
     color: var(--pp-ink);
   }
 

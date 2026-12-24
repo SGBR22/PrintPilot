@@ -4,10 +4,6 @@
  * гасит всё общим правилом в `tokens.css`.
  */
 
-[data-palette='hideout'] .shell {
-  background: none;
-}
-
 /* --- Заголовок --- */
 
 [data-palette='hideout'] :is(.pp-page__title, .pp-workspace__title) {
@@ -30,12 +26,6 @@
 [data-palette='hideout'] :is(.pp-page__subtitle, .pp-workspace__subtitle) {
   color: var(--pp-ink-soft);
   text-shadow: 0 1px 8px var(--pp-bg);
-}
-
-/* Пустые состояния стоят прямо на сцене — им нужна подложка. */
-[data-palette='hideout'] .workspace__content [class*='empty'] {
-  background: var(--pp-hideout-panel);
-  color: var(--pp-ink-soft);
 }
 
 [data-palette='hideout'] :is(.workspace, dialog) button:not([role='switch'], [role='radio']) {
@@ -81,7 +71,7 @@
   background:
     linear-gradient(var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 42px 42px,
     linear-gradient(90deg, var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 42px 42px,
-    var(--pp-hideout-panel);
+    var(--pp-card, var(--pp-surface));
 }
 
 [data-palette='hideout'] :is(.pp-widget__head, .widget__head) {
@@ -99,7 +89,7 @@
   animation: none;
 }
 
-[data-palette='hideout'] .pp-board__cell:not(.is-dragging)::after {
+[data-palette='hideout'] .pp-board:not(.is-searched) .pp-board__cell:not(.is-dragging)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -203,9 +193,4 @@
   100% {
     opacity: 1;
   }
-}
-
-[data-palette='hideout'] ::selection {
-  background: var(--pp-accent);
-  color: var(--pp-accent-ink);
 }

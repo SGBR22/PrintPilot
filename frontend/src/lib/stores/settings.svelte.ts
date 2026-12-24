@@ -10,6 +10,7 @@ import { errorMessage } from '$lib/api/errors';
 import { DEFAULT_SETTINGS } from '$lib/api/types';
 import type { SettingsPatch, SettingsValues } from '$lib/api/types';
 import { setLocale } from '$lib/i18n';
+import { applyEffects } from '$lib/theme/effects';
 import { applyPalette, applyReduceMotion, applyThemePreference } from '$lib/theme/theme';
 import { applyFrame } from '$lib/window/frame.svelte';
 
@@ -28,6 +29,7 @@ export const settingsState = $state({
 export function applyPreferences(values: SettingsValues): void {
   applyThemePreference(values.theme);
   applyPalette(values.palette);
+  applyEffects(values.palette, values.theme_effects);
   void applyFrame(values.palette);
   applyReduceMotion(values.reduce_motion);
   setLocale(values.locale);

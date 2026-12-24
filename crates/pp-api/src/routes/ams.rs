@@ -9,10 +9,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use pp_domain::AmsImportDecision;
 use pp_domain::printers::AmsState;
+use pp_domain::{AmsImportAction, AmsImportDecision};
 use pp_service::printers::PrinterError;
-use pp_service::{AmsImportResultView, AmsImportView};
+use pp_service::{AmsImportResultView, AmsImportView, AmsSlotChange};
 use serde::Deserialize;
 
 use crate::error::ApiError;
@@ -39,6 +39,13 @@ fn ams_snapshot(state: &ApiState, printer_id: &str) -> Result<AmsState, ApiError
     })
 }
 
+/// Слоты всех принтеров с новой катушкой, ждущие ответа.
+pub(crate) async fn changes(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<AmsSlotChange>>, ApiError> {
+    Ok(Json(state.ams_sync.changes().await?))
+}
+
 /// План импорта: предложения по треям с дедупликацией по складу.
 pub(crate) async fn import_plan(
     State(state): State<ApiState>,
@@ -55,7 +62,18 @@ pub(crate) async fn import_confirm(
     payload: Result<Json<ImportRequest>, JsonRejection>,
 ) -> Result<Json<AmsImportResultView>, ApiError> {
     let Json(request) = payload.map_err(|rejection| ApiError::validation(rejection.body_text()))?;
-    let ams = ams_snapshot(&state, &id)?;
+    let ams = match ams_snapshot(&state, &id) {
+        // Чтобы отказаться от предложения, живой принтер не нужен.
+        Err(ApiError::Printer { .. })
+            if request
+                .decisions
+                .iter()
+                .all(|decision| decision.action == AmsImportAction::Skip) =>
+        {
+            AmsState::default()
+        }
+        snapshot => snapshot?,
+    };
     Ok(Json(
         state.ams_sync.confirm(&id, &ams, request.decisions).await?,
     ))

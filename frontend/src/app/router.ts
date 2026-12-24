@@ -4,6 +4,7 @@ export const ROUTES = [
   'dashboard',
   'printers',
   'materials',
+  'history',
   'lab',
   'assistant',
   'settings',
@@ -13,9 +14,12 @@ export const ROUTES = [
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
 
 /** Вкладки настроек в порядке показа. */
-export const SETTINGS_TABS = ['appearance', 'interface', 'updates', 'privacy', 'diagnostics'] as const;
+export const SETTINGS_TABS = ['appearance', 'bambu', 'system'] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+/** Прежние адреса вкладок, которые вошли в «Систему». */
+const SYSTEM_ALIASES: readonly string[] = ['updates', 'privacy', 'diagnostics'];
 
 /** Маршрут по умолчанию при пустом хеше. */
 export const DEFAULT_ROUTE: RouteId = 'dashboard';
@@ -48,26 +52,42 @@ export function parseHash(hash: string): RouteId {
   // Рабочее место принтера — тот же раздел: парк и карточка принтера
   // отличаются только наличием идентификатора.
   if (raw.startsWith('printers/')) return 'printers';
+  if (raw.startsWith('lab/')) return 'lab';
   return (ROUTES as readonly string[]).includes(raw) ? (raw as RouteId) : 'not-found';
+}
+
+/** Идентификатор из адреса `#/{section}/{id}`; иначе `null`. */
+function idAfter(section: string, hash: string): string | null {
+  const [name, id, ...rest] = (hash.replace(/^#\/?/, '').split('?')[0]?.trim() ?? '').split('/');
+  if (name?.toLowerCase() !== section || !id || rest.length > 0) return null;
+  try {
+    const decoded = decodeURIComponent(id);
+    return decoded.length > 0 && decoded.length <= 64 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Идентификатор проекта из адреса `#/lab/{id}`; иначе `null` — галерея. */
+export function parseLabProjectId(hash: string): string | null {
+  return idAfter('lab', hash);
+}
+
+/** Ссылка на проект лаборатории. */
+export function labHref(id: string): string {
+  return `#/lab/${encodeURIComponent(id)}`;
 }
 
 /** Идентификатор принтера из адреса `#/printers/{id}`; иначе `null`. */
 export function parsePrinterId(hash: string): string | null {
-  const raw = hash.replace(/^#\/?/, '').split('?')[0]?.trim() ?? '';
-  const match = /^printers\/([^/]+)$/i.exec(raw);
-  if (!match?.[1]) return null;
-  try {
-    const id = decodeURIComponent(match[1]);
-    return id.length > 0 && id.length <= 64 ? id : null;
-  } catch {
-    return null;
-  }
+  return idAfter('printers', hash);
 }
 
 /** Вкладка из адреса `#/settings/{tab}`; без вкладки или с неизвестной — «Оформление». */
 export function parseSettingsTab(hash: string): SettingsTab {
   const raw = normalize(hash);
   const tab = raw.startsWith('settings/') ? raw.slice('settings/'.length) : '';
+  if (SYSTEM_ALIASES.includes(tab)) return 'system';
   return (SETTINGS_TABS as readonly string[]).includes(tab) ? (tab as SettingsTab) : 'appearance';
 }
 
@@ -78,15 +98,7 @@ export function settingsHref(tab: SettingsTab): string {
 
 /** Идентификатор принтера из адреса `#/ams-import/{id}`; иначе `null`. */
 export function parseAmsImportPrinterId(hash: string): string | null {
-  const raw = hash.replace(/^#\/?/, '').split('?')[0]?.trim() ?? '';
-  const match = /^ams-import\/([^/]+)$/i.exec(raw);
-  if (!match?.[1]) return null;
-  try {
-    const id = decodeURIComponent(match[1]);
-    return id.length > 0 && id.length <= 64 ? id : null;
-  } catch {
-    return null;
-  }
+  return idAfter('ams-import', hash);
 }
 
 /** Ссылка на рабочее место конкретного принтера. */

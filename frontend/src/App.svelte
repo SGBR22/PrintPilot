@@ -7,10 +7,13 @@
   import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { checkForUpdates } from '$lib/stores/updater.svelte';
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
+  import AmsChanges from '$routes/ams-import/AmsChanges.svelte';
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
   import PendingActions from '$routes/assistant/PendingActions.svelte';
+  import History from '$routes/history/History.svelte';
   import Lab from '$routes/lab/Lab.svelte';
+  import LabProject from '$routes/lab/Project.svelte';
   import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
@@ -19,8 +22,21 @@
   import CinemaStage from '$lib/theme/cinema/CinemaStage.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
   import HideoutStage from '$lib/theme/HideoutStage.svelte';
+  import SceneStage from '$lib/theme/SceneStage.svelte';
+  import { CINEMA_PALETTES, resolveEffects } from '$lib/theme/effects';
+  import { liteState, watchSmoothness } from '$lib/theme/lite.svelte';
   import ToonStage from '$lib/theme/ToonStage.svelte';
   import WhatsNewDialog from '$lib/ui/WhatsNewDialog.svelte';
+
+  const palette = $derived(settingsState.values.palette);
+  const fx = $derived(resolveEffects(palette, settingsState.values.theme_effects));
+  const motion = $derived(fx.motion && !liteState.on);
+  const quality = $derived(fx.quality);
+
+  $effect(() => {
+    void palette;
+    return watchSmoothness(quality);
+  });
 
   onMount(() => {
     const stopRouter = initRouter();
@@ -49,11 +65,18 @@
   }}
 />
 
-{#if settingsState.values.palette === 'toon'}<ToonStage />{/if}
-{#if settingsState.values.palette === 'hideout'}<HideoutStage />{/if}
-{#if ['horizon', 'abyss', 'rain', 'polar', 'caliber'].includes(settingsState.values.palette)}
-  <CinemaStage palette={settingsState.values.palette} dark={themeState.resolved === 'dark'} />
+{#if !settingsState.loaded}
+  <!-- До ответа ядра палитра неизвестна: чужая сцена не должна мелькнуть. -->
+{:else if palette === 'toon'}
+  <ToonStage {motion} cursor={fx.cursor} scene={fx.scene} extras={fx.extras} />
+{:else if palette === 'hideout'}
+  <HideoutStage mode={themeState.resolved} {motion} cursor={fx.cursor} scene={fx.scene} extras={fx.extras} />
+{:else if CINEMA_PALETTES.includes(palette)}
+  <CinemaStage {palette} dark={themeState.resolved === 'dark'} {fx} lite={liteState.on} />
+{:else if fx.scene}
+  <SceneStage {palette} mode={themeState.resolved} {fx} lite={liteState.on} />
 {/if}
+{#if fx.scene}<div class="pp-scene-dim" aria-hidden="true"></div>{/if}
 
 <MainLayout>
   {#if routerState.route === 'dashboard'}
@@ -64,8 +87,14 @@
     <AmsImport />
   {:else if routerState.route === 'materials'}
     <Materials />
+  {:else if routerState.route === 'history'}
+    <History />
   {:else if routerState.route === 'lab'}
-    <Lab />
+    {#if routerState.labProjectId}
+      {#key routerState.labProjectId}<LabProject id={routerState.labProjectId} />{/key}
+    {:else}
+      <Lab />
+    {/if}
   {:else if routerState.route === 'assistant'}
     <Assistant />
   {:else if routerState.route === 'settings'}
@@ -75,6 +104,33 @@
   {/if}
 </MainLayout>
 
-{#if routerState.route !== 'assistant'}<PendingActions />{/if}
+<div class="prompts">
+  {#if routerState.route !== 'ams-import'}<AmsChanges />{/if}
+  {#if routerState.route !== 'assistant'}<PendingActions />{/if}
+</div>
 
 <WhatsNewDialog />
+
+<style>
+  .prompts {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 60;
+    display: grid;
+    gap: 10px;
+    width: min(360px, calc(100vw - 48px));
+  }
+
+  /* Карточка в углу не должна закрывать конец страницы: его можно докрутить. */
+  :global(#app:has(.prompts > *)) :global(.workspace__content)::after {
+    content: '';
+    display: block;
+    flex: none;
+    height: 260px;
+  }
+
+  .prompts:empty {
+    display: none;
+  }
+</style>

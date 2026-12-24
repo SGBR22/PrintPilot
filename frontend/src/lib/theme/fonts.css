@@ -1,0 +1,34 @@
+/*
+ * Системные шрифты Windows с поправленной верхней метрикой. В самих файлах
+ * прописные стоят не по центру строки (Segoe UI ниже на 7 % кегля, Bahnschrift
+ * выше на 6 %), и текст в кнопках и строках выглядел сдвинутым.
+ * Верх = низ + высота прописной с запасом на округление мелкого кегля до пикселя.
+ * Там, где шрифта нет, работает следующий в списке.
+ */
+@font-face {
+  font-family: 'PP Segoe';
+  font-weight: 100 500;
+  src: local('Segoe UI Variable Text'), local('Segoe UI');
+  ascent-override: 99%;
+}
+
+@font-face {
+  font-family: 'PP Segoe';
+  font-weight: 501 900;
+  src: local('Segoe UI Variable Text'), local('Segoe UI Semibold');
+  ascent-override: 99%;
+}
+
+@font-face {
+  font-family: 'PP Bahnschrift';
+  font-weight: 300 700;
+  src: local('Bahnschrift');
+  ascent-override: 92%;
+}
+
+@font-face {
+  font-family: 'PP Cascadia';
+  font-weight: 200 700;
+  src: local('Cascadia Mono');
+  ascent-override: 97%;
+}

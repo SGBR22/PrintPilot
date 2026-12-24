@@ -14,9 +14,8 @@
   } from '$lib/stores/updater.svelte';
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
-  import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
+  import BridgePanel from './BridgePanel.svelte';
   import PalettePicker from '$lib/ui/PalettePicker.svelte';
-  import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
 
@@ -24,10 +23,8 @@
 
   const TAB_KEYS = {
     appearance: 'settings.tab.appearance',
-    interface: 'settings.tab.interface',
-    updates: 'settings.tab.updates',
-    privacy: 'settings.tab.privacy',
-    diagnostics: 'settings.tab.diagnostics',
+    bambu: 'settings.tab.bambu',
+    system: 'settings.tab.system',
   } as const satisfies Record<SettingsTab, TranslationKey>;
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
@@ -98,14 +95,6 @@
         });
   }
 
-  function toggleSidebar(): void {
-    void updateSetting('sidebar_collapsed', !settingsState.values.sidebar_collapsed);
-  }
-
-  function toggleMotion(): void {
-    void updateSetting('reduce_motion', !settingsState.values.reduce_motion);
-  }
-
   function toggleTelemetry(): void {
     void updateSetting('telemetry_enabled', !settingsState.values.telemetry_enabled);
   }
@@ -138,8 +127,6 @@
     {/each}
   </nav>
 
-  {#if tab !== 'diagnostics'}
-
   {#if !settingsState.loaded}
     <div class="notice" role="alert">
       <p>{settingsState.error ?? t('settings.offline')}</p>
@@ -152,83 +139,16 @@
     <h2 class="panel__title">{t('settings.appearance')}</h2>
 
     <div class="field field--stack">
-      <div class="field__text">
-        <span class="field__label">{t('palette.label')}</span>
-        <span class="field__hint">{t('settings.palette.hint')}</span>
-      </div>
       <PalettePicker />
     </div>
-
-    <div class="field">
-      <div class="field__text">
-        <span class="field__label">{t('theme.label')}</span>
-        <span class="field__hint">{t('settings.theme.hint')}</span>
-      </div>
-      <ThemeToggle />
-    </div>
-
-    <div class="field">
-      <div class="field__text">
-        <span class="field__label">{t('locale.label')}</span>
-        <span class="field__hint">{t('settings.language.hint')}</span>
-      </div>
-      <LocaleToggle />
-    </div>
   </section>
   {/if}
 
-  {#if tab === 'interface'}
-  <section class="panel pp-enter">
-    <h2 class="panel__title">{t('settings.workspace')}</h2>
+  {#if tab === 'bambu'}<BridgePanel />{/if}
 
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.sidebar')}</span>
-        <span class="field__hint">{t('settings.sidebar.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.sidebar_collapsed}
-        onchange={toggleSidebar}
-      />
-    </label>
-
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.reduceMotion')}</span>
-        <span class="field__hint">{t('settings.reduceMotion.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.reduce_motion}
-        onchange={toggleMotion}
-      />
-    </label>
-  </section>
-  {/if}
-
-  {#if tab === 'privacy'}
-  <section class="panel pp-enter">
-    <h2 class="panel__title">{t('settings.privacy')}</h2>
-
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.telemetry')}</span>
-        <span class="field__hint">{t('settings.telemetry.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.telemetry_enabled}
-        onchange={toggleTelemetry}
-      />
-    </label>
-  </section>
-  {/if}
-
-  {#if tab === 'updates'}
+  {#if tab === 'system'}
+  <div class="system">
+  <div class="system__side">
   <section class="panel pp-enter">
     <h2 class="panel__title">{t('updates.title')}</h2>
 
@@ -348,10 +268,22 @@
 
     <p class="signedNote">{t('updates.signed')}</p>
   </section>
-  {/if}
+  <section class="panel pp-enter">
+    <h2 class="panel__title">{t('settings.privacy')}</h2>
 
-  {:else}
-    <Diagnostics />
+    <label class="field field--toggle">
+      <span class="field__text">
+        <span class="field__label">{t('settings.telemetry')}</span>
+        <span class="field__hint">{t('settings.telemetry.hint')}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={settingsState.values.telemetry_enabled}
+        onchange={toggleTelemetry}
+      />
+    </label>
+  </section>
   <section class="meta">
     <div class="meta__item">
       <span class="pp-label">{t('settings.meta.schema')}</span>
@@ -370,10 +302,34 @@
       {#if settingsState.error && settingsState.status === 'error'}— {settingsState.error}{/if}
     </p>
   </section>
+  </div>
+    <Diagnostics />
+  </div>
   {/if}
 </div>
 
 <style>
+  .system {
+    display: grid;
+    gap: var(--pp-space-5);
+    align-items: start;
+  }
+
+  .system > :global(*) {
+    min-width: 0;
+  }
+
+  .system__side {
+    display: grid;
+    gap: var(--pp-space-5);
+  }
+
+  @media (min-width: 1400px) {
+    .system {
+      grid-template-columns: minmax(420px, 0.8fr) minmax(0, 1.2fr);
+    }
+  }
+
   .tabs {
     display: flex;
     align-items: center;
@@ -382,7 +338,7 @@
   }
 
   .tabs a {
-    padding: var(--pp-space-2) 2px var(--pp-space-2);
+    padding: 9px 2px 7px;
     margin-bottom: -1px;
     border-bottom: 2px solid transparent;
     font-family: var(--pp-label-font);
@@ -409,7 +365,7 @@
     box-shadow: var(--pp-shadow);
     backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
-    background: var(--pp-surface);
+    background: var(--pp-card, var(--pp-surface));
   }
 
   .panel__title {
@@ -455,41 +411,6 @@
   .field__hint {
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
-  }
-
-  input[type='checkbox'] {
-    appearance: none;
-    flex: none;
-    width: 42px;
-    height: 24px;
-    border: 1px solid var(--pp-line-strong);
-    border-radius: 999px;
-    background: var(--pp-surface-2);
-    position: relative;
-    cursor: pointer;
-    transition: background var(--pp-transition), border-color var(--pp-transition);
-  }
-
-  input[type='checkbox']::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--pp-ink);
-    transition: transform var(--pp-motion-base) var(--pp-ease-enter);
-  }
-
-  input[type='checkbox']:checked {
-    background: var(--pp-toggle-on, var(--pp-ink));
-    border-color: var(--pp-toggle-on, var(--pp-ink));
-  }
-
-  input[type='checkbox']:checked::after {
-    transform: translateX(18px);
-    background: var(--pp-toggle-knob-on, var(--pp-ink-inverse));
   }
 
   .meta {

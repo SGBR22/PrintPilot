@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use pp_domain::printers::{
-    CameraMode, FanState, Heater, LightState, PrinterCapabilities, PrinterCommand,
+    CameraMode, FanState, Heater, LightState, OutputState, PrinterCapabilities, PrinterCommand,
     PrinterConnection, PrinterProtocol, SensorReading, Telemetry, TemperatureLimits,
 };
 use pp_store::printers::Registration;
@@ -74,7 +74,9 @@ pub(crate) struct Profile {
     pub fans: Vec<FanObject>,
     /// Подсветка, о которой сообщает прошивка.
     pub lights: Vec<LightObject>,
-    /// Пины `output_pin`, найденные среди вентиляторов и подсветки.
+    /// Прочие `output_pin`: полные имена объектов.
+    pub outputs: Vec<String>,
+    /// Настройки всех найденных `output_pin`.
     pub pins: std::collections::HashMap<String, Pin>,
     /// Все температурные объекты, которые нужно опрашивать.
     pub sensors: Vec<String>,
@@ -184,7 +186,12 @@ pub(crate) async fn discover(
                     white: false,
                 });
             } else if let Some(pin) = name.strip_prefix("output_pin ") {
-                if encode_object(name).is_some() && pin.to_ascii_lowercase().contains("fan") {
+                if encode_object(name).is_none() {
+                    continue;
+                }
+                if !pin.to_ascii_lowercase().contains("fan") {
+                    profile.outputs.push(name.to_owned());
+                } else {
                     profile.fans.push(FanObject {
                         object: name.to_owned(),
                         name: pin.trim().to_owned(),
@@ -270,7 +277,10 @@ fn read_outputs(profile: &mut Profile, settings: &Value) {
         });
     }
     let objects = profile.fans.iter().map(|fan| &fan.object);
-    for object in objects.chain(profile.lights.iter().map(|light| &light.object)) {
+    for object in objects
+        .chain(profile.lights.iter().map(|light| &light.object))
+        .chain(&profile.outputs)
+    {
         if !object.starts_with("output_pin ") {
             continue;
         }
@@ -290,6 +300,23 @@ fn read_outputs(profile: &mut Profile, settings: &Value) {
 /// Имя для команды: Klipper берёт последнее слово секции.
 fn short_name(object: &str) -> &str {
     object.rsplit(' ').next().unwrap_or(object)
+}
+
+/// Значение пина или самый яркий канал ленты, %. Слабое свечение — не ноль.
+fn output_level(status: &Value, object: &str) -> u8 {
+    let Some(state) = status.get(object) else {
+        return 0;
+    };
+    let value = state.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+    let colors = state.get("color_data").and_then(Value::as_array);
+    let level = colors
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_f64)
+        .fold(value, f64::max);
+    (level * 100.0).ceil().clamp(0.0, 100.0) as u8
 }
 
 /// `SET_PIN` на долю от полного значения.
@@ -323,6 +350,7 @@ pub(crate) async fn query(
         .iter()
         .chain(profile.fans.iter().map(|fan| &fan.object))
         .chain(profile.lights.iter().map(|light| &light.object))
+        .chain(&profile.outputs)
     {
         if let Some(encoded) = encode_object(object) {
             if !query.iter().any(|known| known == &encoded) {
@@ -458,6 +486,7 @@ fn parse_status(status: &Value, profile: &Profile) -> Telemetry {
                 .or_else(|| number(&format!("/{}/value", fan.object)))
                 .map(|value| (value * 100.0).round().clamp(0.0, 100.0) as u8),
             controllable: fan.controllable,
+            switch_only: profile.pins.get(&fan.object).is_some_and(|pin| !pin.pwm),
         })
         .collect();
     if !fans.iter().any(|fan| fan.id == "fan") {
@@ -467,6 +496,7 @@ fn parse_status(status: &Value, profile: &Profile) -> Telemetry {
                 name: Some("Part cooling".to_owned()),
                 percent: Some((percent * 100.0).round().clamp(0.0, 100.0) as u8),
                 controllable: true,
+                switch_only: false,
             });
         }
     }
@@ -507,26 +537,29 @@ fn parse_status(status: &Value, profile: &Profile) -> Telemetry {
             .lights
             .iter()
             .map(|light| {
-                let state = status.get(&light.object);
-                let on = state.is_some_and(|state| {
-                    let value = state.get("value").and_then(Value::as_f64);
-                    let colors = state.get("color_data").and_then(Value::as_array);
-                    value.is_some_and(|value| value > 0.0)
-                        || colors.is_some_and(|leds| {
-                            leds.iter()
-                                .filter_map(Value::as_array)
-                                .flatten()
-                                .any(|part| part.as_f64().is_some_and(|part| part > 0.0))
-                        })
-                });
+                let level = output_level(status, &light.object);
+                let dimmable = profile.pins.get(&light.object).is_none_or(|pin| pin.pwm);
                 LightState {
                     node: light.object.clone(),
-                    mode: if on { "on" } else { "off" }.to_owned(),
+                    mode: if level > 0 { "on" } else { "off" }.to_owned(),
+                    percent: dimmable.then_some(level),
                 }
+            })
+            .collect(),
+        outputs: profile
+            .outputs
+            .iter()
+            .map(|object| OutputState {
+                id: object.clone(),
+                name: short_name(object).to_owned(),
+                percent: output_level(status, object),
+                pwm: profile.pins.get(object).is_some_and(|pin| pin.pwm),
             })
             .collect(),
         sensors,
         ams: None,
+        // Задания Klipper импортируются из истории Moonraker.
+        task: Default::default(),
     }
 }
 
@@ -655,21 +688,35 @@ fn script_for(command: &PrinterCommand, profile: &Profile) -> Result<String, Pri
                 short_name(&entry.object)
             )
         }
-        PrinterCommand::SetLight { node, on } => {
+        PrinterCommand::SetLight { node, on, percent } => {
             let light = profile
                 .lights
                 .iter()
                 .find(|light| &light.object == node)
                 .ok_or(PrinterError::Unsupported)?;
-            let level = if *on { 1 } else { 0 };
+            let level = if *on {
+                f64::from(percent.unwrap_or(100)) / 100.0
+            } else {
+                0.0
+            };
             if node.starts_with("output_pin ") {
-                return Ok(set_pin(node, f64::from(level), profile));
+                return Ok(set_pin(node, level, profile));
             }
-            let (color, white) = if light.white { (0, level) } else { (level, 0) };
+            let (color, white) = if light.white {
+                (0.0, level)
+            } else {
+                (level, 0.0)
+            };
             format!(
                 "SET_LED LED={} RED={color} GREEN={color} BLUE={color} WHITE={white}",
                 short_name(node)
             )
+        }
+        PrinterCommand::SetOutput { output, percent } => {
+            if !profile.outputs.contains(output) {
+                return Err(PrinterError::Unsupported);
+            }
+            set_pin(output, f64::from(*percent) / 100.0, profile)
         }
         // Аварийная остановка идёт отдельным endpoint.
         // AMS — устройство Bambu; у Klipper своих команд подачи из AMS нет.
@@ -728,6 +775,55 @@ fn encode_object(name: &str) -> Option<String> {
             byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b' ' | b':')
         });
     safe.then(|| name.replace(' ', "%20"))
+}
+
+/// Страница истории Moonraker, сначала новые задания.
+pub(crate) async fn history(
+    client: &Client,
+    row: &Registration,
+    api_key: Option<&str>,
+    start: usize,
+    limit: usize,
+) -> Result<Vec<Value>, PrinterError> {
+    let url = format!(
+        "{}/server/history/list?limit={limit}&start={start}&order=desc",
+        base(row)?
+    );
+    let mut page = get_json(client, &url, api_key).await?;
+    match page.pointer_mut("/result/jobs").map(Value::take) {
+        Some(Value::Array(jobs)) => Ok(jobs),
+        _ => Err(PrinterError::Invalid),
+    }
+}
+
+/// Картинка модели (PNG) из каталога заданий.
+pub(crate) async fn thumbnail(
+    client: &Client,
+    row: &Registration,
+    api_key: Option<&str>,
+    path: &str,
+) -> Result<Vec<u8>, PrinterError> {
+    let mut url = reqwest::Url::parse(&base(row)?).map_err(|_| PrinterError::Invalid)?;
+    url.path_segments_mut()
+        .map_err(|()| PrinterError::Invalid)?
+        .extend(["server", "files", "gcodes"])
+        .extend(path.split('/'));
+    let mut request = client.get(url);
+    if let Some(key) = api_key {
+        request = request.header("X-Api-Key", key);
+    }
+    let mut response = request.send().await.map_err(http_error)?;
+    if !response.status().is_success() {
+        return Err(PrinterError::Network);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(http_error)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > crate::printer_files::MAX_PREVIEW_BYTES {
+            return Err(PrinterError::Invalid);
+        }
+    }
+    Ok(bytes)
 }
 
 async fn get_json(
@@ -1063,6 +1159,7 @@ mod tests {
                     white: false,
                 })
                 .into(),
+            outputs: vec!["output_pin beeper".into(), "output_pin relay".into()],
             ..Profile::default()
         };
         assert!(profile.lights.iter().all(|light| is_light(&light.object)));
@@ -1073,7 +1170,8 @@ mod tests {
                 "led led0": {"white_pin": "PA1"},
                 "neopixel strip": {"color_order": ["GRB"]},
                 "output_pin fan0": {"pwm": true, "scale": 255.0},
-                "output_pin caselight": {"pwm": false}
+                "output_pin caselight": {"pwm": false},
+                "output_pin beeper": {"pwm": true}
             }),
         );
         let telemetry = parse_status(
@@ -1081,17 +1179,35 @@ mod tests {
                 "led LED0": {"color_data": [[0.0, 0.0, 0.0, 0.588]]},
                 "neopixel strip": {"color_data": [[0.0, 0.0, 0.0, 0.0]]},
                 "output_pin fan0": {"value": 0.4},
-                "output_pin caselight": {"value": 1.0}
+                "output_pin caselight": {"value": 1.0},
+                "output_pin relay": {"value": 1.0}
             }),
             &profile,
         );
         let modes: Vec<&str> = telemetry.lights.iter().map(|l| l.mode.as_str()).collect();
         assert_eq!(modes, ["on", "off", "on"]);
         assert_eq!(telemetry.fans[0].percent, Some(40));
+        assert!(!telemetry.fans[0].switch_only);
+        let levels: Vec<_> = telemetry.lights.iter().map(|l| l.percent).collect();
+        assert_eq!(levels, [Some(59), Some(0), None]);
+        let outputs: Vec<_> = telemetry
+            .outputs
+            .iter()
+            .map(|o| (o.name.as_str(), o.percent, o.pwm))
+            .collect();
+        assert_eq!(outputs, [("beeper", 0, true), ("relay", 100, false)]);
 
         let light = |node: &str, on| {
             let node = node.to_owned();
-            script_for(&PrinterCommand::SetLight { node, on }, &profile).expect("script")
+            script_for(
+                &PrinterCommand::SetLight {
+                    node,
+                    on,
+                    percent: None,
+                },
+                &profile,
+            )
+            .expect("script")
         };
         assert_eq!(
             light("led LED0", true),
@@ -1113,6 +1229,31 @@ mod tests {
             script_for(&fan, &profile).expect("fan"),
             "SET_PIN PIN=fan0 VALUE=127.50"
         );
+        let dimmed = PrinterCommand::SetLight {
+            node: "led LED0".into(),
+            on: true,
+            percent: Some(35),
+        };
+        assert_eq!(
+            script_for(&dimmed, &profile).expect("dimmed"),
+            "SET_LED LED=LED0 RED=0 GREEN=0 BLUE=0 WHITE=0.35"
+        );
+        let output = |output: &str, percent| {
+            let output = output.to_owned();
+            script_for(&PrinterCommand::SetOutput { output, percent }, &profile)
+        };
+        assert_eq!(
+            output("output_pin beeper", 40).expect("pwm"),
+            "SET_PIN PIN=beeper VALUE=0.40"
+        );
+        assert_eq!(
+            output("output_pin relay", 40).expect("switch"),
+            "SET_PIN PIN=relay VALUE=1.00"
+        );
+        assert!(matches!(
+            output("output_pin fan0", 40),
+            Err(PrinterError::Unsupported)
+        ));
     }
 
     #[test]
@@ -1192,7 +1333,8 @@ mod tests {
             script_for(
                 &PrinterCommand::SetLight {
                     node: "chamber_light".into(),
-                    on: true
+                    on: true,
+                    percent: None,
                 },
                 &profile
             ),

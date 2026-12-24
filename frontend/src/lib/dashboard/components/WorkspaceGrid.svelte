@@ -16,6 +16,7 @@
   import {
     CELL_WIDTH,
     clampRect,
+    fillGaps,
     gridMetrics,
     contentDensity,
     reflowForColumns,
@@ -25,6 +26,7 @@
   } from '$lib/dashboard/grid';
   import type { KindLimitsMap } from '$lib/dashboard/layout';
   import { definitionFor } from '$lib/dashboard/registry';
+  import { isSearched, markSearched } from '$lib/dashboard/search';
   import { t } from '$lib/i18n';
 
   import WidgetFrame from './WidgetFrame.svelte';
@@ -60,6 +62,7 @@
     ghost: GridRect;
   }
 
+  const searched = isSearched();
   let board = $state<HTMLElement | null>(null);
   let metrics = $state({ cell: CELL_WIDTH, row: ROW_HEIGHT, gap: 12 });
   let columns = $state(12);
@@ -68,9 +71,16 @@
 
   const elements = new Map<string, HTMLElement>();
   // В узком окне показываем перекладку, сохранённая раскладка не меняется.
-  const visible = $derived(
-    reflowForColumns(widgets, columns).filter((widget) => !widget.hidden),
-  );
+  const visible = $derived.by(() => {
+    const placed = reflowForColumns(widgets, columns).filter((widget) => !widget.hidden);
+    if (editing) return placed;
+    return fillGaps(placed, columns, ({ kind, width, height }) => ({
+      minWidth: limits[kind]?.min_width ?? width,
+      minHeight: limits[kind]?.min_height ?? height,
+      maxWidth: limits[kind]?.max_width ?? width,
+      maxHeight: limits[kind]?.max_height ?? height,
+    }));
+  });
   const narrow = $derived(columns < 12);
   const displayRows = $derived(
     Math.max(rows, ...visible.map((widget) => widget.row + widget.height)),
@@ -80,10 +90,9 @@
     if (!board || typeof window === 'undefined') return;
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-    // Размер ячейки фиксирован: окно меняет только число колонок.
     const fit = gridMetrics(contentWidth(board.parentElement), safeGap);
     columns = fit.columns;
-    metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
+    metrics = { cell: fit.cell, row: fit.row, gap: safeGap };
   }
 
   onMount(() => {
@@ -94,6 +103,7 @@
     return () => {
       observer.disconnect();
       stopListening();
+      if (document.documentElement.dataset.palette === 'hideout') markSearched();
     };
   });
 
@@ -231,9 +241,9 @@
     [
       `min-height: ${displayRows * (metrics.row + metrics.gap) - metrics.gap}px`,
       `grid-template-columns: repeat(${columns}, ${metrics.cell}px)`,
-      `grid-auto-rows: ${ROW_HEIGHT}px`,
+      `grid-auto-rows: ${metrics.row}px`,
       `--cell-width: ${metrics.cell}px`,
-      `--row-height: ${ROW_HEIGHT}px`,
+      `--row-height: ${metrics.row}px`,
       `--gap: ${metrics.gap}px`,
     ].join('; '),
   );
@@ -243,7 +253,7 @@
   <p class="pp-board__hint" role="status">{t('dashboard.editNarrow')}</p>
 {/if}
 
-<div class="pp-board" class:is-editing={editing && !narrow} bind:this={board} style={boardStyle}>
+<div class="pp-board" class:is-editing={editing && !narrow} class:is-searched={searched} bind:this={board} style={boardStyle}>
   {#if editing && !narrow}
     <div class="pp-board__guide" aria-hidden="true"></div>
   {/if}

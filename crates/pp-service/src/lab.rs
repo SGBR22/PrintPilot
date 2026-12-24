@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::error::ServiceError;
+use crate::lab_files::{self, FolderView};
 
 /// Итоги проекта по привязанным катушкам.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -105,6 +106,44 @@ impl LabService {
         } else {
             Err(not_found(id).into())
         }
+    }
+
+    /// Файлы в папке проекта.
+    pub async fn files(&self, id: &str) -> Result<FolderView, ServiceError> {
+        self.on_disk(id, |folder| Ok(lab_files::list(&folder)))
+            .await
+    }
+
+    /// Картинка из папки проекта и её MIME-тип.
+    pub async fn image(
+        &self,
+        id: &str,
+        path: String,
+    ) -> Result<(&'static str, Vec<u8>), ServiceError> {
+        self.on_disk(id, move |folder| lab_files::image(&folder, &path))
+            .await
+    }
+
+    /// Открывает папку проекта или файл из неё в системе.
+    pub async fn open(&self, id: &str, path: Option<String>) -> Result<(), ServiceError> {
+        self.on_disk(id, move |folder| lab_files::open(&folder, path.as_deref()))
+            .await
+    }
+
+    /// Работа с диском — вне асинхронных потоков: сетевая папка может отвечать долго.
+    async fn on_disk<T: Send + 'static>(
+        &self,
+        id: &str,
+        work: impl FnOnce(String) -> Result<T, ServiceError> + Send + 'static,
+    ) -> Result<T, ServiceError> {
+        let folder = lab::project(&self.pool, id)
+            .await?
+            .ok_or_else(|| not_found(id))?
+            .details
+            .folder;
+        tokio::task::spawn_blocking(move || work(folder))
+            .await
+            .map_err(|error| ServiceError::Export(std::io::Error::other(error)))?
     }
 
     async fn project(&self, id: &str) -> Result<ProjectView, ServiceError> {
@@ -243,8 +282,21 @@ impl Context {
             .iter()
             .map(|id| format!(" {}", Self::name(&self.spools, Some(id))))
             .collect();
+        let details = &project.details;
+        let content: String = details
+            .parts
+            .iter()
+            .map(|part| format!(" {} {}", part.name, part.note))
+            .chain(details.steps.iter().map(|step| format!(" {}", step.text)))
+            .chain(
+                details
+                    .wires
+                    .iter()
+                    .map(|wire| format!(" {} {} {}", wire.from, wire.to, wire.note)),
+            )
+            .collect();
         format!(
-            "{} {} {}{spools}",
+            "{} {} {}{spools}{content}",
             project.name,
             project.description,
             project.tags.join(" ")

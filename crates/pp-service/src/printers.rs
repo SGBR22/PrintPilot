@@ -514,6 +514,15 @@ impl PrinterService {
             {
                 return Err(PrinterError::Invalid);
             }
+            PrinterCommand::SetOutput { output, .. }
+                if !snapshot
+                    .telemetry
+                    .outputs
+                    .iter()
+                    .any(|state| &state.id == output) =>
+            {
+                return Err(PrinterError::Invalid);
+            }
             _ => {}
         }
 
@@ -633,6 +642,85 @@ impl PrinterService {
             },
         };
         Ok(frame)
+    }
+
+    /// План расхода из файла задания на карте принтера Bambu.
+    ///
+    /// `Ok(None)` — файла нет или неясно, какая пластина печатается.
+    pub(crate) async fn slicer_plan(
+        &self,
+        id: &str,
+        task: &pp_domain::printers::PrintTask,
+    ) -> Result<Option<pp_domain::history::SliceDetails>, PrinterError> {
+        let (address, code, pin) = self.lan_access(id).await?;
+        crate::printer_files::slicer_plan(
+            address,
+            crate::printer_files::FTPS_PORT,
+            &code,
+            &bambu::pinned_connector(&pin)?,
+            task.name.as_deref(),
+            task.file.as_deref(),
+            task.plate(),
+        )
+        .await
+    }
+
+    /// Адрес, код доступа и отпечаток принтера Bambu в локальной сети.
+    pub(crate) async fn lan_access(
+        &self,
+        id: &str,
+    ) -> Result<(IpAddr, String, String), PrinterError> {
+        let row = self.row(id).await?;
+        let (address, code, pin) = match &row.printer.connection {
+            PrinterConnection::Local {
+                address,
+                protocol: PrinterProtocol::Bambu,
+                ..
+            } => (
+                *address,
+                self.secret(&row, None).await?.unwrap_or_default(),
+                row.tls_pin.clone().unwrap_or_default(),
+            ),
+            // Облачному принтеру доверяем так же, как его камере: по адресу в
+            // локальной сети и отпечатку, который подтвердил пользователь.
+            PrinterConnection::Cloud { .. } => {
+                let address = self
+                    .snapshot(id)?
+                    .telemetry
+                    .local_ip
+                    .ok_or(PrinterError::Unsupported)?;
+                let camera = self.camera_secret(id).await?.unwrap_or_default();
+                (address, camera.code, camera.pin)
+            }
+            _ => return Err(PrinterError::Unsupported),
+        };
+        if pin.is_empty() || code.is_empty() {
+            return Err(PrinterError::Unsupported);
+        }
+        Ok((address, code, pin))
+    }
+
+    /// Картинка модели из каталога заданий Klipper.
+    pub(crate) async fn klipper_thumbnail(
+        &self,
+        id: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, PrinterError> {
+        let row = self.row(id).await?;
+        let secret = self.secret(&row, None).await?;
+        klipper::thumbnail(&self.http, &row, secret.as_deref(), path).await
+    }
+
+    /// Страница истории Moonraker, сначала новые задания.
+    pub(crate) async fn klipper_history(
+        &self,
+        id: &str,
+        start: usize,
+        limit: usize,
+    ) -> Result<Vec<serde_json::Value>, PrinterError> {
+        let row = self.row(id).await?;
+        let secret = self.secret(&row, None).await?;
+        klipper::history(&self.http, &row, secret.as_deref(), start, limit).await
     }
 
     /// Отпечаток TLS-сертификата камеры (для подтверждения пользователем).
@@ -890,6 +978,8 @@ impl PrinterService {
         snapshot.connection = ConnectionState::Connecting;
         self.publish(snapshot);
         let mut next = snapshot.clone();
+        // Состояние от прошлого соединения могло устареть на часы.
+        next.telemetry.task.state_known = false;
         let (last_report, mut reports_received) = watch::channel(tokio::time::Instant::now());
         let id = row.printer.id.clone();
         let links = self.links.clone();
@@ -1048,6 +1138,14 @@ impl PrinterService {
     pub(crate) async fn put_secret(&self, key: &str, secret: String) -> Result<(), PrinterError> {
         self.vault(key, move |entry| entry.set_password(&secret))
             .await
+    }
+
+    pub(crate) async fn read_secret(&self, key: &str) -> Result<Option<String>, PrinterError> {
+        match self.vault(key, |entry| entry.get_password()).await {
+            Ok(secret) => Ok(Some(secret)),
+            Err(PrinterError::Authentication) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     async fn erase_secret(&self, key: &str) {

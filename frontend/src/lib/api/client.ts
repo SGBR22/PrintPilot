@@ -10,6 +10,7 @@ import type {
   AmsImportDecision,
   AmsImportResultView,
   AmsImportView,
+  AmsSlotChange,
   CloudInput,
   CloudResult,
   DiscoveredPrinter,
@@ -132,6 +133,92 @@ export function getEvents(limit = 20): Promise<EventsResponse> {
   return request<EventsResponse>(`/meta/events?limit=${encodeURIComponent(limit)}`);
 }
 
+export type JobResult = 'running' | 'finished' | 'failed' | 'cancelled' | 'unknown';
+
+/** Расход одного филамента за задание. */
+export interface JobFilament {
+  spool_id: string | null;
+  material: string | null;
+  color_hex: string | null;
+  grams: number | null;
+  meters: number | null;
+}
+
+/** Задание в истории печати. */
+export interface PrintJob {
+  id: string;
+  printer_id: string | null;
+  printer_name: string;
+  name: string | null;
+  plate: number | null;
+  result: JobResult;
+  started_at: string;
+  finished_at: string | null;
+  duration_s: number;
+  progress: number;
+  filament_source: 'slicer' | 'ams' | 'moonraker' | null;
+  estimated: boolean;
+  filaments: JobFilament[];
+  /** Время по расчёту слайсера, секунды. */
+  planned_s: number | null;
+  has_preview: boolean;
+  /** Файл задания сохранён (печать пришла через программу). */
+  has_file: boolean;
+}
+
+/** Приём печати из Bambu Studio. */
+export interface BridgeView {
+  printer_id: string | null;
+  listening: boolean;
+  error: 'ports_busy' | 'printer_unavailable' | 'certificate' | null;
+  name: string | null;
+  address: string | null;
+  serial: string | null;
+  /** `null` — Bambu Studio не найдена. */
+  trusted: boolean | null;
+  trust_command: string | null;
+  certificate_path: string | null;
+  connected: boolean;
+  developer_mode: boolean | null;
+  last_file: string | null;
+}
+
+export function getBridge(): Promise<BridgeView> {
+  return request('/bridge');
+}
+
+/** Включает приём для принтера; `null` — выключает. */
+export function selectBridgePrinter(printerId: string | null): Promise<BridgeView> {
+  return request('/bridge', { method: 'PUT', body: { printer_id: printerId } });
+}
+
+/** Картинка модели. */
+export function getJobPreview(id: string): Promise<Blob> {
+  return fetchBlob(`/history/${encodeURIComponent(id)}/preview`);
+}
+
+/** Кладёт файл задания в «Загрузки»; окно программы само файлы не скачивает. */
+export function exportJobFile(id: string): Promise<{ path: string }> {
+  return request(`/history/${encodeURIComponent(id)}/export`, { method: 'POST' });
+}
+
+export interface PrintHistory {
+  items: PrintJob[];
+  truncated: boolean;
+  totals: { jobs: number; seconds: number; grams: number; failed: number; cancelled: number };
+}
+
+/** История печати и итоги по отбору. */
+export function getHistory(
+  filter: { days?: number; printerId?: string; result?: JobResult } = {},
+): Promise<PrintHistory> {
+  const query = new URLSearchParams();
+  if (filter.days) query.set('days', String(filter.days));
+  if (filter.printerId) query.set('printer_id', filter.printerId);
+  if (filter.result) query.set('result', filter.result);
+  return request(`/history${query.size > 0 ? `?${query}` : ''}`);
+}
+
 /** Расход филамента по AMS за последние дни (по катушкам). */
 export function getAmsUsage(days: number): Promise<{ days: number; items: SpoolUsage[] }> {
   return request(`/meta/ams-usage?days=${encodeURIComponent(days)}`);
@@ -222,6 +309,10 @@ export function getPrinter(id: string): Promise<PrinterSnapshot> {
 }
 
 /** План импорта катушек из AMS принтера. */
+export function getAmsChanges(): Promise<AmsSlotChange[]> {
+  return request('/printers/ams/changes');
+}
+
 export function getAmsImportPlan(id: string): Promise<AmsImportView> {
   return request(`/printers/${encodeURIComponent(id)}/ams/import`);
 }
@@ -451,12 +542,16 @@ export async function trustCameraCertificate(id: string, fingerprint: string): P
  * Заголовок сессии нельзя передать в `<img src>`, поэтому кадр забирается
  * через API и превращается в blob-URL; токен в адрес страницы не попадает.
  */
-export async function fetchPrinterFrame(id: string): Promise<Blob> {
+export function fetchPrinterFrame(id: string): Promise<Blob> {
+  return fetchBlob(`/printers/${encodeURIComponent(id)}/camera/frame`);
+}
+
+async function fetchBlob(path: string): Promise<Blob> {
   const { baseUrl, token } = await ensureEndpoint();
-  const response = await fetch(
-    `${baseUrl}${API_PREFIX}/printers/${encodeURIComponent(id)}/camera/frame`,
-    { headers: { [SESSION_HEADER]: token }, cache: 'no-store' },
-  );
+  const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
+    headers: { [SESSION_HEADER]: token },
+    cache: 'no-store',
+  });
   if (!response.ok) {
     const payload = await safeJson(response);
     const body = payload as { error?: { code?: string; message?: string } } | null;
@@ -517,11 +612,37 @@ export interface ProjectInput {
   tags: string[];
   files: string[];
   spool_ids: string[];
+  /** Не передано — у существующего проекта остаётся прежним. */
+  details?: ProjectDetails;
+}
+
+/** Пути — от папки проекта через «/». */
+export interface ProjectDetails {
+  folder: string;
+  cover: string;
+  assembly_file: string;
+  wiring_file: string;
+  steps: { text: string; done: boolean; image: string }[];
+  wires: { from: string; to: string; color: string; note: string }[];
+  parts: { name: string; qty: number; note: string; have: boolean }[];
+}
+
+export interface ProjectFile {
+  path: string;
+  kind: 'model' | 'image' | 'document' | 'scheme' | 'other';
+  size: number;
+}
+
+export interface FolderView {
+  exists: boolean;
+  files: ProjectFile[];
+  truncated: boolean;
 }
 
 /** Проект с итогами по привязанным катушкам (считает ядро). */
 export interface LabProject extends ProjectInput {
   id: string;
+  details: ProjectDetails;
   created_at: string;
   updated_at: string;
   totals: { used_g: number; remaining_g: number; spent: Money[] };
@@ -560,10 +681,26 @@ export async function removeProject(id: string): Promise<void> {
   await request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export function getNotes(filter: { q?: string; kind?: NoteKind } = {}): Promise<LabNote[]> {
+export function getProjectFiles(id: string): Promise<FolderView> {
+  return request(`/lab/projects/${encodeURIComponent(id)}/files`);
+}
+
+export function getProjectImage(id: string, path: string): Promise<Blob> {
+  return fetchBlob(`/lab/projects/${encodeURIComponent(id)}/image?path=${encodeURIComponent(path)}`);
+}
+
+/** Открывает папку проекта или файл из неё в системе; делает это ядро. */
+export async function openProject(id: string, path?: string): Promise<void> {
+  await request(`/lab/projects/${encodeURIComponent(id)}/open`, { method: 'POST', body: path ? { path } : {} });
+}
+
+export function getNotes(
+  filter: { q?: string; kind?: NoteKind; projectId?: string } = {},
+): Promise<LabNote[]> {
   const query = new URLSearchParams();
   if (filter.q) query.set('q', filter.q);
   if (filter.kind) query.set('kind', filter.kind);
+  if (filter.projectId) query.set('project_id', filter.projectId);
   const suffix = query.size > 0 ? `?${query}` : '';
   return request(`/lab/notes${suffix}`);
 }

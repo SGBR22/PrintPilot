@@ -44,7 +44,29 @@ export interface SettingsValues {
   whats_new_seen: string;
   /** Пресеты прогрева пользователя; пустой список — стандартные. */
   heat_presets: HeatPresetValue[];
+  /** Тонкая настройка тем: только отличия от стандартного вида. */
+  theme_effects: ThemeEffectsMap;
 }
+
+/** Качество живых сцен: само упрощается, всегда облегчённое или полное. */
+export type EffectQuality = 'auto' | 'eco' | 'max';
+
+/** Отличия темы от стандартного вида; проценты — яркость, плотность карточек, скорость. */
+export interface ThemeEffects {
+  scene?: boolean;
+  motion?: boolean;
+  cursor?: boolean;
+  cards?: boolean;
+  transitions?: boolean;
+  extras?: boolean;
+  frost?: boolean;
+  brightness?: number;
+  panel?: number;
+  speed?: number;
+  quality?: EffectQuality;
+}
+
+export type ThemeEffectsMap = Partial<Record<Palette, ThemeEffects>>;
 
 /** Пресет прогрева в настройках ядра. */
 export interface HeatPresetValue {
@@ -129,6 +151,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   auto_update_check: true,
   whats_new_seen: '',
   heat_presets: [],
+  theme_effects: {},
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
@@ -142,6 +165,7 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'auto_update_check',
   'whats_new_seen',
   'heat_presets',
+  'theme_effects',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */
@@ -249,6 +273,7 @@ export type WidgetKind =
   | 'active_jobs'
   | 'filament_usage'
   | 'attention'
+  | 'print_history'
   | 'printer_job'
   | 'printer_temperatures'
   | 'printer_ams'
@@ -272,6 +297,7 @@ export const WIDGET_KINDS: readonly WidgetKind[] = [
   'active_jobs',
   'filament_usage',
   'attention',
+  'print_history',
   'printer_job',
   'printer_temperatures',
   'printer_ams',
@@ -420,6 +446,15 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   },
   filament_usage: {
     kind: 'filament_usage',
+    min_width: 4,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  print_history: {
+    kind: 'print_history',
     min_width: 4,
     min_height: 3,
     max_width: 8,

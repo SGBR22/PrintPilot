@@ -92,6 +92,95 @@ pub struct AmsLinkCandidate {
     pub nominal_weight_g: i64,
 }
 
+impl From<&Spool> for AmsLinkCandidate {
+    fn from(spool: &Spool) -> Self {
+        Self {
+            spool_id: spool.id.clone(),
+            manufacturer: spool.manufacturer.clone(),
+            name: spool.name.clone(),
+            material: spool.material,
+            color_hex: spool.color_hex.clone(),
+            remaining_weight_g: spool.remaining_weight_g,
+            nominal_weight_g: spool.nominal_weight_g,
+        }
+    }
+}
+
+/// Что стояло в слоте AMS при последнем отчёте и ждёт ли он ответа.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmsSlotState {
+    /// Идентификатор принтера.
+    pub printer_id: String,
+    /// Номер юнита AMS.
+    pub ams_unit: u8,
+    /// Номер слота внутри юнита.
+    pub slot: u8,
+    /// Метка RFID, если она была.
+    pub uuid: Option<String>,
+    /// Материал, как его сообщил принтер.
+    pub material: Option<String>,
+    /// Нормализованный цвет.
+    pub color_hex: Option<String>,
+    /// Последний известный остаток, %.
+    pub percent: Option<u8>,
+    /// Катушка стоит в слоте.
+    pub present: bool,
+    /// Пользователя нужно спросить про новую катушку.
+    pub pending: bool,
+    /// На вопрос об этой катушке ответили «Пропустить».
+    pub skipped: bool,
+    /// Катушка склада, стоявшая в слоте раньше.
+    pub previous_spool_id: Option<String>,
+}
+
+impl AmsSlotState {
+    /// Состояние слота по трею, без вопросов к пользователю.
+    #[must_use]
+    pub fn observe(printer_id: &str, ams_unit: u8, tray: &AmsTray) -> Self {
+        Self {
+            printer_id: printer_id.to_owned(),
+            ams_unit,
+            slot: tray.slot,
+            uuid: tray.uuid.clone(),
+            material: tray.material.clone(),
+            color_hex: tray.color.as_deref().and_then(normalize_ams_color),
+            percent: tray.remaining_percent,
+            present: true,
+            pending: false,
+            skipped: false,
+            previous_spool_id: None,
+        }
+    }
+
+    /// Та же ли катушка описана новым состоянием слота.
+    ///
+    /// Метка RFID решает однозначно. Без неё другой катушкой считается смена
+    /// материала или цвета, рост остатка и установка в пустой слот.
+    #[must_use]
+    pub fn is_same_spool(&self, now: &Self) -> bool {
+        if let (Some(before), Some(after)) = (&self.uuid, &now.uuid) {
+            return before == after;
+        }
+        let same_color = match (&self.color_hex, &now.color_hex) {
+            (Some(before), Some(after)) => before == after,
+            _ => true,
+        };
+        if self.material != now.material || !same_color {
+            return false;
+        }
+        if !self.present {
+            // Вернули катушку, про которую уже ответили «Пропустить».
+            return self.skipped && self.uuid.is_none() && now.uuid.is_none();
+        }
+        match (self.percent, now.percent) {
+            (Some(before), Some(after)) => {
+                i64::from(after) <= i64::from(before) + AMS_REPLACED_JUMP_PERCENT
+            }
+            _ => true,
+        }
+    }
+}
+
 /// Предложение по одному трею AMS.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AmsTrayImport {
@@ -152,6 +241,9 @@ pub struct AmsImportDecision {
     /// Катушка склада; обязательна для `link_existing`.
     #[serde(default)]
     pub spool_id: Option<String>,
+    /// Прежняя катушка этого слота закончилась: обнулить её остаток.
+    #[serde(default)]
+    pub previous_empty: bool,
 }
 
 /// Распознаёт материал из строки AMS.
@@ -277,15 +369,7 @@ pub fn plan_ams_import(
                 // Кандидатом не может быть катушка, уже привязанная к слоту
                 // этого или другого принтера.
                 .filter(|spool| !links.iter().any(|link| link.spool_id == spool.id))
-                .map(|spool| AmsLinkCandidate {
-                    spool_id: spool.id.clone(),
-                    manufacturer: spool.manufacturer.clone(),
-                    name: spool.name.clone(),
-                    material: spool.material,
-                    color_hex: spool.color_hex.clone(),
-                    remaining_weight_g: spool.remaining_weight_g,
-                    nominal_weight_g: spool.nominal_weight_g,
-                })
+                .map(AmsLinkCandidate::from)
                 .collect::<Vec<_>>();
 
             let draft = SpoolInput {
@@ -400,8 +484,6 @@ pub fn check_decision(
 }
 
 /// Может ли в трее стоять эта катушка. Неизвестные материал и цвет не спорят.
-// shortcut: замену на катушку того же материала и близкого цвета не видно; для этого
-// нужен `tray_uuid` метки Bambu в привязке.
 fn tray_holds(tray: &AmsTray, spool: &Spool) -> bool {
     let material = tray
         .material
@@ -516,11 +598,15 @@ mod tests {
             color: color.map(str::to_owned),
             remaining_percent: percent,
             active: false,
+            uuid: None,
         }
     }
 
     fn ams(units: Vec<AmsUnit>) -> AmsState {
-        AmsState { units }
+        AmsState {
+            units,
+            empty_slots: Vec::new(),
+        }
     }
 
     fn unit(index: u8, trays: Vec<AmsTray>) -> AmsUnit {
@@ -645,6 +731,7 @@ mod tests {
             action: AmsImportAction::CreateNew,
             spool: None,
             spool_id: None,
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, false).is_err());
 
@@ -655,6 +742,7 @@ mod tests {
             action: AmsImportAction::LinkExisting,
             spool: None,
             spool_id: None,
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, false).is_err());
 
@@ -665,6 +753,7 @@ mod tests {
             action: AmsImportAction::LinkExisting,
             spool: None,
             spool_id: Some("missing".to_owned()),
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, false).is_err());
 
@@ -675,6 +764,7 @@ mod tests {
             action: AmsImportAction::LinkExisting,
             spool: None,
             spool_id: Some("s1".to_owned()),
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, true).is_err());
 
@@ -685,6 +775,7 @@ mod tests {
             action: AmsImportAction::LinkExisting,
             spool: None,
             spool_id: Some("s2".to_owned()),
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, true).is_err());
 
@@ -695,6 +786,7 @@ mod tests {
             action: AmsImportAction::Skip,
             spool: None,
             spool_id: None,
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, true).is_ok());
 
@@ -704,6 +796,7 @@ mod tests {
             action: AmsImportAction::LinkExisting,
             spool: None,
             spool_id: Some("s2".to_owned()),
+            previous_empty: false,
         };
         assert!(check_decision(&decision, &links, true).is_ok());
     }
@@ -781,5 +874,36 @@ mod tests {
         let replaced = replaced_links(&state, &links, &[low, near]);
         assert_eq!(replaced.len(), 1);
         assert_eq!(replaced[0].spool_id, "s1");
+    }
+
+    #[test]
+    fn replacement_is_seen_by_rfid_percent_kind_and_empty_slot() {
+        let state = |uuid: Option<&str>, material: &str, color: &str, percent| {
+            let mut tray = tray(0, Some(material), Some(color), percent);
+            tray.uuid = uuid.map(str::to_owned);
+            AmsSlotState::observe("p1", 0, &tray)
+        };
+        let old = state(Some("A1"), "PLA", "#FF0000FF", Some(40));
+        // Метка решает, даже если остаток вырос или катушку вынимали.
+        let mut removed = old.clone();
+        removed.present = false;
+        let back = state(Some("A1"), "PLA", "#FF0000FF", Some(90));
+        assert!(old.is_same_spool(&back) && removed.is_same_spool(&back));
+        assert!(!old.is_same_spool(&state(Some("B2"), "PLA", "#FF0000FF", Some(40))));
+
+        let plain = state(None, "PLA", "#FF0000FF", Some(40));
+        assert!(plain.is_same_spool(&state(None, "PLA", "#ff0000", Some(50))));
+        assert!(!plain.is_same_spool(&state(None, "PLA", "#FF0000FF", Some(51))));
+        assert!(!plain.is_same_spool(&state(None, "PLA-CF", "#FF0000FF", Some(40))));
+        assert!(!plain.is_same_spool(&state(None, "PLA", "#00FF00FF", Some(40))));
+
+        let mut empty = plain.clone();
+        empty.present = false;
+        assert!(!empty.is_same_spool(&plain));
+        empty.skipped = true;
+        assert!(
+            empty.is_same_spool(&plain),
+            "«Пропустить» не повторяет вопрос"
+        );
     }
 }

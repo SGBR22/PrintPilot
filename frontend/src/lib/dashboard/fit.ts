@@ -8,7 +8,8 @@ export function observeFit(list: HTMLElement, onfit: (count: number) => void): (
     if (!row) return;
     const style = getComputedStyle(list);
     const gap = Number.parseFloat(style.rowGap) || 0;
-    const step = row.getBoundingClientRect().height + gap;
+    // Не getBoundingClientRect: пока карточка появляется, она сжата анимацией.
+    const step = row.offsetHeight + gap;
     // Сетка карточек: строк × колонок; обычный список — одна колонка.
     const columns = style.display === 'grid' ? style.gridTemplateColumns.split(' ').filter(Boolean).length : 1;
     if (step > 0) onfit(Math.max(1, Math.floor((list.clientHeight + gap) / step)) * Math.max(1, columns));
