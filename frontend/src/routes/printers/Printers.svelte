@@ -17,6 +17,9 @@
     startPrinterStream,
   } from '$lib/printers/store.svelte';
 
+  /** Экран одного принтера: у телефона он свой. */
+  let { Detail = PrinterDetail }: { Detail?: typeof PrinterDetail } = $props();
+
   let dialog = $state<{ snapshot?: PrinterSnapshot; reauth?: boolean } | null>(null);
   let askAnother = $state(false);
   let error = $state('');
@@ -68,7 +71,7 @@
 
 {#if routerState.printerId}
   {#if detail}
-    <PrinterDetail
+    <Detail
       snapshot={detail}
       online={printersState.online}
       onedit={() => (dialog = { snapshot: detail })}

@@ -9,6 +9,8 @@ export const ROUTES = [
   'assistant',
   'settings',
   'ams-import',
+  // Экран телефона: разделы, не попавшие в нижнюю панель.
+  'more',
 ] as const;
 
 export type RouteId = (typeof ROUTES)[number] | 'not-found';

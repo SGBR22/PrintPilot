@@ -8,6 +8,7 @@
   import type { Spool } from '$lib/api/types';
   import { formatMoney, formatNumber } from '$lib/format';
   import type { LocaleCode } from '$lib/i18n';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
   import FolderField from '$lib/lab/FolderField.svelte';
   import Icon from '$lib/lab/Icon.svelte';
@@ -279,7 +280,10 @@
           />
         </div>
         <div class="path">
-          {#if project.details.folder && !changingFolder}
+          {#if device.phone}
+            <!-- Папка лежит на компьютере: с телефона её видно, но не открыть. -->
+            {#if project.details.folder}<span class="path__text">{project.details.folder}</span>{/if}
+          {:else if project.details.folder && !changingFolder}
             <Button variant="solid" disabled={view?.exists === false} onclick={() => run(() => openProject(id))}>
               <Icon name="folder" />{t('lab.folder.open')}
             </Button>
@@ -307,7 +311,7 @@
           path={project.details.assembly_file}
           {files}
           onchange={(path) => project && (project.details.assembly_file = path)}
-          onopen={(path) => run(() => openProject(id, path))}
+          onopen={device.phone ? undefined : (path) => run(() => openProject(id, path))}
         />
         {#if steps.length === 0}<p class="lab-hint">{t('lab.assembly.empty')}</p>{/if}
         <ol class="rows">
@@ -357,7 +361,7 @@
             path={project.details.wiring_file}
             {files}
             onchange={(path) => project && (project.details.wiring_file = path)}
-            onopen={(path) => run(() => openProject(id, path))}
+            onopen={device.phone ? undefined : (path) => run(() => openProject(id, path))}
           />
           {#if project.details.wires.length === 0}<p class="lab-hint">{t('lab.wiring.empty')}</p>{/if}
           <div class="rows">
@@ -422,7 +426,7 @@
               {#if items.length > 0}
                 <h3>{t(`lab.files.${group}`)}</h3>
                 {#each items as file (file.path)}
-                  <button type="button" class="file" title={file.path} onclick={() => run(() => openProject(id, file.path))}>
+                  <button type="button" class="file" disabled={device.phone} title={file.path} onclick={() => run(() => openProject(id, file.path))}>
                     <Icon name={file.kind} /><span>{fileName(file.path)}</span><small>{size(file.size)}</small>
                   </button>
                 {/each}

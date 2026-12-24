@@ -9,7 +9,7 @@
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
   import { PALETTES } from '$lib/api/types';
-  import type { EffectQuality, Palette, ThemeEffectsMap } from '$lib/api/types';
+  import type { DesktopPalette, EffectQuality, Palette, ThemeEffectsMap } from '$lib/api/types';
   import { applyPreferences, settingsState, updateSetting } from '$lib/stores/settings.svelte';
   import {
     SLIDER_MAX,
@@ -187,7 +187,7 @@
               <span class="mock__track"><i></i></span>
             </span>
             <span class="name">
-              {t(NAME_KEYS[palette])}
+              {t(NAME_KEYS[palette as DesktopPalette])}
               {#if changed(palette)}<i class="dot" title={t('effects.changed')}></i>{/if}
               {#if active}<b aria-hidden="true">✓</b>{/if}
             </span>
@@ -199,8 +199,8 @@
 
   <section class="tune" aria-label={t('effects.title')}>
     <header>
-      <h3>{t(NAME_KEYS[current])}</h3>
-      <p>{t(DESC_KEYS[current])}</p>
+      <h3>{t(NAME_KEYS[current as DesktopPalette])}</h3>
+      <p>{t(DESC_KEYS[current as DesktopPalette])}</p>
     </header>
 
     {#if still}<p class="note">{t('effects.still')}</p>{/if}

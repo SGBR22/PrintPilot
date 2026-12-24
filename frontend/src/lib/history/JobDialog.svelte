@@ -4,6 +4,7 @@
   import { exportJobFile } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { LocaleCode } from '$lib/api/types';
+  import { device } from '$lib/device';
   import { formatDateTime, formatNumber } from '$lib/format';
   import { t } from '$lib/i18n';
   import { spoolSerial } from '$lib/spools/labels';
@@ -48,7 +49,11 @@
     saving = true;
     error = null;
     try {
-      saved = (await exportJobFile(job.id)).path;
+      if (device.saveFile) {
+        const name = `${(job.name ?? 'print').replace(/[\\/:*?"<>|]/g, '_').replace(/\.(gcode\.)?3mf$/i, '')}.gcode.3mf`;
+        await device.saveFile(`/history/${encodeURIComponent(job.id)}/file`, name);
+        saved = name;
+      } else saved = (await exportJobFile(job.id)).path;
     } catch (cause) {
       error = errorMessage(cause);
     } finally {

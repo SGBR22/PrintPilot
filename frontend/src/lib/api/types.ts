@@ -8,10 +8,13 @@
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
-export type Palette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi' | 'toon' | 'hideout' | 'horizon' | 'abyss' | 'rain' | 'polar' | 'caliber';
+/** Темы телефона: живут только в мобильном приложении, ядро их не знает. */
+export type PhonePalette = 'layers' | 'resin' | 'titan';
+export type Palette = PhonePalette | DesktopPalette;
+export type DesktopPalette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi' | 'toon' | 'hideout' | 'horizon' | 'abyss' | 'rain' | 'polar' | 'caliber';
 
 /** Палитры в порядке показа в настройках. */
-export const PALETTES: readonly Palette[] = [
+export const PALETTES: readonly DesktopPalette[] = [
   'atlas',
   'nothing',
   'glass',

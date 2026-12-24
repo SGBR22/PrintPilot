@@ -9,10 +9,13 @@ import { getSettings, patchSettings } from '$lib/api/client';
 import { errorMessage } from '$lib/api/errors';
 import { DEFAULT_SETTINGS } from '$lib/api/types';
 import type { SettingsPatch, SettingsValues } from '$lib/api/types';
+import { device } from '$lib/device';
 import { setLocale } from '$lib/i18n';
 import { applyEffects } from '$lib/theme/effects';
 import { applyPalette, applyReduceMotion, applyThemePreference } from '$lib/theme/theme';
 import { applyFrame } from '$lib/window/frame.svelte';
+
+import { keepOwn, phoneValues } from './phone-settings';
 
 export type SettingsStatus = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
 
@@ -35,18 +38,27 @@ export function applyPreferences(values: SettingsValues): void {
   setLocale(values.locale);
 }
 
+const shown = (values: SettingsValues): SettingsValues => (device.phone ? phoneValues(values) : values);
+
+/** Вид телефона известен до ответа ядра: связь для него не нужна. */
+export function showOwnSettings(): void {
+  settingsState.values = shown(settingsState.values);
+  settingsState.loaded = true;
+  applyPreferences(settingsState.values);
+}
+
 /** Загружает настройки из ядра. */
 export async function loadSettings(): Promise<void> {
   settingsState.status = 'loading';
   try {
     const response = await getSettings();
-    settingsState.values = response.values;
+    settingsState.values = shown(response.values);
     settingsState.schemaVersion = response.schema_version;
     settingsState.updatedAt = response.updated_at;
     settingsState.loaded = true;
     settingsState.error = null;
     settingsState.status = 'idle';
-    applyPreferences(response.values);
+    applyPreferences(settingsState.values);
   } catch (error) {
     settingsState.status = 'error';
     settingsState.error = errorMessage(error);
@@ -70,15 +82,21 @@ export async function updateSettings(patch: SettingsPatch): Promise<boolean> {
   settingsState.status = 'saving';
   applyPreferences(optimistic);
 
+  const sent = device.phone ? keepOwn(patch) : patch;
+  if (Object.keys(sent).length === 0) {
+    settingsState.status = 'saved';
+    return true;
+  }
+
   try {
-    const response = await patchSettings(patch);
-    settingsState.values = response.values;
+    const response = await patchSettings(sent);
+    settingsState.values = shown(response.values);
     settingsState.schemaVersion = response.schema_version;
     settingsState.updatedAt = response.updated_at;
     settingsState.loaded = true;
     settingsState.error = null;
     settingsState.status = 'saved';
-    applyPreferences(response.values);
+    applyPreferences(settingsState.values);
     return true;
   } catch (error) {
     settingsState.values = previous;

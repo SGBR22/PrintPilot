@@ -69,8 +69,9 @@
   import { pieces } from '$lib/assistant/reply';
   import type { Recording } from '$lib/assistant/wav';
   import { VOICE_RATE, startRecording } from '$lib/assistant/wav';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
-  import { revision } from '$lib/stores/changes.svelte';
+  import { changesState, revision } from '$lib/stores/changes.svelte';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
   import MemoryPanel from './MemoryPanel.svelte';
@@ -286,10 +287,13 @@
 
 <div class="pp-page assistant">
   <header class="pp-page__header">
-    <span class="pp-label">{t('assistant.kicker')}</span>
+    <span class="pp-label">{t(device.phone ? 'm.assistant.kicker' : 'assistant.kicker')}</span>
     <h1 class="pp-page__title">{t('assistant.title')}</h1>
     <p class="pp-page__subtitle">{t('assistant.subtitle')}</p>
   </header>
+  {#if device.phone}
+    <p class="note">{t(changesState.online ? 'm.assistant.where' : 'm.assistant.offline')}</p>
+  {/if}
 
   {#if status && !status.supported}
     <p class="note">{t('assistant.unsupported')}</p>
@@ -298,10 +302,10 @@
     {#if !model}
       <section class="surface setup">
         <h2>{t('assistant.setup.title')}</h2>
-        <p class="muted">{t('assistant.setup.text')}</p>
+        <p class="muted">{t(device.phone ? 'm.assistant.setup' : 'assistant.setup.text')}</p>
         <p class="muted">
           {status.vram_mib
-            ? t('assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(1) })
+            ? t(device.phone ? 'm.assistant.vram' : 'assistant.setup.vram', { gb: (status.vram_mib / 1024).toFixed(1) })
             : t('assistant.setup.novram')}
         </p>
         <ModelPanel {status} onchange={refresh} />
@@ -312,7 +316,7 @@
           <label class="pick">
             <span class="muted">{t('assistant.model')}</span>
             <select value={model} data-current={model} disabled={busy} onchange={choose}>
-              <optgroup label={t('assistant.models.here')}>
+              <optgroup label={t(device.phone ? 'm.assistant.here' : 'assistant.models.here')}>
                 {#each status.models.filter((item) => item.installed) as item (item.id)}
                   <option value={item.id}>{item.label}</option>
                 {/each}
@@ -333,7 +337,7 @@
               onchange={choose}
             >
               {#if !voiceReady}<option value="">{t('assistant.voice.off')}</option>{/if}
-              <optgroup label={t('assistant.models.here')}>
+              <optgroup label={t(device.phone ? 'm.assistant.here' : 'assistant.models.here')}>
                 {#each status.voices.filter((item) => item.installed) as item (item.id)}
                   <option value={item.id}>{item.label}</option>
                 {/each}

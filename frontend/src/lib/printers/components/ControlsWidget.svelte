@@ -35,6 +35,9 @@
   let step = $state(untrack(() => normalizeStep(settings.jog_step)));
   let chosenSpeed = $state<number | null>(null);
   let holding: ReturnType<typeof setInterval> | null = null;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  /** Удержание пальцем уже сдвинуло ось: клик в конце не должен добавить шаг. */
+  let held = false;
 
   const connected = $derived(canControl(snapshot));
   const jogAllowed = $derived(canJog(snapshot));
@@ -72,19 +75,33 @@
   function stopRepeat(): void {
     if (holding) clearInterval(holding);
     holding = null;
+    clearTimeout(waiting);
   }
 
   function press(event: PointerEvent, axis: Axis, direction: -1 | 1): void {
     if (motionDisabled || event.button !== 0) return;
+    if (event.pointerType === 'touch') {
+      // Палец мог коснуться стрелки при прокрутке: ось двигает только нажатие
+      // или явное удержание.
+      stopRepeat();
+      held = false;
+      waiting = setTimeout(() => {
+        held = true;
+        jog(axis, direction);
+        holding = setInterval(() => jog(axis, direction), REPEAT_MS);
+      }, 450);
+      return;
+    }
     event.preventDefault();
     jog(axis, direction);
     stopRepeat();
     holding = setInterval(() => jog(axis, direction), REPEAT_MS);
   }
 
-  /** Клавиатура не вызывает pointerdown: Enter/пробел приходят как click без detail. */
+  /** Клавиатура не вызывает pointerdown: Enter/пробел приходят как click без detail. Касание — тоже здесь. */
   function keyClick(event: MouseEvent, axis: Axis, direction: -1 | 1): void {
-    if (event.detail === 0) jog(axis, direction);
+    const touch = (event as PointerEvent).pointerType === 'touch';
+    if (event.detail === 0 || (touch && !held)) jog(axis, direction);
   }
 
   function chooseStep(value: number): void {

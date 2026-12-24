@@ -26,10 +26,16 @@ export function revision(topic: ChangeTopic): number {
 
 export function startChangeStream(): () => void {
   const controller = new AbortController();
+  let failed = false;
   void watchChanges(controller.signal, (value) => {
     changesState.online = value !== null;
-    if (!value) return;
-    for (const topic of changedTopics(last, value)) changesState.counts[topic] = revision(topic) + 1;
+    if (!value) {
+      failed = true;
+      return;
+    }
+    // Экраны открылись без связи и остались пустыми: перечитать всё.
+    const topics = last || !failed ? changedTopics(last, value) : changedTopics({ epoch: '', topics: {} }, value);
+    for (const topic of topics) changesState.counts[topic] = revision(topic) + 1;
     last = value;
   });
   return () => {

@@ -2,6 +2,8 @@
 
 import { flushSync } from 'svelte';
 
+import { device } from '$lib/device';
+
 import {
   DEFAULT_ROUTE,
   parseHash,
@@ -21,6 +23,7 @@ export const routerState = $state({
   labProjectId: null as string | null,
   /** Открытая вкладка настроек. */
   settingsTab: 'appearance' as SettingsTab,
+  hash: '',
 });
 
 /** Подписывается на изменения хеша; возвращает функцию отписки. */
@@ -28,6 +31,7 @@ export function initRouter(): () => void {
   if (typeof window === 'undefined') return () => {};
 
   const sync = () => {
+    routerState.hash = window.location.hash;
     routerState.route = parseHash(window.location.hash);
     routerState.printerId = parsePrinterId(window.location.hash);
     routerState.labProjectId = parseLabProjectId(window.location.hash);
@@ -55,6 +59,8 @@ export function navigate(route: RouteId, printerId?: string): void {
 /** Анимирует смену экрана через View Transitions, если API есть и движение не уменьшено. */
 export function withViewTransition(update: () => void, doc: Document = document): void {
   const reduced =
+    // Снимок всего экрана на телефоне дорог: у мобильной оболочки свой переход.
+    device.phone ||
     doc.documentElement.dataset.motion === 'reduced' ||
     doc.documentElement.dataset.off?.split(' ').includes('transitions') ||
     (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
