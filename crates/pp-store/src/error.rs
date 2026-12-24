@@ -13,6 +13,18 @@ pub enum StoreError {
     #[error("migration error: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
 
+    /// Не удалась копия базы перед обновлением: миграции не запускались.
+    #[error(
+        "не удалось сделать резервную копию базы в {path}: {reason}. \
+         База не изменена. Освободите место на диске и запустите программу снова"
+    )]
+    Backup {
+        /// Куда писалась копия.
+        path: String,
+        /// Причина отказа.
+        reason: String,
+    },
+
     /// Ошибка подготовки каталога или файла БД.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),

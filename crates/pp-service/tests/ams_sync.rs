@@ -536,3 +536,124 @@ async fn skipped_spool_is_not_asked_again_after_empty_slot() {
     assert_eq!(step(&pla).await, 0, "ту же катушку вернули");
     assert_eq!(step(&petg).await, 1, "другая катушка — новый вопрос");
 }
+
+async fn usage(pool: &SqlitePool) -> Vec<i64> {
+    sqlx::query_scalar(
+        "SELECT json_extract(payload, '$.spent_g') FROM app_events \
+         WHERE kind = 'ams_usage' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("usage")
+}
+
+async fn only_spool(pool: &SqlitePool) -> Spool {
+    spools::list(pool).await.expect("list").remove(0)
+}
+
+fn pla(percent: u8) -> AmsState {
+    ams(vec![unit(
+        0,
+        vec![tray(0, Some("PLA"), None, Some(percent))],
+    )])
+}
+
+/// Карточка на 1000 г, привязанная к слоту, где осталось 40 %.
+async fn linked_at_forty() -> (Fixture, AmsSyncService) {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let spool = Spool::create(spool_input("PLA", 1_000)).expect("spool");
+    spools::insert(&fixture.pool, &spool).await.expect("insert");
+    let service = AmsSyncService::new(fixture.pool.clone());
+    service
+        .confirm("p1", &pla(40), vec![decision_link(0, 0, &spool.id)])
+        .await
+        .expect("link");
+    service
+        .refresh_weights("p1", &pla(40))
+        .await
+        .expect("align");
+    (fixture, service)
+}
+
+#[tokio::test]
+async fn linking_aligns_stock_without_usage_and_drop_is_charged() {
+    let (fixture, service) = linked_at_forty().await;
+    assert_eq!(only_spool(&fixture.pool).await.remaining_weight_g, 400);
+    assert!(usage(&fixture.pool).await.is_empty());
+
+    // Печать шла, пока программа была закрыта: новый сервис видит только базу.
+    drop(service);
+    AmsSyncService::new(fixture.pool.clone())
+        .refresh_weights("p1", &pla(35))
+        .await
+        .expect("spend");
+    assert_eq!(only_spool(&fixture.pool).await.remaining_weight_g, 350);
+    assert_eq!(usage(&fixture.pool).await, [50]);
+}
+
+#[tokio::test]
+async fn stale_card_is_aligned_again_without_second_usage() {
+    let (fixture, service) = linked_at_forty().await;
+    service
+        .refresh_weights("p1", &pla(35))
+        .await
+        .expect("spend");
+
+    let id = only_spool(&fixture.pool).await.id;
+    SpoolService::new(fixture.pool.clone())
+        .replace(&id, spool_input("PLA", 400))
+        .await
+        .expect("stale save");
+    service
+        .refresh_weights("p1", &pla(35))
+        .await
+        .expect("align");
+    assert_eq!(only_spool(&fixture.pool).await.remaining_weight_g, 350);
+    assert_eq!(usage(&fixture.pool).await, [50]);
+}
+
+#[tokio::test]
+async fn failed_usage_event_rolls_back_and_is_charged_once_later() {
+    let (fixture, service) = linked_at_forty().await;
+    sqlx::query(
+        "CREATE TRIGGER no_usage BEFORE INSERT ON app_events WHEN NEW.kind = 'ams_usage' \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("trigger");
+    assert!(service.refresh_weights("p1", &pla(35)).await.is_err());
+    assert_eq!(only_spool(&fixture.pool).await.remaining_weight_g, 400);
+    let slots = pp_store::ams_slots::list(&fixture.pool, Some("p1"))
+        .await
+        .expect("slots");
+    assert_eq!(slots[0].percent, Some(40));
+
+    sqlx::query("DROP TRIGGER no_usage")
+        .execute(&fixture.pool)
+        .await
+        .expect("drop");
+    for _ in 0..2 {
+        service
+            .refresh_weights("p1", &pla(35))
+            .await
+            .expect("retry");
+    }
+    assert_eq!(only_spool(&fixture.pool).await.remaining_weight_g, 350);
+    assert_eq!(usage(&fixture.pool).await, [50]);
+}
+
+#[tokio::test]
+async fn answer_about_linked_slot_does_not_lose_usage() {
+    let (fixture, service) = linked_at_forty().await;
+    service
+        .confirm("p1", &pla(35), vec![decision_skip(0, 0)])
+        .await
+        .expect("skip");
+    service
+        .refresh_weights("p1", &pla(35))
+        .await
+        .expect("spend");
+    assert_eq!(usage(&fixture.pool).await, [50]);
+}

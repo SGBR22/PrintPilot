@@ -348,7 +348,8 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
     assert_eq!(created.status(), StatusCode::OK);
     let printer: Value = created.json().await.expect("printer");
     let id = printer["id"].as_str().expect("id").to_owned();
-    assert_eq!(printer["serial"], "KLIPPER127001");
+    let serial = printer["serial"].as_str().expect("serial");
+    assert!(serial.starts_with("KLIPPER"));
 
     let command = format!("/{id}/command");
     assert_eq!(
@@ -410,5 +411,46 @@ async fn workspace_and_commands_are_validated_at_the_boundary() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn klipper_is_identified_by_address_and_port() {
+    let dir = tempfile::tempdir().expect("isolated profile");
+    let config = CoreConfig::default()
+        .data_dir(dir.path())
+        .log_filter("error");
+    let core = bootstrap(config).await.expect("core");
+    let client = Client::new();
+    let input = |port: Value, serial: &str| {
+        json!({
+            "name": "Klipper", "serial": serial,
+            "connection": {
+                "type": "local", "address": "127.0.0.1", "protocol": "klipper", "port": port
+            }
+        })
+    };
+    let send = async |method: Method, path: &str, body: Value| {
+        request(&client, &core, method, path)
+            .json(&body)
+            .send()
+            .await
+            .expect("response")
+    };
+    // Номер, который старая версия составила из адреса.
+    let old = send(Method::POST, "", input(Value::Null, "KLIPPER127001")).await;
+    assert_eq!(old.status(), StatusCode::OK);
+    let same = send(Method::POST, "", input(json!(7125), "")).await;
+    assert_eq!(same.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let second = send(Method::POST, "", input(json!(7126), "")).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    let second: Value = second.json().await.expect("printer");
+    // Правка без номера сохраняет выданный.
+    let path = format!("/{}", second["id"].as_str().expect("id"));
+    let moved = send(Method::PATCH, &path, input(json!(7127), "")).await;
+    assert_eq!(moved.status(), StatusCode::OK);
+    let moved: Value = moved.json().await.expect("printer");
+    assert_eq!(moved["serial"], second["serial"]);
     core.shutdown().await.expect("shutdown");
 }

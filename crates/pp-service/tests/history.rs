@@ -41,6 +41,11 @@ async fn fixture() -> (tempfile::TempDir, SqlitePool, Spool) {
     ams_links::insert(&pool, &AmsSpoolLink::create("p1", 0, 1, &spool.id))
         .await
         .expect("link");
+    // Расход считается от процента, который AMS сообщил раньше.
+    AmsSyncService::new(pool.clone())
+        .refresh_weights("p1", &ams(80))
+        .await
+        .expect("first report");
     (dir, pool, spool)
 }
 
@@ -389,4 +394,60 @@ async fn sent_file_is_kept_and_exported_without_overwriting() {
     let path = path.expect("fallback");
     assert!(path.starts_with(dir.path().join("exports")));
     assert_eq!(std::fs::read(path).expect("copy"), b"project");
+}
+
+#[tokio::test]
+async fn re_added_printer_keeps_its_moonraker_history() {
+    let (_dir, pool, _) = fixture().await;
+    let history = HistoryService::new(pool.clone());
+    let jobs = [
+        json!({"job_id": "000001", "status": "completed", "start_time": 1_790_000_000.25,
+               "end_time": 1_790_000_060.0, "filename": "a.gcode"}),
+    ];
+    let register = async |id: &str, serial: &str| {
+        sqlx::query(
+            "INSERT INTO printers (id, serial, registration, secret_ref, tls_pin) \
+             VALUES (?1, ?2, '{}', NULL, NULL)",
+        )
+        .bind(id)
+        .bind(serial)
+        .execute(&pool)
+        .await
+        .expect("printer");
+        let mut printer = snapshot("IDLE", 0).printer;
+        (printer.id, printer.serial) = (id.into(), serial.into());
+        printer
+    };
+    let old = register("k1", "KLIPPER10005").await;
+    assert_eq!(history.import_moonraker(&old, &jobs).await.expect("old"), 1);
+
+    // Такое же задание другого, действующего принтера остаётся за ним.
+    let other = register("k2", "KLIPPERB").await;
+    assert_eq!(
+        history
+            .import_moonraker(&other, &jobs)
+            .await
+            .expect("other"),
+        1
+    );
+
+    sqlx::query("DELETE FROM printers WHERE id = 'k1'")
+        .execute(&pool)
+        .await
+        .expect("delete");
+    let new = register("k3", "KLIPPERC").await;
+    assert_eq!(history.import_moonraker(&new, &jobs).await.expect("new"), 1);
+    assert_eq!(
+        history.import_moonraker(&new, &jobs).await.expect("again"),
+        0
+    );
+
+    let view = history.list(&HistoryFilter::default()).await.expect("list");
+    let mut owners: Vec<_> = view
+        .items
+        .iter()
+        .filter_map(|job| job.printer_id.as_deref())
+        .collect();
+    owners.sort_unstable();
+    assert_eq!((view.items.len(), owners), (2, vec!["k2", "k3"]));
 }

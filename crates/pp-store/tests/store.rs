@@ -323,3 +323,90 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
         widgets
     );
 }
+
+/// База, в которой ещё нет последней миграции.
+async fn outdated_database(path: &std::path::Path) -> sqlx::SqlitePool {
+    let pool = pp_store::connect(path).await.expect("connect");
+    let migrations: Vec<_> = pp_store::pool::MIGRATIONS.iter().cloned().collect();
+    let older = migrations[..migrations.len() - 1].to_vec();
+    sqlx::migrate::Migrator {
+        migrations: older.into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    }
+    .run(&pool)
+    .await
+    .expect("older schema");
+    pp_store::meta::put(&pool, "marker", "мои данные")
+        .await
+        .expect("data");
+    pool
+}
+
+#[tokio::test]
+async fn outdated_database_is_backed_up_before_migration() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = dir.path().join("studio.sqlite3");
+    let pool = outdated_database(&db).await;
+    let before = pp_store::applied_migrations(&pool).await.expect("count");
+    // Прерванная попытка оставила недописанный файл.
+    let backups = dir.path().join("backups");
+    std::fs::create_dir_all(&backups).expect("dir");
+    let partial = backups.join("studio-before-update.partial");
+    std::fs::write(&partial, "обрывок").expect("leftover");
+
+    let copy = pp_store::backup_before_migrate(&pool, &db)
+        .await
+        .expect("backup")
+        .expect("copy is needed");
+    pp_store::migrate(&pool).await.expect("migrate");
+    assert!(!partial.exists());
+
+    let saved = pp_store::connect(&copy).await.expect("open copy");
+    assert_eq!(
+        pp_store::applied_migrations(&saved).await.expect("count"),
+        before
+    );
+    assert_eq!(
+        pp_store::meta::get(&saved, "marker").await.expect("get"),
+        Some("мои данные".to_owned())
+    );
+    saved.close().await;
+
+    // Повторный запуск копию не трогает.
+    let bytes = std::fs::read(&copy).expect("read");
+    let again = pp_store::backup_before_migrate(&pool, &db)
+        .await
+        .expect("second start");
+    assert_eq!(again, None);
+    assert_eq!(std::fs::read(&copy).expect("read"), bytes);
+}
+
+#[tokio::test]
+async fn new_database_is_not_backed_up() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = dir.path().join("studio.sqlite3");
+    let pool = pp_store::connect(&db).await.expect("connect");
+    let copy = pp_store::backup_before_migrate(&pool, &db)
+        .await
+        .expect("new database");
+    assert_eq!(copy, None);
+    assert!(!dir.path().join("backups").exists());
+}
+
+#[tokio::test]
+async fn failed_backup_is_reported_and_schema_stays() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = dir.path().join("studio.sqlite3");
+    let pool = outdated_database(&db).await;
+    let before = pp_store::applied_migrations(&pool).await.expect("count");
+    std::fs::write(dir.path().join("backups"), "не каталог").expect("obstacle");
+
+    let error = pp_store::backup_before_migrate(&pool, &db)
+        .await
+        .expect_err("backup is impossible");
+    assert!(matches!(error, pp_store::StoreError::Backup { .. }));
+    assert_eq!(
+        pp_store::applied_migrations(&pool).await.expect("count"),
+        before
+    );
+}

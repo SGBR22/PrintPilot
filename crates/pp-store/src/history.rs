@@ -148,6 +148,33 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Option<PrintJob>, StoreE
     one(pool, "id = ?1", id).await
 }
 
+/// Задание Moonraker, импортированное под прежним серийным номером принтера.
+///
+/// `tail` — ключ без серийного номера: номер задания и время начала. Ищет среди
+/// записей этого принтера и записей без принтера: чужие не перепривязываются.
+pub async fn moved_moonraker_job(
+    pool: &SqlitePool,
+    printer_id: &str,
+    tail: &str,
+    job: &PrintJob,
+) -> Result<Option<PrintJob>, StoreError> {
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM print_jobs \
+         WHERE started_at = ?1 AND substr(import_key, instr(import_key, ':') + 1) = ?2 \
+           AND name IS ?3 AND (printer_id IS NULL OR printer_id = ?4) LIMIT 1",
+    )
+    .bind(stamp(job.started_at))
+    .bind(tail)
+    .bind(&job.name)
+    .bind(printer_id)
+    .fetch_optional(pool)
+    .await?;
+    match id {
+        Some(id) => get(pool, &id).await,
+        None => Ok(None),
+    }
+}
+
 async fn one(
     pool: &SqlitePool,
     condition: &str,

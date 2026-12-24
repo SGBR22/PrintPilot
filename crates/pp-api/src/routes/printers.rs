@@ -106,6 +106,9 @@ pub(crate) async fn remove(
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     service(&state)?.remove(&id).await.map_err(error)?;
+    if let Some(bridge) = &state.bridge {
+        bridge.forget(&id).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

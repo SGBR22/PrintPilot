@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
 use super::AssistantError;
@@ -354,7 +354,8 @@ pub fn server_exe(dir: &Path) -> PathBuf {
     })
 }
 
-/// Скачивает файл с проверкой размера и SHA-256; готовый файл не качается снова.
+/// Скачивает файл с проверкой размера и SHA-256; готовый файл не качается снова,
+/// а прерванная загрузка продолжается с места обрыва.
 ///
 /// `progress` получает число скачанных байтов.
 pub async fn download(
@@ -374,37 +375,85 @@ pub async fn download(
         tokio::fs::create_dir_all(parent).await?;
     }
     let partial = target.with_extension("part");
-    let mut response = http
-        .get(artifact.url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| AssistantError::Download(error.to_string()))?;
-    let mut file = tokio::fs::File::create(&partial).await?;
     let mut hasher = Sha256::new();
-    let mut done = 0_u64;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| AssistantError::Download(error.to_string()))?
-    {
-        done += chunk.len() as u64;
-        if done > artifact.size {
-            break;
+    let mut done = hash_partial(&partial, &mut hasher).await?;
+    progress(done.min(artifact.size));
+    // Файл мог скачаться целиком, но не переименоваться: запрос уже не нужен.
+    if done < artifact.size {
+        let network = |error: reqwest::Error| AssistantError::Download(error.to_string());
+        let mut request = http.get(artifact.url);
+        if done > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={done}-"));
         }
-        hasher.update(&chunk);
-        file.write_all(&chunk).await?;
-        progress(done);
+        let mut response = request.send().await.map_err(network)?;
+        if response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            // Остаток не от этого файла: следующая попытка начнёт с начала.
+            tokio::fs::remove_file(&partial).await?;
+        }
+        response = response.error_for_status().map_err(network)?;
+        let resumed = response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        if !resumed {
+            hasher = Sha256::new();
+            done = 0;
+        }
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(resumed)
+            .truncate(!resumed)
+            .open(&partial)
+            .await?;
+        let mut broken = None;
+        while done <= artifact.size {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    done += chunk.len() as u64;
+                    hasher.update(&chunk);
+                    file.write_all(&chunk).await?;
+                    progress(done.min(artifact.size));
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    broken = Some(network(error));
+                    break;
+                }
+            }
+        }
+        file.flush().await?;
+        if let Some(error) = broken {
+            return Err(error);
+        }
+        if done < artifact.size {
+            return Err(AssistantError::Download(
+                "соединение закрылось раньше конца файла".into(),
+            ));
+        }
     }
-    file.flush().await?;
-    drop(file);
-    let digest = hex(&hasher.finalize());
-    if done != artifact.size || digest != artifact.sha256 {
+    if done != artifact.size || hex(&hasher.finalize()) != artifact.sha256 {
         let _ = tokio::fs::remove_file(&partial).await;
         return Err(AssistantError::Checksum(file_name(artifact.url).to_owned()));
     }
     tokio::fs::rename(&partial, target).await?;
     Ok(())
+}
+
+/// Учитывает в сумме уже скачанную часть и возвращает её размер.
+async fn hash_partial(path: &Path, hasher: &mut Sha256) -> Result<u64, AssistantError> {
+    let mut file = match tokio::fs::File::open(path).await {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.into()),
+    };
+    let mut buffer = vec![0; 1024 * 1024];
+    let mut size = 0;
+    loop {
+        let count = file.read(&mut buffer).await?;
+        if count == 0 {
+            return Ok(size);
+        }
+        hasher.update(&buffer[..count]);
+        size += count as u64;
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -641,5 +690,120 @@ mod tests {
             .await
             .expect("download");
         assert_eq!(std::fs::read(&target).expect("read"), b"hello");
+    }
+
+    /// Сервер файла `hello`: запоминает заголовки `Range`, на которые ответил.
+    async fn file_server(
+        ranges: bool,
+    ) -> (Artifact, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::http::{HeaderMap, StatusCode};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        let answer = move |headers: HeaderMap| {
+            let range = headers
+                .get("range")
+                .map(|value| value.to_str().expect("text").to_owned());
+            log.lock()
+                .expect("log")
+                .push(range.clone().unwrap_or_default());
+            let from = range.filter(|_| ranges).and_then(|range| {
+                range
+                    .strip_prefix("bytes=")?
+                    .strip_suffix('-')?
+                    .parse::<usize>()
+                    .ok()
+            });
+            std::future::ready(match from {
+                Some(from) => (StatusCode::PARTIAL_CONTENT, &"hello"[from..]),
+                None => (StatusCode::OK, "hello"),
+            })
+        };
+        tokio::spawn(async move {
+            let app = axum::Router::new().route("/f.bin", axum::routing::get(answer));
+            axum::serve(listener, app).await.expect("serve");
+        });
+        let artifact = Artifact {
+            url: Box::leak(format!("http://{addr}/f.bin").into_boxed_str()),
+            sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            size: 5,
+        };
+        (artifact, asked)
+    }
+
+    #[tokio::test]
+    async fn download_continues_from_the_partial_file() {
+        // Что уже на диске, умеет ли сервер Range, какие запросы ожидаются.
+        let cases: [(&str, bool, &[&str]); 3] = [
+            ("he", true, &["bytes=2-"]),
+            ("he", false, &["bytes=2-"]),
+            ("hello", true, &[]),
+        ];
+        for (partial, ranges, expected) in cases {
+            let (artifact, asked) = file_server(ranges).await;
+            let dir = tempfile::tempdir().expect("tempdir");
+            let target = dir.path().join("f.bin");
+            std::fs::write(dir.path().join("f.part"), partial).expect("partial");
+            download(&reqwest::Client::new(), &artifact, &target, |_| {})
+                .await
+                .expect("download");
+            assert_eq!(std::fs::read(&target).expect("read"), b"hello");
+            assert_eq!(*asked.lock().expect("log"), expected);
+            assert!(!dir.path().join("f.part").exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn damaged_partial_file_is_dropped_and_retried() {
+        let (artifact, asked) = file_server(true).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("f.bin");
+        std::fs::write(dir.path().join("f.part"), "XX").expect("partial");
+        let http = reqwest::Client::new();
+        assert!(matches!(
+            download(&http, &artifact, &target, |_| {}).await,
+            Err(AssistantError::Checksum(_))
+        ));
+        download(&http, &artifact, &target, |_| {})
+            .await
+            .expect("second attempt");
+        assert_eq!(std::fs::read(&target).expect("read"), b"hello");
+        assert_eq!(*asked.lock().expect("log"), ["bytes=2-", ""]);
+    }
+
+    #[tokio::test]
+    async fn broken_download_keeps_what_was_received() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request).await;
+            // Обещано пять байтов, пришло два, соединение закрыто.
+            let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhe";
+            socket.write_all(answer).await.expect("answer");
+            socket.shutdown().await.expect("close");
+        });
+        let artifact = Artifact {
+            url: Box::leak(format!("http://{addr}/f.bin").into_boxed_str()),
+            sha256: "00",
+            size: 5,
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let result = download(
+            &reqwest::Client::new(),
+            &artifact,
+            &dir.path().join("f.bin"),
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(AssistantError::Download(_))));
+        let kept = std::fs::read(dir.path().join("f.part")).expect("kept");
+        assert_eq!(kept, b"he");
     }
 }

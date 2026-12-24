@@ -10,6 +10,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -204,13 +205,30 @@ pub struct BridgeService {
     stop: CancellationToken,
 }
 
+/// Где сейчас принтер и какому сертификату верить.
+type Target = (IpAddr, TlsConnector);
+
+/// Узнаёт [`Target`] на каждое соединение: роутер мог выдать принтеру новый адрес.
+type Route = Box<
+    dyn Fn() -> Pin<Box<dyn Future<Output = Result<Target, PrinterError>> + Send>> + Send + Sync,
+>;
+
+fn route(printers: PrinterService, id: String) -> Route {
+    Box::new(move || {
+        let (printers, id) = (printers.clone(), id.clone());
+        Box::pin(async move {
+            let (address, _, pin) = printers.lan_access(&id).await?;
+            Ok((address, crate::printer_bambu::pinned_connector(&pin)?))
+        })
+    })
+}
+
 /// Всё, что нужно одному соединению.
 struct Relay {
     printer_id: String,
-    address: IpAddr,
+    route: Route,
     mqtt_port: u16,
     ftps_port: u16,
-    connector: TlsConnector,
     acceptor: TlsAcceptor,
     /// curl в Bambu Studio умеет FTPS только с TLS 1.2, как у принтера.
     ftps_acceptor: TlsAcceptor,
@@ -256,6 +274,12 @@ impl BridgeService {
         // Копии прошлого сеанса ни с чем уже не связать.
         let _ = tokio::fs::remove_dir_all(self.dir.join("incoming")).await;
         match pp_store::meta::get(&self.pool, META_PRINTER).await {
+            // Принтер могли удалить, а выключить приём не успели.
+            Ok(Some(id))
+                if !id.is_empty() && matches!(self.printers.registered(&id).await, Ok(false)) =>
+            {
+                self.forget(&id).await;
+            }
             Ok(Some(id)) if !id.is_empty() => {
                 let _gate = self.gate.lock().await;
                 self.launch(id).await;
@@ -323,6 +347,18 @@ impl BridgeService {
         Ok(self.view().await)
     }
 
+    /// Выключает приём, если он включён для этого, уже удалённого, принтера.
+    pub async fn forget(&self, printer_id: &str) {
+        let result = match pp_store::meta::get(&self.pool, META_PRINTER).await {
+            Ok(Some(id)) if id == printer_id => self.select(None).await.map(drop),
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = result {
+            tracing::warn!(%error, "bridge of a removed printer was not turned off");
+        }
+    }
+
     async fn launch(&self, id: String) {
         self.live().view.printer_id = Some(id.clone());
         let result = self.open(&id).await;
@@ -348,7 +384,9 @@ impl BridgeService {
             "printer_unavailable"
         };
         let snapshot = self.printers.snapshot(id).map_err(unavailable)?;
-        let (address, _, pin) = self.printers.lan_access(id).await.map_err(unavailable)?;
+        let route = route(self.printers.clone(), id.to_owned());
+        // Без адреса, кода или отпечатка открывать порты рано.
+        route().await.map_err(unavailable)?;
         let printer = snapshot.printer;
         let alias = alias(&printer.serial);
         let identity = self.identity(id, &alias).await.map_err(|error| {
@@ -357,10 +395,9 @@ impl BridgeService {
         })?;
         let relay = Arc::new(Relay {
             printer_id: id.to_owned(),
-            address,
+            route,
             mqtt_port: MQTT_PORT,
             ftps_port: FTPS_PORT,
-            connector: crate::printer_bambu::pinned_connector(&pin).map_err(unavailable)?,
             acceptor: identity.acceptor(rustls::ALL_VERSIONS)?,
             ftps_acceptor: identity.acceptor(&[&rustls::version::TLS12])?,
             name: format!("PrintPilot · {}", printer.name),
@@ -659,14 +696,10 @@ impl Relay {
 
     async fn dial(
         &self,
-        socket: TcpStream,
+        (address, connector): &Target,
+        port: u16,
     ) -> Result<rumqttc::tokio_rustls::client::TlsStream<TcpStream>, PrinterError> {
-        let _ = socket.set_nodelay(true);
-        let server = ServerName::IpAddress(self.address.into());
-        tokio::time::timeout(HANDSHAKE, self.connector.connect(server, socket))
-            .await
-            .map_err(|_| PrinterError::Timeout)?
-            .map_err(|_| PrinterError::Tls)
+        secure(*address, connector, connect(*address, port).await?).await
     }
 
     /// Ответ на «что ты за принтер» при ручном добавлении по адресу.
@@ -706,9 +739,7 @@ impl Relay {
     /// MQTT: пакеты идут как есть, меняется только серийный номер.
     async fn mqtt(&self, client: TcpStream) -> Result<(), PrinterError> {
         let client = self.accept(&self.acceptor, client).await?;
-        let printer = self
-            .dial(connect(self.address, self.mqtt_port).await?)
-            .await?;
+        let printer = self.dial(&(self.route)().await?, self.mqtt_port).await?;
         let _online = Online::new(&self.live);
         let (client_read, client_write) = tokio::io::split(client);
         let (printer_read, mut printer_write) = tokio::io::split(printer);
@@ -780,9 +811,9 @@ impl Relay {
     async fn ftps(&self, client: TcpStream) -> Result<(), PrinterError> {
         let network = |_| PrinterError::Network;
         let client = self.accept(&self.ftps_acceptor, client).await?;
-        let printer = self
-            .dial(connect(self.address, self.ftps_port).await?)
-            .await?;
+        // Канал данных идёт туда же, куда управляющий, даже если адрес сменится.
+        let target = (self.route)().await?;
+        let printer = self.dial(&target, self.ftps_port).await?;
         let (client_read, mut client_write) = tokio::io::split(client);
         let (printer_read, mut printer_write) = tokio::io::split(printer);
         let mut commands = BufReader::new(client_read);
@@ -811,7 +842,7 @@ impl Relay {
                         send(&mut client_write, &answer).await?;
                         continue;
                     };
-                    let upstream = connect(self.address, port).await?;
+                    let upstream = connect(target.0, port).await?;
                     let local = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
                         .await
                         .map_err(network)?;
@@ -848,7 +879,7 @@ impl Relay {
                         self.accept(&self.ftps_acceptor, socket).await
                     };
                     let (mut studio, mut upstream) =
-                        tokio::try_join!(download, self.dial(upstream))?;
+                        tokio::try_join!(download, secure(target.0, &target.1, upstream))?;
                     let copy = if verb == "STOR" {
                         let mut copy = Copy::create(&self.dir).await;
                         let clean = pump(&mut studio, &mut upstream, copy.as_mut()).await?;
@@ -903,6 +934,20 @@ impl Relay {
             started: None,
         });
     }
+}
+
+/// TLS к принтеру поверх открытого соединения.
+async fn secure(
+    address: IpAddr,
+    connector: &TlsConnector,
+    socket: TcpStream,
+) -> Result<rumqttc::tokio_rustls::client::TlsStream<TcpStream>, PrinterError> {
+    let _ = socket.set_nodelay(true);
+    let server = ServerName::IpAddress(address.into());
+    tokio::time::timeout(HANDSHAKE, connector.connect(server, socket))
+        .await
+        .map_err(|_| PrinterError::Timeout)?
+        .map_err(|_| PrinterError::Tls)
 }
 
 /// Считает открытые соединения Bambu Studio.

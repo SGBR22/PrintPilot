@@ -9,7 +9,7 @@
 
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -161,6 +161,7 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
 /// Запуск после включения журнала: любая ошибка отсюда попадает в файл.
 async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     let pool = pp_store::connect(&paths.db_path).await?;
+    pp_store::backup_before_migrate(&pool, &paths.db_path).await?;
     let migration_report = pp_store::migrate(&pool).await?;
     let seeded = settings::seed_defaults(&pool, &Settings::default()).await?;
     meta::ensure_install(
@@ -355,11 +356,6 @@ fn generate_session_token() -> String {
         token.push_str(&format!("{byte:02x}"));
     }
     token
-}
-
-/// Каталог данных по умолчанию (для диагностики и тестов).
-pub fn default_data_dir() -> Result<PathBuf, InitError> {
-    Ok(AppPaths::resolve()?.data_dir)
 }
 
 /// Автосписание катушек склада по AMS.

@@ -15,8 +15,8 @@ use chrono::Utc;
 use pp_domain::{
     printer_workspace::PrinterWorkspace,
     printers::{
-        ConnectionState, Printer, PrinterCapabilities, PrinterCommand, PrinterConnection,
-        PrinterProtocol, PrinterSnapshot, Telemetry,
+        ConnectionState, MOONRAKER_PORT, Printer, PrinterCapabilities, PrinterCommand,
+        PrinterConnection, PrinterProtocol, PrinterSnapshot, Telemetry,
     },
 };
 use pp_store::{
@@ -148,9 +148,9 @@ pub struct PrinterService {
     profiles: Arc<std::sync::Mutex<HashMap<String, klipper::Profile>>>,
     /// Живые MQTT-каналы Bambu: команды идут через соединение телеметрии.
     links: Arc<std::sync::Mutex<HashMap<String, bambu::Link>>>,
-    /// Команды выполняются по одной: два одновременных перемещения не должны
-    /// обгонять друг друга.
-    commands: Arc<Mutex<()>>,
+    /// Команды одного принтера выполняются по одной: два одновременных
+    /// перемещения не должны обгонять друг друга. Другие принтеры не ждут.
+    commands: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     /// Принтеры, на которых сработала аварийная остановка. Обычные команды
     /// ждут переподключения, чтобы не уйти в очередь после M112.
     emergency: Arc<std::sync::Mutex<HashSet<String>>>,
@@ -331,11 +331,22 @@ impl PrinterService {
                 }
             }
         }
+        // Номер Klipper без введённого — случайный: при правке он сохраняется.
+        if let Some(old) = previous.filter(|old| {
+            input.serial.trim().is_empty()
+                && klipper_endpoint(&input.connection).is_some()
+                && klipper_endpoint(&old.printer.connection).is_some()
+        }) {
+            input.serial.clone_from(&old.printer.serial);
+        }
         let (mut row, supplied) = registration(id.clone(), input)?;
-        if rows
-            .iter()
-            .any(|other| other.printer.id != id && other.printer.serial == row.printer.serial)
-        {
+        let endpoint = klipper_endpoint(&row.printer.connection);
+        if rows.iter().any(|other| {
+            other.printer.id != id
+                && (other.printer.serial == row.printer.serial
+                    || endpoint.is_some()
+                        && klipper_endpoint(&other.printer.connection) == endpoint)
+        }) {
             return Err(PrinterError::Duplicate);
         }
         let old_ref = previous.and_then(|other| other.secret_ref.clone());
@@ -425,6 +436,10 @@ impl PrinterService {
         store::remove(&self.pool, id).await?;
         stop_job(jobs.remove(id)).await;
         self.forget(id);
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
         self.snapshots.send_modify(|snapshots| {
             snapshots.remove(id);
         });
@@ -532,7 +547,8 @@ impl PrinterService {
                 ..
             } => {
                 let secret = self.secret(&row, None).await?;
-                let _gate = self.commands.lock().await;
+                let queue = self.queue(id);
+                let _gate = queue.lock().await;
                 let profile = self.klipper_profile(&row, secret.as_deref()).await?;
                 klipper::command(&self.http, &row, secret.as_deref(), &profile, &command).await
             }
@@ -551,10 +567,21 @@ impl PrinterService {
                     .secret(&row, None)
                     .await?
                     .ok_or(PrinterError::Authentication)?;
-                let _gate = self.commands.lock().await;
+                let queue = self.queue(id);
+                let _gate = queue.lock().await;
                 bambu::command(&row, secret, &command).await
             }
         }
+    }
+
+    /// Очередь команд принтера.
+    fn queue(&self, id: &str) -> Arc<Mutex<()>> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
     }
 
     fn link(&self, id: &str) -> Option<bambu::Link> {
@@ -840,6 +867,15 @@ impl PrinterService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(id);
+    }
+
+    /// Есть ли принтер в базе; снимок мог ещё не появиться.
+    pub(crate) async fn registered(&self, id: &str) -> Result<bool, PrinterError> {
+        match self.row(id).await {
+            Ok(_) => Ok(true),
+            Err(PrinterError::NotFound) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     async fn row(&self, id: &str) -> Result<Registration, PrinterError> {
@@ -1272,15 +1308,28 @@ fn validate_serial(serial: &str) -> Result<String, PrinterError> {
     Ok(serial)
 }
 
-/// Стабильный серийный номер для Klipper: адрес без разделителей.
-fn derived_serial(address: IpAddr) -> String {
-    let digits: String = address
-        .to_string()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|symbol| symbol.to_ascii_uppercase())
-        .collect();
-    format!("KLIPPER{digits}")
+/// Номер для Klipper, который его не сообщает. Случайный: адрес может
+/// смениться или достаться другому принтеру.
+fn random_serial() -> String {
+    format!(
+        "KLIPPER{}",
+        uuid::Uuid::new_v4()
+            .simple()
+            .to_string()
+            .to_ascii_uppercase()
+    )
+}
+
+/// Адрес и порт Moonraker; `None` — это не Klipper.
+fn klipper_endpoint(connection: &PrinterConnection) -> Option<(IpAddr, u16)> {
+    match connection {
+        PrinterConnection::Local {
+            address,
+            protocol: PrinterProtocol::Klipper,
+            port,
+        } => Some((*address, port.unwrap_or(MOONRAKER_PORT))),
+        _ => None,
+    }
 }
 
 fn registration(
@@ -1337,7 +1386,7 @@ fn registration(
                 return Err(PrinterError::Invalid);
             }
             if input.serial.trim().is_empty() {
-                derived_serial(*address)
+                random_serial()
             } else {
                 validate_serial(&input.serial)?
             }
@@ -1509,7 +1558,7 @@ mod tests {
     }
 
     #[test]
-    fn klipper_serial_is_derived_from_address_when_missing() {
+    fn klipper_serial_is_random_when_missing() {
         let input = PrinterInput {
             name: "Воркшоп".into(),
             serial: String::new(),
@@ -1525,8 +1574,75 @@ mod tests {
             camera_access_code: None,
         };
         let (row, secret) = registration("id".into(), input).expect("registration");
-        assert_eq!(row.printer.serial, "KLIPPER192168130");
+        assert!(validate_serial(&row.printer.serial).is_ok());
+        assert_ne!(random_serial(), random_serial());
         assert!(secret.is_none());
+    }
+
+    /// Очередь занята медленной командой одного принтера.
+    #[tokio::test]
+    async fn busy_printer_delays_only_its_own_commands() {
+        use axum::{Json, Router, routing::any};
+        let dir = tempfile::tempdir().expect("dir");
+        let pool = pp_store::connect(&dir.path().join("studio.sqlite3"))
+            .await
+            .expect("connect");
+        pp_store::migrate(&pool).await.expect("migrate");
+        let service = PrinterService::start(pool, "test".into(), CancellationToken::new())
+            .await
+            .expect("service");
+        let mut ids = Vec::new();
+        for name in ["A", "B"] {
+            let socket = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let port = socket.local_addr().expect("address").port();
+            let app = Router::new().fallback(any(|| async { Json(serde_json::json!({})) }));
+            tokio::spawn(async move { axum::serve(socket, app).await });
+            let input = PrinterInput {
+                name: name.into(),
+                serial: String::new(),
+                model: None,
+                connection: PrinterConnection::Local {
+                    address: address("127.0.0.1"),
+                    protocol: PrinterProtocol::Klipper,
+                    port: Some(port),
+                },
+                access_code: None,
+                tls_pin: None,
+                api_key: None,
+                camera_access_code: None,
+            };
+            let id = service.save(None, input).await.expect("save").id;
+            service
+                .profiles
+                .lock()
+                .expect("profiles")
+                .insert(id.clone(), klipper::Profile::default());
+            ids.push(id);
+        }
+
+        let queue = service.queue(&ids[0]);
+        let slow = queue.lock().await;
+        let limit = Duration::from_secs(3);
+        tokio::time::timeout(limit, service.command(&ids[1], PrinterCommand::Pause))
+            .await
+            .expect("B does not wait for A")
+            .expect("accepted");
+        let second = service.command(&ids[0], PrinterCommand::Pause);
+        tokio::pin!(second);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), &mut second)
+                .await
+                .is_err(),
+            "команды одного принтера идут по одной"
+        );
+        drop(slow);
+        tokio::time::timeout(limit, second)
+            .await
+            .expect("released")
+            .expect("accepted");
+        service.shutdown().await;
     }
 
     #[test]
