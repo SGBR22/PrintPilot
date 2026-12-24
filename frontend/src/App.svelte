@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
   import MainLayout from '$app/layout/MainLayout.svelte';
   import { initRouter, routerState } from '$app/router.svelte';
+  import { revision, startChangeStream } from '$lib/stores/changes.svelte';
+  import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
   import { startSystemPolling } from '$lib/stores/system.svelte';
   import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { checkForUpdates } from '$lib/stores/updater.svelte';
@@ -18,6 +20,7 @@
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
   import Printers from '$routes/printers/Printers.svelte';
+  import PhoneRequest from '$routes/settings/PhoneRequest.svelte';
   import SettingsScreen from '$routes/settings/Settings.svelte';
   import CinemaStage from '$lib/theme/cinema/CinemaStage.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
@@ -38,9 +41,17 @@
     return watchSmoothness(quality);
   });
 
+  $effect(() => {
+    if (revision('spools') > 0 && untrack(() => spoolsState.loaded)) untrack(() => void loadSpools());
+  });
+  $effect(() => {
+    if (revision('settings') > 0) untrack(() => settingsState.status !== 'saving' && void loadSettings());
+  });
+
   onMount(() => {
     const stopRouter = initRouter();
     const stopPolling = startSystemPolling();
+    const stopChanges = startChangeStream();
     // Проверка при запуске идёт всегда, но при выключенной автопроверке
     // баннер появляется только для крупного обновления (смена X или Y в X.Y.Z).
     void loadSettings().then(() => {
@@ -50,6 +61,7 @@
     return () => {
       stopRouter();
       stopPolling();
+      stopChanges();
     };
   });
 </script>
@@ -105,6 +117,7 @@
 </MainLayout>
 
 <div class="prompts">
+  <PhoneRequest />
   {#if routerState.route !== 'ams-import'}<AmsChanges />{/if}
   {#if routerState.route !== 'assistant'}<PendingActions />{/if}
 </div>

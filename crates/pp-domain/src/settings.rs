@@ -33,9 +33,11 @@ pub const KEY_WHATS_NEW_SEEN: &str = "whats_new_seen";
 pub const KEY_HEAT_PRESETS: &str = "heat_presets";
 /// Ключ тонкой настройки тем: отличия от стандартного вида по каждой палитре.
 pub const KEY_THEME_EFFECTS: &str = "theme_effects";
+/// Ключ поведения при закрытии окна, пока включён доступ с телефона.
+pub const KEY_CLOSE_ACTION: &str = "close_action";
 
 /// Все известные ключи настроек в стабильном порядке.
-pub const ALL_KEYS: [&str; 10] = [
+pub const ALL_KEYS: [&str; 11] = [
     KEY_THEME,
     KEY_PALETTE,
     KEY_LOCALE,
@@ -46,6 +48,7 @@ pub const ALL_KEYS: [&str; 10] = [
     KEY_WHATS_NEW_SEEN,
     KEY_HEAT_PRESETS,
     KEY_THEME_EFFECTS,
+    KEY_CLOSE_ACTION,
 ];
 
 /// Пресет прогрева: материал и температуры, °C.
@@ -375,6 +378,19 @@ impl Locale {
     }
 }
 
+/// Что делать при закрытии окна, пока программа обслуживает телефон.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseAction {
+    /// Спросить и запомнить ответ.
+    #[default]
+    Ask,
+    /// Остаться в трее.
+    Tray,
+    /// Завершить программу.
+    Quit,
+}
+
 /// Полный набор настроек приложения.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -402,6 +418,8 @@ pub struct Settings {
     pub heat_presets: HeatPresets,
     /// Тонкая настройка тем; пусто — все темы как задуманы.
     pub theme_effects: ThemeEffectsMap,
+    /// Поведение при закрытии окна.
+    pub close_action: CloseAction,
 }
 
 impl Default for Settings {
@@ -417,6 +435,7 @@ impl Default for Settings {
             whats_new_seen: SeenVersion::default(),
             heat_presets: HeatPresets::default(),
             theme_effects: ThemeEffectsMap::default(),
+            close_action: CloseAction::Ask,
         }
     }
 }
@@ -456,6 +475,10 @@ impl Settings {
         entries.insert(
             KEY_THEME_EFFECTS.to_owned(),
             serde_json::to_value(&self.theme_effects).unwrap_or_default(),
+        );
+        entries.insert(
+            KEY_CLOSE_ACTION.to_owned(),
+            serde_json::to_value(self.close_action).unwrap_or_default(),
         );
         entries
     }
@@ -510,6 +533,10 @@ impl Settings {
                     settings.theme_effects =
                         serde_json::from_value(value.clone()).unwrap_or_default();
                 }
+                KEY_CLOSE_ACTION => {
+                    settings.close_action = serde_json::from_value(value.clone())
+                        .map_err(|error| invalid(key, error.to_string()))?;
+                }
                 other => {
                     return Err(DomainError::UnknownSetting {
                         key: other.to_owned(),
@@ -552,6 +579,9 @@ impl Settings {
         if let Some(theme_effects) = &patch.theme_effects {
             self.theme_effects = theme_effects.clone();
         }
+        if let Some(close_action) = patch.close_action {
+            self.close_action = close_action;
+        }
     }
 }
 
@@ -582,6 +612,8 @@ pub struct SettingsPatch {
     pub heat_presets: Option<HeatPresets>,
     /// Новая настройка тем целиком (пустой набор — вернуть стандартный вид).
     pub theme_effects: Option<ThemeEffectsMap>,
+    /// Новое поведение при закрытии окна.
+    pub close_action: Option<CloseAction>,
 }
 
 impl SettingsPatch {
@@ -598,6 +630,7 @@ impl SettingsPatch {
             && self.auto_update_check.is_none()
             && self.heat_presets.is_none()
             && self.theme_effects.is_none()
+            && self.close_action.is_none()
     }
 }
 
@@ -739,6 +772,7 @@ mod tests {
             heat_presets: HeatPresets::default(),
             theme_effects: serde_json::from_str(r#"{"rain":{"motion":false,"speed":50}}"#)
                 .expect("valid effects"),
+            close_action: CloseAction::Tray,
         };
         let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
         assert_eq!(restored, settings);

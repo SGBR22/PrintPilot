@@ -46,6 +46,8 @@ export interface SettingsValues {
   heat_presets: HeatPresetValue[];
   /** Тонкая настройка тем: только отличия от стандартного вида. */
   theme_effects: ThemeEffectsMap;
+  /** Закрытие окна при включённом доступе с телефона. */
+  close_action: 'ask' | 'tray' | 'quit';
 }
 
 /** Качество живых сцен: само упрощается, всегда облегчённое или полное. */
@@ -152,6 +154,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   whats_new_seen: '',
   heat_presets: [],
   theme_effects: {},
+  close_action: 'ask',
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
@@ -166,6 +169,7 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'whats_new_seen',
   'heat_presets',
   'theme_effects',
+  'close_action',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */

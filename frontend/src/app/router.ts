@@ -14,7 +14,7 @@ export const ROUTES = [
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
 
 /** Вкладки настроек в порядке показа. */
-export const SETTINGS_TABS = ['appearance', 'bambu', 'system'] as const;
+export const SETTINGS_TABS = ['appearance', 'bambu', 'phone', 'system'] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 

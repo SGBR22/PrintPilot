@@ -63,6 +63,8 @@ pub struct Core {
     pool: SqlitePool,
     printers: pp_service::printers::PrinterService,
     assistant: pp_service::assistant::AssistantService,
+    mobile: pp_service::MobileService,
+    settings: SettingsService,
     _log_guard: Option<LogGuard>,
 }
 
@@ -99,6 +101,18 @@ impl Core {
     #[must_use]
     pub fn cancel_token(&self) -> CancellationToken {
         self.cancel.clone()
+    }
+
+    /// Обслуживает ли программа телефон.
+    #[must_use]
+    pub fn serves_phone(&self) -> bool {
+        self.mobile.desired().borrow().enabled
+    }
+
+    /// Настройки: оболочке нужны язык и поведение при закрытии окна.
+    #[must_use]
+    pub fn settings(&self) -> &SettingsService {
+        &self.settings
     }
 
     /// Дожидается сигнала остановки извне (API, Ctrl+C, оболочка).
@@ -192,8 +206,9 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     let downloads = directories::UserDirs::new()
         .and_then(|dirs| dirs.download_dir().map(std::path::Path::to_path_buf));
 
+    let settings_service = SettingsService::new(pool.clone());
     let mut state = ApiState::new(
-        SettingsService::new(pool.clone()),
+        settings_service.clone(),
         SpoolService::new(pool.clone()),
         DashboardService::new(pool.clone()),
         system,
@@ -266,7 +281,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     state.changes = changes;
     state.mobile = Some(mobile.clone());
     tokio::spawn(crate::mobile_server::run(
-        mobile,
+        mobile.clone(),
         pp_api::phone_router(state.clone()),
         cancel.child_token(),
     ));
@@ -328,6 +343,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         pool,
         printers,
         assistant,
+        mobile,
+        settings: settings_service,
         _log_guard: None,
     })
 }

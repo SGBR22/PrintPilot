@@ -17,6 +17,7 @@
   import { spoolName } from '$lib/lab/labels';
   import { blankNote, compare, emptyDetails, errorText, guessRoles, quickNote, savesDone, toInput } from '$lib/lab/model';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
+  import { revision } from '$lib/stores/changes.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
 
@@ -113,7 +114,7 @@
       id = project.id;
       const { files } = await getProjectFiles(id);
       const details = guessRoles(project.details, files);
-      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id);
+      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id, project.updated_at);
     });
     busy = false;
     // Проект уже создан: даже если папка не прочиталась, показываем его.
@@ -147,14 +148,15 @@
       .join(' · ');
   }
 
-  onMount(() => {
-    const stop = startPrinterStream();
+  onMount(startPrinterStream);
+
+  $effect(() => {
+    void [revision('lab'), revision('spools')];
     void run(async () => {
       await savesDone();
       [projects, notes, spools] = await Promise.all([getProjects(), getNotes(), getSpools().then((page) => page.items)]);
       loaded = true;
     });
-    return stop;
   });
 </script>
 

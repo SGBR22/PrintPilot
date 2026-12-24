@@ -70,6 +70,7 @@
   import type { Recording } from '$lib/assistant/wav';
   import { VOICE_RATE, startRecording } from '$lib/assistant/wav';
   import { t } from '$lib/i18n';
+  import { revision } from '$lib/stores/changes.svelte';
   import type { TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
   import MemoryPanel from './MemoryPanel.svelte';
@@ -545,7 +546,7 @@
         </form>
       </section>
     {/if}
-    <aside class="pp-split__side"><MemoryPanel version={memoryVersion} /></aside>
+    <aside class="pp-split__side"><MemoryPanel version={memoryVersion + revision('assistant')} /></aside>
     </div>
   {/if}
 </div>

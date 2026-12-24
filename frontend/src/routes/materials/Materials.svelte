@@ -84,9 +84,9 @@
     editor = null;
   }
 
-  async function handleSave(input: SpoolInput): Promise<string | null> {
+  async function handleSave(input: SpoolInput, version: string): Promise<string | null> {
     const id = editor?.spool?.id ?? null;
-    const failure = await saveSpool(input, id);
+    const failure = await saveSpool(input, id, version);
     if (!failure) {
       editor = null;
       actionError = null;

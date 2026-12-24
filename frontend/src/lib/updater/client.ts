@@ -10,6 +10,8 @@
  * (`npm run dev:web`) их нет, и обычные экраны должны работать как раньше.
  */
 
+import { device } from '$lib/device';
+
 import type { DownloadProgress } from './logic';
 import { describeReleaseNotes } from './logic';
 
@@ -37,7 +39,7 @@ export interface UpdateDriver {
 
 /** Признак запуска внутри десктопной оболочки. */
 export function isDesktopShell(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return !device.phone && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
 interface UpdaterEvent {

@@ -180,8 +180,8 @@
     spoolDialogOpen = true;
   }
 
-  async function handleSpoolSave(input: SpoolInput): Promise<string | null> {
-    const failure = await saveSpool(input, null);
+  async function handleSpoolSave(input: SpoolInput, version: string): Promise<string | null> {
+    const failure = await saveSpool(input, null, version);
     if (!failure) spoolDialogOpen = false;
     return failure;
   }
