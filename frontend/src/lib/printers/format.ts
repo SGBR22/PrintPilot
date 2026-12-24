@@ -154,17 +154,6 @@ export function segments(value: number | null, count = 20): boolean[] {
   return Array.from({ length: count }, (_, index) => index < filled);
 }
 
-/** Контрастный цвет текста для плашки цвета катушки. */
-export function inkFor(hex: string | null): string {
-  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return 'var(--pp-ink)';
-  const value = Number.parseInt(hex.slice(1), 16);
-  const r = (value >> 16) & 0xff;
-  const g = (value >> 8) & 0xff;
-  const b = value & 0xff;
-  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  return luminance > 0.55 ? '#0a0a0a' : '#ffffff';
-}
-
 /** Показывать ли виджет для этого снимка. */
 export function widgetAvailable(kind: PrinterWidgetKind, snapshot: PrinterSnapshot): boolean {
   switch (kind) {

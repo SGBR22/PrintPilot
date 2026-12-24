@@ -119,32 +119,6 @@ export function seriesPath(
   return path.join(' ');
 }
 
-/** Равномерные метки времени для оси X. */
-export function timeLabels(
-  points: readonly HistorySample[],
-  count = 4,
-): { at: number; label: string }[] {
-  if (points.length === 0) return [];
-  const first = points[0]?.at ?? 0;
-  const last = points.at(-1)?.at ?? first;
-  if (last <= first) return [];
-  // Короткая сессия показывает секунды: иначе все метки сливаются в одну минуту.
-  const withSeconds = last - first < 10 * 60_000;
-  const labels: { at: number; label: string }[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const at = first + ((last - first) * index) / (count - 1);
-    labels.push({
-      at,
-      label: new Date(at).toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        ...(withSeconds ? { second: '2-digit' as const } : {}),
-      }),
-    });
-  }
-  return labels;
-}
-
 /** Красивый шаг оси: 1/2/5 × 10^n. */
 function niceStep(span: number, targetTicks = 5): number {
   if (span <= 0) return 1;

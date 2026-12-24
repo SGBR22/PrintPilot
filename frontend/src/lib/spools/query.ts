@@ -105,20 +105,3 @@ export function querySpools(items: readonly Spool[], query: SpoolQuery): Spool[]
     .slice()
     .sort(compareBySort(query.sort));
 }
-
-/** Сводка по произвольному набору катушек (для отфильтрованного списка). */
-export function summarize(items: readonly Spool[]): {
-  count: number;
-  remaining: number;
-  nominal: number;
-  percent: number;
-} {
-  const remaining = items.reduce((sum, spool) => sum + spool.remaining_weight_g, 0);
-  const nominal = items.reduce((sum, spool) => sum + spool.nominal_weight_g, 0);
-  return {
-    count: items.length,
-    remaining,
-    nominal,
-    percent: nominal > 0 ? Math.round((remaining / nominal) * 1000) / 10 : 0,
-  };
-}

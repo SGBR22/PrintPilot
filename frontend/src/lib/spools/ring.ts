@@ -104,8 +104,3 @@ export function buildRingSegments(
   }
   return result;
 }
-
-/** Сколько сегментов закрашено (для тестов и подписей). */
-export function filledSegmentCount(segments: readonly RingSegment[]): number {
-  return segments.filter((segment) => segment.filled).length;
-}

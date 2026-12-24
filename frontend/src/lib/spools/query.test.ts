@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MaterialType, Spool } from '$lib/api/types';
 
-import { DEFAULT_QUERY, LOW_STOCK_PERCENT, querySpools, summarize } from './query';
+import { DEFAULT_QUERY, LOW_STOCK_PERCENT, querySpools } from './query';
 
 function spool(overrides: Partial<Spool> & { id: string }): Spool {
   const spool: Spool = {
@@ -112,21 +112,6 @@ describe('querySpools', () => {
     const before = STOCK.map((item) => item.id);
     querySpools(STOCK, { ...DEFAULT_QUERY, sort: 'name_asc' });
     expect(STOCK.map((item) => item.id)).toEqual(before);
-  });
-});
-
-describe('summarize', () => {
-  it('считает количество, остаток и процент', () => {
-    expect(summarize(STOCK)).toEqual({
-      count: 3,
-      remaining: 1600,
-      nominal: 3000,
-      percent: 53.3,
-    });
-  });
-
-  it('на пустом складе возвращает нули', () => {
-    expect(summarize([])).toEqual({ count: 0, remaining: 0, nominal: 0, percent: 0 });
   });
 });
 

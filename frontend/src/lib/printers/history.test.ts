@@ -11,7 +11,6 @@ import {
   realtimeTicks,
   seriesPath,
   seriesValues,
-  timeLabels,
   type HistorySample,
 } from './history';
 
@@ -154,10 +153,7 @@ describe('printer history', () => {
     expect(progress).toContain('L100.0 20.0');
   });
 
-  it('строит метки времени и границы осей', () => {
-    const labels = timeLabels([point(0), point(60_000)], 3);
-    expect(labels).toHaveLength(3);
-    expect(labels[0]?.at).toBe(0);
+  it('строит границы осей', () => {
     expect(axisBounds([215, 60], 'celsius')).toEqual({ min: 50, max: 250, step: 50 });
     expect(axisBounds([], 'celsius')).toEqual({ min: 0, max: 100, step: 20 });
     expect(axisBounds([10, 90], 'percent')).toEqual({ min: 0, max: 100, step: 20 });
