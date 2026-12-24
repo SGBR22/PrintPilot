@@ -82,7 +82,7 @@ pub async fn delete_by_slot(
 /// нет или остаток уже не больше нового: так параллельный вызов с тем же
 /// снимком ничего не меняет и не порождает второе списание.
 pub async fn update_remaining(
-    pool: &SqlitePool,
+    pool: impl sqlx::SqliteExecutor<'_>,
     spool_id: &str,
     remaining_weight_g: i64,
     updated_at: &str,

@@ -6,13 +6,15 @@
 //! и журнал событий.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use pp_domain::printers::AmsState;
 use pp_domain::{
-    AmsImportAction, AmsImportDecision, AmsSpoolLink, AmsTrayImport, DomainError, Spool,
-    check_decision, linked_weight_updates, plan_ams_import, replaced_links,
+    AmsImportAction, AmsImportDecision, AmsLinkCandidate, AmsSlotState, AmsSpoolLink,
+    AmsTrayImport, DomainError, Spool, check_decision, linked_weight_updates, plan_ams_import,
+    replaced_links,
 };
-use pp_store::{ams_links, spools};
+use pp_store::{ams_links, ams_slots, spools};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -31,6 +33,29 @@ pub struct AmsImportView {
     /// Сколько остатков привязанных катушек обновилось из телеметрии
     /// в этом запросе (только в сторону уменьшения).
     pub refreshed_weights: usize,
+    /// Все свободные катушки склада: можно привязать и ту, что не совпала.
+    pub others: Vec<AmsLinkCandidate>,
+    /// Слоты с новой катушкой, ждущие ответа.
+    pub changes: Vec<AmsSlotChange>,
+}
+
+/// Новая катушка в слоте, про которую пользователь ещё не ответил.
+#[derive(Debug, Clone, Serialize)]
+pub struct AmsSlotChange {
+    /// Идентификатор принтера.
+    pub printer_id: String,
+    /// Номер юнита AMS.
+    pub ams_unit: u8,
+    /// Номер слота внутри юнита.
+    pub slot: u8,
+    /// Материал, как его сообщил принтер.
+    pub material: Option<String>,
+    /// Цвет `#rrggbb`.
+    pub color_hex: Option<String>,
+    /// Остаток, %.
+    pub remaining_percent: Option<u8>,
+    /// Катушка склада, стоявшая в слоте раньше.
+    pub previous: Option<AmsLinkCandidate>,
 }
 
 /// Итог подтверждённого импорта.
@@ -48,13 +73,18 @@ pub struct AmsImportResultView {
 #[derive(Debug, Clone)]
 pub struct AmsSyncService {
     pool: SqlitePool,
+    /// Отчёт принтера и ответ пользователя меняют слоты по очереди.
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AmsSyncService {
     /// Создаёт сервис поверх готового пула.
     #[must_use]
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            gate: Arc::default(),
+        }
     }
 
     /// Строит план импорта по снимку AMS.
@@ -74,11 +104,111 @@ impl AmsSyncService {
         all_spools.retain(|spool| !elsewhere.contains(&spool.id));
 
         let trays = plan_ams_import(ams, &all_spools, &links);
+        let others = all_spools
+            .iter()
+            .filter(|spool| !links.iter().any(|link| link.spool_id == spool.id))
+            .map(AmsLinkCandidate::from)
+            .collect();
+        let mut changes = self.changes().await?;
+        changes.retain(|change| change.printer_id == printer_id);
         Ok(AmsImportView {
             printer_id: printer_id.to_owned(),
             trays,
             refreshed_weights: refreshed,
+            others,
+            changes,
         })
+    }
+
+    /// Слоты всех принтеров, в которых появилась новая катушка.
+    pub async fn changes(&self) -> Result<Vec<AmsSlotChange>, ServiceError> {
+        let mut slots = ams_slots::list(&self.pool, None).await?;
+        slots.retain(|slot| slot.pending && slot.present);
+        if slots.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all_spools = spools::list(&self.pool).await?;
+        Ok(slots
+            .into_iter()
+            .map(|slot| AmsSlotChange {
+                previous: all_spools
+                    .iter()
+                    .find(|spool| Some(&spool.id) == slot.previous_spool_id.as_ref())
+                    .map(AmsLinkCandidate::from),
+                printer_id: slot.printer_id,
+                ams_unit: slot.ams_unit,
+                slot: slot.slot,
+                material: slot.material,
+                color_hex: slot.color_hex,
+                remaining_percent: slot.percent,
+            })
+            .collect())
+    }
+
+    /// Сверяет слоты с прошлым отчётом и возвращает привязки, чью катушку заменили.
+    async fn track_slots(
+        &self,
+        printer_id: &str,
+        ams: &AmsState,
+        links: &[AmsSpoolLink],
+        all_spools: &[Spool],
+    ) -> Result<Vec<AmsSpoolLink>, ServiceError> {
+        let known = ams_slots::list(&self.pool, Some(printer_id)).await?;
+        let find = |unit: u8, slot: u8| {
+            known
+                .iter()
+                .find(|state| state.ams_unit == unit && state.slot == slot)
+        };
+        for (unit, slot) in &ams.empty_slots {
+            if let Some(state) = find(*unit, *slot).filter(|state| state.present) {
+                let mut state = state.clone();
+                state.present = false;
+                ams_slots::save(&self.pool, &state).await?;
+            }
+        }
+        // Слот, которого ещё нет в таблице, сверяется с остатком на складе.
+        let by_stock = replaced_links(ams, links, all_spools);
+        let mut replaced = Vec::new();
+        for unit in &ams.units {
+            for tray in &unit.trays {
+                if tray
+                    .material
+                    .as_deref()
+                    .is_none_or(|name| name.trim().is_empty())
+                {
+                    continue;
+                }
+                let before = find(unit.index, tray.slot);
+                let link = links
+                    .iter()
+                    .find(|link| link.ams_unit == unit.index && link.slot == tray.slot);
+                let mut now = AmsSlotState::observe(printer_id, unit.index, tray);
+                let changed = match before {
+                    Some(before) => !before.is_same_spool(&now),
+                    None => link.is_some_and(|link| by_stock.contains(&link)),
+                };
+                if changed {
+                    now.pending = true;
+                    now.previous_spool_id = link.map(|link| link.spool_id.clone()).or_else(|| {
+                        before
+                            .filter(|state| state.pending)
+                            .and_then(|state| state.previous_spool_id.clone())
+                    });
+                    replaced.extend(link.cloned());
+                } else if let Some(before) = before {
+                    now.uuid = now.uuid.or_else(|| before.uuid.clone());
+                    now.color_hex = now.color_hex.or_else(|| before.color_hex.clone());
+                    now.percent = now.percent.or(before.percent);
+                    now.pending = before.pending;
+                    now.skipped = before.skipped;
+                    now.previous_spool_id = before.previous_spool_id.clone();
+                }
+                if before != Some(&now) {
+                    ams_slots::save(&self.pool, &now).await?;
+                }
+            }
+        }
+        Ok(replaced)
     }
 
     /// Катушки, занятые слотами других принтеров.
@@ -101,17 +231,14 @@ impl AmsSyncService {
         printer_id: &str,
         ams: &AmsState,
     ) -> Result<usize, ServiceError> {
+        let _gate = self.gate.lock().await;
         let links = ams_links::list_for_printer(&self.pool, printer_id).await?;
-        if links.is_empty() {
-            return Ok(0);
-        }
         let all_spools = spools::list(&self.pool).await?;
         // Заменённую в слоте катушку отвязываем, иначе её расход позже
         // спишется со старой записи склада.
-        let replaced: Vec<AmsSpoolLink> = replaced_links(ams, &links, &all_spools)
-            .into_iter()
-            .cloned()
-            .collect();
+        let replaced = self
+            .track_slots(printer_id, ams, &links, &all_spools)
+            .await?;
         for link in &replaced {
             if ams_links::delete_by_slot(&self.pool, printer_id, link.ams_unit, link.slot).await? {
                 let payload = json!({
@@ -179,7 +306,9 @@ impl AmsSyncService {
         ams: &AmsState,
         decisions: Vec<AmsImportDecision>,
     ) -> Result<AmsImportResultView, ServiceError> {
+        let _gate = self.gate.lock().await;
         let mut links = ams_links::list_for_printer(&self.pool, printer_id).await?;
+        let known = ams_slots::list(&self.pool, Some(printer_id)).await?;
         let elsewhere = self.linked_elsewhere(printer_id).await?;
         // Всё подтверждение — одна транзакция: ошибка в любом решении
         // откатывает уже записанные катушки и привязки.
@@ -194,6 +323,28 @@ impl AmsSyncService {
         let mut skipped = 0;
 
         for decision in &decisions {
+            let before = known
+                .iter()
+                .find(|state| state.ams_unit == decision.ams_unit && state.slot == decision.slot);
+            let previous = before.and_then(|state| state.previous_spool_id.as_deref());
+            if let Some(previous) = previous
+                .filter(|id| decision.previous_empty && Some(*id) != decision.spool_id.as_deref())
+            {
+                ams_links::update_remaining(&mut *tx, previous, 0, &now_rfc3339()).await?;
+            }
+            let answered = ams
+                .units
+                .iter()
+                .find(|unit| unit.index == decision.ams_unit)
+                .and_then(|unit| unit.trays.iter().find(|tray| tray.slot == decision.slot))
+                .map(|tray| AmsSlotState::observe(printer_id, decision.ams_unit, tray));
+            if let Some(mut state) = answered {
+                state.uuid = state
+                    .uuid
+                    .or_else(|| before.and_then(|before| before.uuid.clone()));
+                state.skipped = decision.action == AmsImportAction::Skip;
+                ams_slots::save(&mut *tx, &state).await?;
+            }
             if decision.action == AmsImportAction::Skip {
                 skipped += 1;
                 continue;

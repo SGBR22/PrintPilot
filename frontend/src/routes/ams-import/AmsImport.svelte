@@ -31,6 +31,7 @@
     action: AmsImportAction;
     spool: SpoolInput | null;
     spool_id: string | null;
+    previous_empty: boolean;
   }
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
@@ -53,9 +54,13 @@
   const linkedTrays = $derived((plan?.trays ?? []).filter((tray) => tray.status === 'linked'));
   let unlinking = $state<string | null>(null);
   let unlinkError = $state<string | null>(null);
-  const selected = $derived(
-    Object.values(decisions).filter((entry) => entry.action !== 'skip').length,
-  );
+
+  const changeOf = (tray: AmsTrayImport) =>
+    plan?.changes.find((change) => change.ams_unit === tray.ams_unit && change.slot === tray.slot);
+  const isChosen = (id: string, except: string) =>
+    Object.entries(decisions).some(
+      ([slot, entry]) => slot !== except && entry.action === 'link_existing' && entry.spool_id === id,
+    );
 
   function key(tray: AmsTrayImport): string {
     return `${tray.ams_unit}:${tray.slot}`;
@@ -86,12 +91,17 @@
     try {
       plan = await getAmsImportPlan(printerId);
       const next: Record<string, DecisionDraft> = {};
+      const taken = new Set<string>();
       for (const tray of plan.trays) {
-        if (tray.status === 'new') {
+        // Две одинаковые катушки не должны получить одну и ту же запись склада.
+        const match = tray.candidates.find((candidate) => !taken.has(candidate.spool_id));
+        if (match) taken.add(match.spool_id);
+        if (tray.status === 'new' || (tray.status === 'matches_existing' && !match)) {
           next[key(tray)] = {
             action: 'create_new',
             spool: tray.draft ? { ...tray.draft } : null,
             spool_id: null,
+            previous_empty: false,
           };
         } else if (tray.status === 'matches_existing') {
           // По умолчанию — привязка к первому совпадению: так склад не
@@ -99,7 +109,8 @@
           next[key(tray)] = {
             action: 'link_existing',
             spool: tray.draft ? { ...tray.draft } : null,
-            spool_id: tray.candidates[0]?.spool_id ?? null,
+            spool_id: match?.spool_id ?? null,
+            previous_empty: false,
           };
         }
       }
@@ -117,7 +128,11 @@
 
   function setAction(tray: AmsTrayImport, action: AmsImportAction): void {
     const entry = decisions[key(tray)];
-    if (entry) entry.action = action;
+    if (!entry) return;
+    entry.action = action;
+    if (action === 'link_existing') {
+      entry.spool_id ??= [...tray.candidates, ...(plan?.others ?? [])][0]?.spool_id ?? null;
+    }
   }
 
   async function unlink(tray: AmsTrayImport): Promise<void> {
@@ -137,9 +152,8 @@
 
   async function submit(): Promise<void> {
     if (!printerId || submitting) return;
-    const payload = Object.entries(decisions)
-      .filter(([, entry]) => entry.action !== 'skip')
-      .map(([slotKey, entry]) => {
+    // «Пропустить» тоже отправляется: ядро больше не спросит об этой катушке.
+    const payload = Object.entries(decisions).map(([slotKey, entry]) => {
         const [unit = 0, slot = 0] = slotKey.split(':').map(Number);
         return {
           ams_unit: unit,
@@ -147,6 +161,7 @@
           action: entry.action,
           spool: entry.action === 'create_new' ? entry.spool : null,
           spool_id: entry.action === 'link_existing' ? entry.spool_id : null,
+          previous_empty: entry.previous_empty,
         };
       });
     submitting = true;
@@ -203,6 +218,10 @@
         {#each actionable as tray (key(tray))}
           {@const entry = decisions[key(tray)]}
           {@const trayKey = key(tray)}
+          {@const previous = changeOf(tray)?.previous}
+          {@const rest = plan.others.filter(
+            (other) => !tray.candidates.some((candidate) => candidate.spool_id === other.spool_id),
+          )}
           <li class="tray">
             <header class="tray__head">
               <span
@@ -230,7 +249,7 @@
                   type="radio"
                   name="action-{trayKey}"
                   checked={entry?.action === 'link_existing'}
-                  disabled={tray.candidates.length === 0}
+                  disabled={plan.others.length === 0}
                   onchange={() => setAction(tray, 'link_existing')}
                 />
                 {t('amsImport.action.link')}
@@ -264,8 +283,8 @@
                     entry.spool_id = (event.target as HTMLSelectElement).value;
                   }}
                 >
-                  {#each tray.candidates as candidate (candidate.spool_id)}
-                    <option value={candidate.spool_id}>
+                  {#each [...tray.candidates, ...rest] as candidate (candidate.spool_id)}
+                    <option value={candidate.spool_id} disabled={isChosen(candidate.spool_id, trayKey)}>
                       {candidate.manufacturer}
                       {candidate.name} — {formatNumber(candidate.remaining_weight_g, locale)}
                       / {formatNumber(candidate.nominal_weight_g, locale)} г
@@ -298,6 +317,15 @@
                 </label>
               </div>
             {/if}
+            {#if entry && previous && !(entry.action === 'link_existing' && entry.spool_id === previous.spool_id)}
+              <label class="previous">
+                <input type="checkbox" bind:checked={entry.previous_empty} />
+                {t('amsImport.previousEmpty', {
+                  name: `${previous.manufacturer} ${previous.name}`,
+                  grams: formatNumber(previous.remaining_weight_g, locale),
+                })}
+              </label>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -307,7 +335,7 @@
       {/if}
 
       <footer class="foot">
-        <Button variant="solid" disabled={selected === 0 || submitting} onclick={() => void submit()}>
+        <Button variant="solid" disabled={submitting} onclick={() => void submit()}>
           {t('amsImport.confirm')}
         </Button>
       </footer>
@@ -341,6 +369,14 @@
 </section>
 
 <style>
+  .previous {
+    display: flex;
+    gap: var(--pp-space-2);
+    align-items: baseline;
+    color: var(--pp-ink-muted);
+    font-size: var(--pp-text-small);
+  }
+
   .screen {
     display: flex;
     flex-direction: column;

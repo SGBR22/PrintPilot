@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use pp_domain::AmsImportDecision;
 use pp_domain::printers::AmsState;
 use pp_service::printers::PrinterError;
-use pp_service::{AmsImportResultView, AmsImportView};
+use pp_service::{AmsImportResultView, AmsImportView, AmsSlotChange};
 use serde::Deserialize;
 
 use crate::error::ApiError;
@@ -37,6 +37,13 @@ fn ams_snapshot(state: &ApiState, printer_id: &str) -> Result<AmsState, ApiError
         code: "ams_unavailable",
         message: "принтер не сообщает состояние AMS".to_owned(),
     })
+}
+
+/// Слоты всех принтеров с новой катушкой, ждущие ответа.
+pub(crate) async fn changes(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<AmsSlotChange>>, ApiError> {
+    Ok(Json(state.ams_sync.changes().await?))
 }
 
 /// План импорта: предложения по треям с дедупликацией по складу.

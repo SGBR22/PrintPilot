@@ -37,7 +37,7 @@ pub(crate) async fn record_soft(
 /// Синхронизация AMS со складом катушек.
 pub mod ams_sync;
 
-pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSyncService};
+pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSlotChange, AmsSyncService};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
 pub use lab::{LabFound, LabService, NoteFilter, ProjectTotals, ProjectView};

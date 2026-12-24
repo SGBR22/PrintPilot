@@ -52,12 +52,24 @@ export interface FanState {
   name?: string | null;
   percent: number | null;
   controllable: boolean;
+  /** Пин без ШИМ: только вкл/выкл. */
+  switch_only?: boolean;
 }
 
 /** Узел подсветки из отчёта принтера. */
 export interface LightState {
   node: string;
   mode: string;
+  /** Яркость, %; нет — только вкл/выкл. */
+  percent?: number | null;
+}
+
+/** Прочий выход Klipper (`output_pin`). */
+export interface OutputState {
+  id: string;
+  name: string;
+  percent: number;
+  pwm: boolean;
 }
 
 /** Температурный датчик: факт и цель. */
@@ -115,6 +127,7 @@ export interface Telemetry {
   wifi_signal_dbm?: number | null;
   fans?: FanState[];
   lights?: LightState[];
+  outputs?: OutputState[];
   sensors?: SensorReading[];
   ams?: AmsState | null;
 }
@@ -181,7 +194,8 @@ export type PrinterCommand =
   | { command: 'jog'; axis: Axis; distance_mm: number }
   | { command: 'set_fan'; percent: number }
   | { command: 'set_fan_speed'; fan: string; percent: number }
-  | { command: 'set_light'; node: string; on: boolean }
+  | { command: 'set_light'; node: string; on: boolean; percent?: number }
+  | { command: 'set_output'; output: string; percent: number }
   | { command: 'emergency_stop' }
   | { command: 'run_macro'; name: string }
   | { command: 'ams_load'; unit: number; slot: number; celsius?: number }
@@ -266,6 +280,21 @@ export interface AmsImportView {
   trays: AmsTrayImport[];
   /** Сколько остатков привязанных катушек обновилось из телеметрии. */
   refreshed_weights: number;
+  /** Все свободные катушки склада. */
+  others: AmsLinkCandidate[];
+  /** Слоты с новой катушкой, ждущие ответа. */
+  changes: AmsSlotChange[];
+}
+
+/** Новая катушка в слоте, про которую ещё не ответили. */
+export interface AmsSlotChange {
+  printer_id: string;
+  ams_unit: number;
+  slot: number;
+  material: string | null;
+  color_hex: string | null;
+  remaining_percent: number | null;
+  previous: AmsLinkCandidate | null;
 }
 
 /** Привязка слота AMS к катушке склада. */
@@ -294,4 +323,6 @@ export interface AmsImportDecision {
   spool?: SpoolInput | null;
   /** Катушка склада; обязательна для `link_existing`. */
   spool_id?: string | null;
+  /** Прежняя катушка слота закончилась: обнулить её остаток. */
+  previous_empty?: boolean;
 }

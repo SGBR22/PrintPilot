@@ -7,6 +7,7 @@
   import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { checkForUpdates } from '$lib/stores/updater.svelte';
   import Dashboard from '$routes/dashboard/Dashboard.svelte';
+  import AmsChanges from '$routes/ams-import/AmsChanges.svelte';
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
   import PendingActions from '$routes/assistant/PendingActions.svelte';
@@ -75,6 +76,25 @@
   {/if}
 </MainLayout>
 
-{#if routerState.route !== 'assistant'}<PendingActions />{/if}
+<div class="prompts">
+  {#if routerState.route !== 'ams-import'}<AmsChanges />{/if}
+  {#if routerState.route !== 'assistant'}<PendingActions />{/if}
+</div>
 
 <WhatsNewDialog />
+
+<style>
+  .prompts {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 60;
+    display: grid;
+    gap: 10px;
+    width: min(360px, calc(100vw - 48px));
+  }
+
+  .prompts:empty {
+    display: none;
+  }
+</style>

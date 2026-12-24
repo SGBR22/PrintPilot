@@ -82,6 +82,7 @@ pub fn router(state: ApiState) -> Router {
             "/printers/{id}/reconnect",
             post(routes::printers::reconnect),
         )
+        .route("/printers/ams/changes", get(routes::ams::changes))
         .route(
             "/printers/{id}/ams/import",
             get(routes::ams::import_plan).post(routes::ams::import_confirm),

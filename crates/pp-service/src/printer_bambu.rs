@@ -578,6 +578,7 @@ fn fan_states(report: &Value) -> Option<Vec<FanState>> {
                 name: name.map(str::to_owned),
                 percent: fan_percent(value),
                 controllable,
+                switch_only: false,
             });
         }
     };
@@ -599,7 +600,11 @@ fn light_states(report: &Value) -> Option<Vec<LightState>> {
             .filter_map(|item| {
                 let node = item.get("node")?.as_str()?.trim().to_owned();
                 let mode = item.get("mode")?.as_str()?.trim().to_owned();
-                (!node.is_empty() && !mode.is_empty()).then_some(LightState { node, mode })
+                (!node.is_empty() && !mode.is_empty()).then_some(LightState {
+                    node,
+                    mode,
+                    percent: None,
+                })
             })
             .collect();
         if !lights.is_empty() {
@@ -613,6 +618,7 @@ fn light_states(report: &Value) -> Option<Vec<LightState>> {
     Some(vec![LightState {
         node: "chamber_light".to_owned(),
         mode: if (cfg >> 7) & 1 == 1 { "on" } else { "off" }.to_owned(),
+        percent: None,
     }])
 }
 
@@ -695,6 +701,13 @@ fn ams_state(report: &Value) -> Option<AmsState> {
             _ => None,
         })
         .filter(|tray| *tray != u32::from(u8::MAX));
+    // Бит `юнит * 4 + слот` снят — в слоте нет катушки, даже если принтер
+    // ещё помнит её материал.
+    let exists = ams
+        .get("tray_exist_bits")
+        .and_then(Value::as_str)
+        .and_then(|bits| u64::from_str_radix(bits.trim_start_matches("0x"), 16).ok());
+    let mut empty_slots = Vec::new();
     let mut units = Vec::new();
     for (position, unit) in ams.get("ams")?.as_array()?.iter().enumerate() {
         let index = unit
@@ -705,6 +718,18 @@ fn ams_state(report: &Value) -> Option<AmsState> {
         let mut trays = Vec::new();
         if let Some(items) = unit.get("tray").and_then(Value::as_array) {
             for (position, tray) in items.iter().enumerate() {
+                let slot = tray
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| id.parse::<u8>().ok())
+                    .unwrap_or_else(|| u8::try_from(position).unwrap_or(u8::MAX));
+                if index < 4
+                    && slot < 4
+                    && exists.is_some_and(|bits| (bits >> (index * 4 + slot)) & 1 == 0)
+                {
+                    empty_slots.push((index, slot));
+                    continue;
+                }
                 let material = tray
                     .get("tray_type")
                     .and_then(Value::as_str)
@@ -713,11 +738,6 @@ fn ams_state(report: &Value) -> Option<AmsState> {
                 if material.is_none() && color.is_none() {
                     continue;
                 }
-                let slot = tray
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse::<u8>().ok())
-                    .unwrap_or_else(|| u8::try_from(position).unwrap_or(u8::MAX));
                 let remaining_percent = signed(tray.get("remain"))
                     .filter(|value| (0..=100).contains(value))
                     .map(|value| value as u8);
@@ -727,6 +747,16 @@ fn ams_state(report: &Value) -> Option<AmsState> {
                     color,
                     remaining_percent,
                     active: active == Some(u32::from(index) * 4 + u32::from(slot)),
+                    // У катушки две метки, `tray_uuid` у них общий.
+                    uuid: ["tray_uuid", "tag_uid"]
+                        .into_iter()
+                        .filter_map(|key| tray.get(key)?.as_str())
+                        .find(|id| {
+                            id.len() <= 64
+                                && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                                && id.bytes().any(|byte| byte != b'0')
+                        })
+                        .map(str::to_owned),
                 });
             }
         }
@@ -740,7 +770,7 @@ fn ams_state(report: &Value) -> Option<AmsState> {
             trays,
         });
     }
-    (!units.is_empty()).then_some(AmsState { units })
+    (!units.is_empty() || !empty_slots.is_empty()).then_some(AmsState { units, empty_slots })
 }
 
 /// Приводит числовое поле отчёта к целому: Bambu присылает и строки, и числа.
@@ -978,7 +1008,7 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             let index = fan_index(fan)?;
             gcode(format!("M106 P{index} S{}", percent * 255 / 100))
         }
-        PrinterCommand::SetLight { node, on } => json!({"system": {
+        PrinterCommand::SetLight { node, on, .. } => json!({"system": {
             "sequence_id": "0",
             "command": "ledctrl",
             "led_node": node,
@@ -989,7 +1019,9 @@ fn payload(command: &PrinterCommand) -> Result<Value, PrinterError> {
             "interval_time": 0
         }}),
         // Аварийная остановка идёт отдельным путём, без общего мьютекса.
-        PrinterCommand::EmergencyStop => return Err(PrinterError::Unsupported),
+        PrinterCommand::EmergencyStop | PrinterCommand::SetOutput { .. } => {
+            return Err(PrinterError::Unsupported);
+        }
         // Пользовательские макросы есть только у Klipper.
         PrinterCommand::RunMacro { .. } => return Err(PrinterError::Unsupported),
         // Глобальный номер лотка: юнит × 4 + слот; 255 — выгрузить в AMS.
@@ -1604,6 +1636,27 @@ mod tests {
     }
 
     #[test]
+    fn ams_rfid_and_empty_slots_are_read() {
+        let zero = "0".repeat(32);
+        let report = json!({"ams": {
+            "tray_exist_bits": "5",
+            "ams": [{"id": "0", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_uuid": "AB12", "tag_uid": "FF01"},
+                {"id": "1", "tray_type": "PLA", "tray_uuid": "CD34"},
+                {"id": "2", "tray_type": "PETG", "tray_uuid": zero}
+            ]}]
+        }});
+        let ams = ams_state(&report).expect("ams");
+        let uuids: Vec<_> = ams.units[0]
+            .trays
+            .iter()
+            .map(|t| t.uuid.as_deref())
+            .collect();
+        assert_eq!(uuids, [Some("AB12"), None]);
+        assert_eq!(ams.empty_slots, [(0, 1)]);
+    }
+
+    #[test]
     fn ams_report_becomes_units_and_trays() {
         let report = json!({
             "ams": {
@@ -1992,6 +2045,7 @@ mod tests {
         let light = payload(&PrinterCommand::SetLight {
             node: "chamber_light".into(),
             on: true,
+            percent: None,
         })
         .expect("light");
         assert_eq!(light["system"]["command"], json!("ledctrl"));

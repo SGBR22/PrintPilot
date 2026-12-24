@@ -15,6 +15,8 @@ pub mod spools;
 
 /// Привязки слотов AMS к катушкам склада.
 pub mod ams_links;
+/// Последнее известное состояние слотов AMS.
+pub mod ams_slots;
 
 pub use error::StoreError;
 pub use events::{AppEvent, SpoolUsage};

@@ -125,7 +125,7 @@
           type="range"
           min="0"
           max="100"
-          step="5"
+          step={fan.switch_only ? 100 : 5}
           {value}
           style:--fill="{value}%"
           disabled={locked}
@@ -137,7 +137,7 @@
 
         {#if fan.controllable && !compact}
           <div class="fan__presets" role="group" aria-label={t('printers.fans_presets', { fan: fanLabel(fan) })}>
-            {#each FAN_PRESETS as preset (preset)}
+            {#each fan.switch_only ? [0, 100] : FAN_PRESETS as preset (preset)}
               <button
                 type="button"
                 class:is-active={value === preset}

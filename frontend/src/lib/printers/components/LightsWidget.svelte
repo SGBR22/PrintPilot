@@ -1,21 +1,49 @@
 <script lang="ts">
   import { sendPrinterCommand } from '$lib/api/client';
-  import type { PrinterSnapshot } from '$lib/api/printers';
+  import type { PrinterCommand, PrinterSnapshot } from '$lib/api/printers';
   import { errorMessage } from '$lib/api/errors';
   import { t } from '$lib/i18n';
+  import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
-  import { FAN_PENDING_MS } from '../fans';
-  import { canControl, lightLabel } from '../format';
+  import { isSettled, shownPercent, type FanPending } from '../fans';
+  import { canControl, isPrinting, lightLabel } from '../format';
 
   let { snapshot }: { snapshot: PrinterSnapshot } = $props();
 
-  const lights = $derived(snapshot.telemetry.lights ?? []);
+  interface Tile {
+    id: string;
+    label: string;
+    percent: number;
+    dimmable: boolean;
+    output: boolean;
+  }
+
+  const lights = $derived<Tile[]>(
+    (snapshot.telemetry.lights ?? []).map((light) => ({
+      id: light.node,
+      label: lightLabel(light.node),
+      percent: light.percent ?? (light.mode === 'on' ? 100 : 0),
+      dimmable: typeof light.percent === 'number',
+      output: false,
+    })),
+  );
+  const outputs = $derived<Tile[]>(
+    (snapshot.telemetry.outputs ?? []).map((output) => ({
+      id: output.id,
+      label: output.name,
+      percent: output.percent,
+      dimmable: output.pwm,
+      output: true,
+    })),
+  );
   const enabled = $derived(canControl(snapshot));
   let busy = $state<Record<string, boolean>>({});
   let error = $state('');
   /** Переключение видно сразу; принтер подтверждает в следующем отчёте. */
-  let pending = $state<Record<string, { on: boolean; since: number }>>({});
+  let pending = $state<Record<string, FanPending>>({});
   let now = $state(Date.now());
+  /** Выход может питать что угодно, поэтому во время печати нужен вопрос. */
+  let asking = $state<{ tile: Tile; percent: number } | null>(null);
 
   $effect(() => {
     if (Object.keys(pending).length === 0) return;
@@ -25,76 +53,145 @@
 
   // Подтверждённое принтером или просроченное ожидание снимается.
   $effect(() => {
-    for (const light of lights) {
-      const entry = pending[light.node];
-      if (entry && ((light.mode === 'on') === entry.on || now - entry.since >= FAN_PENDING_MS)) {
-        delete pending[light.node];
-      }
+    for (const tile of [...lights, ...outputs]) {
+      const entry = pending[tile.id];
+      if (entry && isSettled(tile.percent, entry, now)) delete pending[tile.id];
     }
   });
 
-  const isOn = (node: string, mode: string) => pending[node]?.on ?? mode === 'on';
-
-  async function toggle(node: string, on: boolean) {
+  function request(tile: Tile, percent: number) {
     if (!enabled) return;
-    pending[node] = { on, since: Date.now() };
-    busy[node] = true;
+    if (tile.output && isPrinting(snapshot)) asking = { tile, percent };
+    else void apply(tile, percent);
+  }
+
+  async function apply(tile: Tile, percent: number) {
+    const id = tile.id;
+    now = Date.now();
+    pending[id] = { value: percent, since: now };
+    busy[id] = true;
     error = '';
+    const command: PrinterCommand = tile.output
+      ? { command: 'set_output', output: id, percent }
+      : { command: 'set_light', node: id, on: percent > 0, ...(tile.dimmable && percent > 0 ? { percent } : {}) };
     try {
-      await sendPrinterCommand(snapshot.printer.id, { command: 'set_light', node, on });
+      await sendPrinterCommand(snapshot.printer.id, command);
     } catch (cause) {
-      delete pending[node];
+      delete pending[id];
       error = errorMessage(cause);
     } finally {
-      delete busy[node];
+      delete busy[id];
     }
   }
 </script>
 
-{#if lights.length === 0}
-  <p class="empty">{t('printers.lights_empty')}</p>
-{:else}
+{#snippet group(tiles: Tile[])}
   <ul class="lights">
-    {#each lights as light (light.node)}
-      {@const on = isOn(light.node, light.mode)}
+    {#each tiles as tile (tile.id)}
+      {@const percent = Math.round(shownPercent(tile.percent, pending[tile.id], now))}
+      {@const on = percent > 0}
+      {@const locked = busy[tile.id] === true || !enabled}
       <li>
         <button
           type="button"
           class="tile"
           class:is-on={on}
-          class:is-busy={busy[light.node] === true}
+          class:is-busy={busy[tile.id] === true}
           role="switch"
           aria-checked={on}
-          aria-label={lightLabel(light.node)}
-          disabled={busy[light.node] === true || !enabled}
-          onclick={() => toggle(light.node, !on)}
+          aria-label={tile.label}
+          disabled={locked}
+          onclick={() => request(tile, on ? 0 : 100)}
         >
           <span class="tile__icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
-              <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z" />
+              {#if tile.output}
+                <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4" />
+              {:else}
+                <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z" />
+              {/if}
             </svg>
           </span>
           <span class="tile__switch" aria-hidden="true"><span></span></span>
-          <span class="tile__name">{lightLabel(light.node)}</span>
-          <span class="tile__mode">{on ? t('unit.on') : t('unit.off')}</span>
+          <span class="tile__name">{tile.label}</span>
+          <span class="tile__mode">
+            {on ? (tile.dimmable ? `${percent} %` : t('unit.on')) : t('unit.off')}
+          </span>
         </button>
+        {#if tile.dimmable}
+          <input
+            class="level"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value={percent}
+            disabled={locked}
+            aria-label={t('printers.level', { name: tile.label })}
+            onchange={(event) => request(tile, Number(event.currentTarget.value))}
+          />
+        {/if}
       </li>
     {/each}
   </ul>
+{/snippet}
+
+{#if lights.length === 0 && outputs.length === 0}
+  <p class="empty">{t('printers.lights_empty')}</p>
+{:else}
+  <div class="groups">
+    {#if lights.length > 0}{@render group(lights)}{/if}
+    {#if outputs.length > 0}
+      <span class="pp-label">{t('printers.outputs')}</span>
+      {@render group(outputs)}
+    {/if}
+  </div>
 {/if}
 {#if error}<p role="alert" class="error">{error}</p>{/if}
+
+{#if asking}
+  {@const { tile, percent } = asking}
+  <ConfirmDialog
+    title={t('printers.output_confirm_title', { name: tile.label })}
+    message={t('printers.output_confirm')}
+    confirmLabel={t('common.confirm')}
+    onconfirm={() => {
+      asking = null;
+      void apply(tile, percent);
+    }}
+    oncancel={() => (asking = null)}
+  />
+{/if}
 
 <style>
   .lights {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
-    grid-auto-rows: minmax(0, 1fr);
+    grid-auto-rows: minmax(44px, 1fr);
+    gap: var(--pp-space-2);
+    flex: 1 0 auto;
+  }
+
+  .groups {
+    display: flex;
+    flex-direction: column;
     gap: var(--pp-space-2);
     height: 100%;
+    overflow-y: auto;
   }
 
   .lights li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     container-type: size;
+  }
+
+  .level {
+    flex: none;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--pp-accent);
   }
 
   /* Плитка-переключатель: иконка и тумблер сверху, подпись снизу. */
@@ -109,7 +206,7 @@
     align-items: center;
     row-gap: 2px;
     width: 100%;
-    height: 100%;
+    flex: 1 1 0;
     min-height: 0;
     padding: 8px 10px;
     border: 1px solid var(--pp-line);

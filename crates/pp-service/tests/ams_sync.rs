@@ -53,11 +53,15 @@ fn tray(slot: u8, material: Option<&str>, color: Option<&str>, percent: Option<u
         color: color.map(str::to_owned),
         remaining_percent: percent,
         active: false,
+        uuid: None,
     }
 }
 
 fn ams(units: Vec<AmsUnit>) -> AmsState {
-    AmsState { units }
+    AmsState {
+        units,
+        empty_slots: Vec::new(),
+    }
 }
 
 fn unit(index: u8, trays: Vec<AmsTray>) -> AmsUnit {
@@ -76,6 +80,7 @@ fn decision_create(unit: u8, slot: u8, input: SpoolInput) -> AmsImportDecision {
         action: AmsImportAction::CreateNew,
         spool: Some(input),
         spool_id: None,
+        previous_empty: false,
     }
 }
 
@@ -86,6 +91,7 @@ fn decision_link(unit: u8, slot: u8, spool_id: &str) -> AmsImportDecision {
         action: AmsImportAction::LinkExisting,
         spool: None,
         spool_id: Some(spool_id.to_owned()),
+        previous_empty: false,
     }
 }
 
@@ -96,6 +102,7 @@ fn decision_skip(unit: u8, slot: u8) -> AmsImportDecision {
         action: AmsImportAction::Skip,
         spool: None,
         spool_id: None,
+        previous_empty: false,
     }
 }
 
@@ -443,4 +450,88 @@ async fn replaced_spool_is_unlinked_not_charged() {
         .find(|spool| spool.name == "Old")
         .expect("old spool");
     assert_eq!(old.remaining_weight_g, 200);
+}
+
+#[tokio::test]
+async fn new_spool_is_offered_once_and_charged_to_its_own_record() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let with = |uuid: &str, percent| {
+        let mut tray = tray(0, Some("PLA"), Some("#FF0000FF"), Some(percent));
+        tray.uuid = Some(uuid.to_owned());
+        ams(vec![unit(0, vec![tray])])
+    };
+    service
+        .confirm(
+            "p1",
+            &with("A1", 30),
+            vec![decision_create(0, 0, spool_input("Old", 300))],
+        )
+        .await
+        .expect("confirm");
+    assert!(service.changes().await.expect("changes").is_empty());
+
+    // Остаток почти тот же: замену выдаёт только метка.
+    let fresh = with("B2", 28);
+    service.refresh_weights("p1", &fresh).await.expect("track");
+    service.refresh_weights("p1", &fresh).await.expect("again");
+    let changes = service.changes().await.expect("changes");
+    assert_eq!(changes.len(), 1);
+    let previous = changes[0].previous.clone().expect("previous");
+    assert_eq!(
+        (previous.name.as_str(), previous.remaining_weight_g),
+        ("Old", 300)
+    );
+
+    let mut create = decision_create(0, 0, spool_input("New", 280));
+    create.previous_empty = true;
+    service
+        .confirm("p1", &fresh, vec![create])
+        .await
+        .expect("answer");
+    assert!(service.changes().await.expect("changes").is_empty());
+    assert_eq!(
+        service
+            .refresh_weights("p1", &with("B2", 20))
+            .await
+            .expect("spend"),
+        1
+    );
+    let mut left: Vec<_> = spools::list(&fixture.pool)
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|spool| (spool.name, spool.remaining_weight_g))
+        .collect();
+    left.sort();
+    assert_eq!(left, [("New".to_owned(), 200), ("Old".to_owned(), 0)]);
+}
+
+#[tokio::test]
+async fn skipped_spool_is_not_asked_again_after_empty_slot() {
+    let fixture = fixture().await;
+    insert_printer(&fixture.pool, "p1", "SERIAL1").await;
+    let service = AmsSyncService::new(fixture.pool.clone());
+    let empty = AmsState {
+        units: Vec::new(),
+        empty_slots: vec![(0, 0)],
+    };
+    let pla = ams(vec![unit(0, vec![tray(0, Some("PLA"), None, None)])]);
+    let petg = ams(vec![unit(0, vec![tray(0, Some("PETG"), None, None)])]);
+    let step = async |state: &AmsState| {
+        service.refresh_weights("p1", state).await.expect("track");
+        service.changes().await.expect("changes").len()
+    };
+    assert_eq!(step(&pla).await, 0, "первый отчёт — не замена");
+    assert_eq!(step(&empty).await, 0);
+    assert_eq!(step(&pla).await, 1, "катушку вставили в пустой слот");
+    service
+        .confirm("p1", &pla, vec![decision_skip(0, 0)])
+        .await
+        .expect("skip");
+    assert_eq!(step(&pla).await, 0);
+    assert_eq!(step(&empty).await, 0);
+    assert_eq!(step(&pla).await, 0, "ту же катушку вернули");
+    assert_eq!(step(&petg).await, 1, "другая катушка — новый вопрос");
 }

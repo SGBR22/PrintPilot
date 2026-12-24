@@ -451,6 +451,7 @@ fn printer_proposal(
                 PrinterCommand::SetLight {
                     node: light.node.clone(),
                     on,
+                    percent: None,
                 },
                 format!("{verb} подсветку{which} принтера {printer_name}"),
             )

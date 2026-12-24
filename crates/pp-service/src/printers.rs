@@ -514,6 +514,15 @@ impl PrinterService {
             {
                 return Err(PrinterError::Invalid);
             }
+            PrinterCommand::SetOutput { output, .. }
+                if !snapshot
+                    .telemetry
+                    .outputs
+                    .iter()
+                    .any(|state| &state.id == output) =>
+            {
+                return Err(PrinterError::Invalid);
+            }
             _ => {}
         }
 

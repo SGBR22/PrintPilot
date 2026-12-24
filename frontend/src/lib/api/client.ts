@@ -10,6 +10,7 @@ import type {
   AmsImportDecision,
   AmsImportResultView,
   AmsImportView,
+  AmsSlotChange,
   CloudInput,
   CloudResult,
   DiscoveredPrinter,
@@ -222,6 +223,10 @@ export function getPrinter(id: string): Promise<PrinterSnapshot> {
 }
 
 /** План импорта катушек из AMS принтера. */
+export function getAmsChanges(): Promise<AmsSlotChange[]> {
+  return request('/printers/ams/changes');
+}
+
 export function getAmsImportPlan(id: string): Promise<AmsImportView> {
   return request(`/printers/${encodeURIComponent(id)}/ams/import`);
 }
