@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use pp_domain::DomainError;
-use pp_domain::lab::{Note, NoteKind, Project, ProjectStatus};
+use pp_domain::lab::{Note, NoteKind, Project, ProjectDetails, ProjectStatus};
+use pp_domain::lab_plan::PrintPlan;
 use sqlx::SqlitePool;
 
 use crate::error::StoreError;
@@ -18,6 +19,7 @@ type ProjectRow = (
     String,
     String,
     Option<String>,
+    String,
     String,
     String,
     String,
@@ -41,24 +43,27 @@ type NoteRow = (
     String,
 );
 
-const PROJECT_COLUMNS: &str =
-    "id, name, status, description, due_date, tags, files, created_at, updated_at, details";
+const PROJECT_COLUMNS: &str = "id, name, status, description, due_date, tags, files, created_at, \
+     updated_at, details, plan";
 const NOTE_COLUMNS: &str = "id, kind, title, body, tags, project_id, printer_id, spool_id, \
      params, result, rating, created_at, updated_at";
 
-fn column(name: &'static str) -> impl Fn(serde_json::Error) -> StoreError {
+pub(crate) fn column(name: &'static str) -> impl Fn(serde_json::Error) -> StoreError {
     move |source| StoreError::InvalidJson {
         key: name.to_owned(),
         source,
     }
 }
 
-fn encode<T: serde::Serialize>(name: &'static str, value: &T) -> Result<String, StoreError> {
+pub(crate) fn encode<T: serde::Serialize>(
+    name: &'static str,
+    value: &T,
+) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(column(name))
 }
 
 /// Ошибка внешнего ключа — ссылка на запись, которой нет.
-fn missing_reference(error: sqlx::Error, field: &'static str) -> StoreError {
+pub(crate) fn missing_reference(error: sqlx::Error, field: &'static str) -> StoreError {
     match &error {
         sqlx::Error::Database(db) if db.kind() == sqlx::error::ErrorKind::ForeignKeyViolation => {
             StoreError::Domain(DomainError::InvalidLab {
@@ -71,16 +76,32 @@ fn missing_reference(error: sqlx::Error, field: &'static str) -> StoreError {
 }
 
 fn to_project(row: ProjectRow, spool_ids: Vec<String>) -> Result<Project, StoreError> {
-    let (id, name, status, description, due_date, tags, files, created_at, updated_at, details) =
-        row;
+    let (
+        id,
+        name,
+        status,
+        description,
+        due_date,
+        tags,
+        files,
+        created_at,
+        updated_at,
+        details,
+        plan,
+    ) = row;
+    let plan: PrintPlan = serde_json::from_str(&plan).map_err(column("lab_projects.plan"))?;
+    let mut details: ProjectDetails =
+        serde_json::from_str(&details).map_err(column("lab_projects.details"))?;
+    details.count_owned(plan.sets);
     Ok(Project {
+        details,
+        plan,
         status: ProjectStatus::parse(&status).ok_or_else(|| StoreError::InvalidColumn {
             column: "lab_projects.status",
             value: status.clone(),
         })?,
         tags: serde_json::from_str(&tags).map_err(column("lab_projects.tags"))?,
         files: serde_json::from_str(&files).map_err(column("lab_projects.files"))?,
-        details: serde_json::from_str(&details).map_err(column("lab_projects.details"))?,
         id,
         name,
         description,
@@ -126,9 +147,10 @@ pub async fn project(pool: &SqlitePool, id: &str) -> Result<Option<Project>, Sto
 pub async fn save_project(pool: &SqlitePool, project: &Project) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     sqlx::query(&format!(
-        "INSERT INTO lab_projects ({PROJECT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+        "INSERT INTO lab_projects ({PROJECT_COLUMNS}) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
          ON CONFLICT (id) DO UPDATE SET name = ?2, status = ?3, description = ?4, \
-         due_date = ?5, tags = ?6, files = ?7, updated_at = ?9, details = ?10"
+         due_date = ?5, tags = ?6, files = ?7, updated_at = ?9, details = ?10, plan = ?11"
     ))
     .bind(&project.id)
     .bind(&project.name)
@@ -140,6 +162,7 @@ pub async fn save_project(pool: &SqlitePool, project: &Project) -> Result<(), St
     .bind(&project.created_at)
     .bind(&project.updated_at)
     .bind(encode("details", &project.details)?)
+    .bind(encode("plan", &project.plan)?)
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM lab_project_spools WHERE project_id = ?1")

@@ -9,6 +9,7 @@ pub mod error;
 pub mod events;
 pub mod history;
 pub mod lab;
+pub mod lab_plan;
 pub mod settings;
 pub mod spool;
 pub mod version;

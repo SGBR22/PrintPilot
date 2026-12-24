@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use pp_domain::lab::{Note, NoteInput, ProjectInput};
 use pp_service::lab::EditGuard;
 use pp_service::lab_files::FolderView;
+use pp_service::lab_prints::{FoundPlate, PrintInbox, PrintInput, ProjectPrints, ShoppingItem};
 use pp_service::{NoteFilter, ProjectView};
 use serde::Deserialize;
 
@@ -90,19 +91,96 @@ pub async fn files(
     Ok(Json(state.lab.files(&id).await?))
 }
 
-/// Картинка из папки проекта.
+/// Какая картинка нужна.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageQuery {
+    /// Путь от папки проекта.
+    path: String,
+    /// Номер пластины, если это файл печати.
+    plate: Option<u32>,
+}
+
+/// Картинка из папки проекта или картинка пластины из файла печати.
 pub async fn image(
     State(state): State<ApiState>,
     Path(id): Path<String>,
-    Query(file): Query<FileInput>,
+    Query(file): Query<ImageQuery>,
 ) -> Result<Response, ApiError> {
-    let path = file.path.unwrap_or_default();
-    let (mime, bytes) = state.lab.image(&id, path).await?;
+    let (mime, bytes) = match file.plate {
+        Some(plate) => (
+            "image/png",
+            state.lab.plate_image(&id, file.path, plate).await?,
+        ),
+        None => state.lab.image(&id, file.path).await?,
+    };
     let headers = [
         (header::CONTENT_TYPE, mime),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
     Ok((headers, bytes).into_response())
+}
+
+/// Файлы печати в папке проекта по пластинам.
+pub async fn plates(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<FoundPlate>>, ApiError> {
+    Ok(Json(state.lab.plates(&id).await?))
+}
+
+/// Печати проекта и подходящие ему.
+pub async fn project_prints(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Json<ProjectPrints>, ApiError> {
+    Ok(Json(state.lab.prints(&id).await?))
+}
+
+/// Название копии проекта.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopyInput {
+    /// Название.
+    name: String,
+}
+
+/// «Собрать ещё раз».
+pub async fn copy_project(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    input: Result<Json<CopyInput>, JsonRejection>,
+) -> Result<impl IntoResponse, ApiError> {
+    let view = state
+        .lab
+        .copy_project(&id, super::new_id(&headers)?, body(input)?.name)
+        .await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Вопросы по печатям и привязки.
+pub async fn prints(State(state): State<ApiState>) -> Result<Json<PrintInbox>, ApiError> {
+    Ok(Json(state.lab.inbox().await?))
+}
+
+/// Решение по печати: проект, «ничья», число годных.
+pub async fn set_print(
+    State(state): State<ApiState>,
+    Path(job_id): Path<String>,
+    headers: HeaderMap,
+    input: Result<Json<PrintInput>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .lab
+        .set_print(&job_id, body(input)?, super::base(&headers))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Общий список покупок.
+pub async fn shopping(State(state): State<ApiState>) -> Result<Json<Vec<ShoppingItem>>, ApiError> {
+    Ok(Json(state.lab.shopping().await?))
 }
 
 /// Открывает папку проекта или файл из неё в системе.

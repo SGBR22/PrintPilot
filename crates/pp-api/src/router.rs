@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
@@ -216,6 +216,15 @@ fn fast_routes() -> Router<ApiState> {
         .route("/lab/projects/{id}/files", get(routes::lab::files))
         .route("/lab/projects/{id}/image", get(routes::lab::image))
         .route("/lab/projects/{id}/open", post(routes::lab::open))
+        .route("/lab/projects/{id}/plates", get(routes::lab::plates))
+        .route(
+            "/lab/projects/{id}/prints",
+            get(routes::lab::project_prints),
+        )
+        .route("/lab/projects/{id}/copy", post(routes::lab::copy_project))
+        .route("/lab/prints", get(routes::lab::prints))
+        .route("/lab/prints/{job_id}", put(routes::lab::set_print))
+        .route("/lab/shopping", get(routes::lab::shopping))
         .route(
             "/lab/notes",
             get(routes::lab::notes).post(routes::lab::create_note),

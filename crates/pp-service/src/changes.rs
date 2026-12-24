@@ -59,7 +59,7 @@ fn topic_of(table: &str) -> Option<&'static str> {
         "printer_workspace" => "workspace",
         "ams_spool_links" | "ams_slots" => "ams",
         "print_jobs" | "print_job_filaments" => "history",
-        "lab_projects" | "lab_project_spools" | "lab_notes" => "lab",
+        "lab_projects" | "lab_project_spools" | "lab_project_jobs" | "lab_notes" => "lab",
         "assistant_memory" | "assistant_episodes" => "assistant",
         "mobile_devices" => "devices",
         _ if table.starts_with("dashboard_") => "dashboard",

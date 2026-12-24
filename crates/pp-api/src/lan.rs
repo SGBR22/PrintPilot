@@ -67,6 +67,12 @@ pub const ALLOWED: &[&str] = &[
     "/lab/projects/{id}",
     "/lab/projects/{id}/files",
     "/lab/projects/{id}/image",
+    "/lab/projects/{id}/plates",
+    "/lab/projects/{id}/prints",
+    "/lab/projects/{id}/copy",
+    "/lab/prints",
+    "/lab/prints/{job_id}",
+    "/lab/shopping",
     "/lab/notes",
     "/lab/notes/{id}",
 ];

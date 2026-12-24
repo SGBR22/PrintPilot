@@ -933,7 +933,7 @@ async fn dashboard_recovers_from_corrupted_layout() {
 }
 
 #[tokio::test]
-async fn lab_project_totals_follow_linked_spools() {
+async fn lab_project_does_not_count_foreign_prints_of_its_spools() {
     let harness = harness().await;
     let (_, spool) = create_spool(&harness.app, SPOOL_BODY).await;
     let spool_id = spool["id"].as_str().expect("id");
@@ -950,9 +950,10 @@ async fn lab_project_totals_follow_linked_spools() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{project}");
-    // Катушка 1000 г, осталось 400 г, стоила 24,90 ₽: ушло 600 г на 14,94 ₽.
-    assert_eq!(project["totals"]["used_g"], 600);
-    assert_eq!(project["totals"]["spent"][0]["amount_minor"], 1494);
+    // С катушки ушло 600 г, но ни одна печать к проекту не относится.
+    assert_eq!(project["totals"]["used_g"], 0);
+    assert_eq!(project["totals"]["remaining_g"], 400);
+    assert_eq!(project["totals"]["spent"], serde_json::json!([]));
 
     let (status, error) = send(
         &harness.app,

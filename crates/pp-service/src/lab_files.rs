@@ -10,9 +10,12 @@ use std::process::Command;
 use std::time::Duration;
 
 use pp_domain::DomainError;
+use pp_domain::lab_plan::{PlateFilament, job_key};
 use serde::Serialize;
 
 use crate::error::ServiceError;
+use crate::lab_prints::FoundPlate;
+use crate::printer_files;
 
 /// Глубина вложенных папок и число файлов, которые показываются.
 const MAX_DEPTH: usize = 4;
@@ -168,6 +171,69 @@ pub fn list(folder: &str) -> FolderView {
     view
 }
 
+/// Файлы печати в папке проекта, разложенные по пластинам.
+///
+/// Из ненарезанного `.3mf` вес и время не узнать: он показывается одной
+/// строкой и только если рядом нет нарезанного с тем же именем.
+#[must_use]
+pub fn print_plates(folder: &str) -> Vec<FoundPlate> {
+    let (mut found, mut plain) = (Vec::new(), Vec::new());
+    for file in list(folder).files {
+        let kind = extension(&file.path);
+        if kind != "3mf" && kind != "gcode" {
+            continue;
+        }
+        let plates = (kind == "3mf")
+            .then(|| inside(folder, &file.path).ok())
+            .flatten()
+            .and_then(|path| std::fs::File::open(path).ok())
+            .and_then(|file| printer_files::plates(io::BufReader::new(file)))
+            .unwrap_or_default();
+        if plates.is_empty() {
+            plain.push(FoundPlate {
+                file: file.path.clone(),
+                plate: None,
+                sliced: false,
+                seconds: None,
+                filaments: Vec::new(),
+            });
+        }
+        found.extend(plates.into_iter().map(|(plate, seconds, plan)| {
+            FoundPlate {
+                file: file.path.clone(),
+                plate,
+                sliced: true,
+                seconds,
+                filaments: plan
+                    .into_iter()
+                    .map(|filament| PlateFilament {
+                        material: filament.material,
+                        color_hex: filament.color_hex,
+                        grams: filament.grams,
+                    })
+                    .collect(),
+            }
+        }));
+    }
+    plain.retain(|file| {
+        extension(&file.file) == "gcode"
+            || !found
+                .iter()
+                .any(|sliced: &FoundPlate| job_key(&sliced.file).0 == job_key(&file.file).0)
+    });
+    found.append(&mut plain);
+    found
+}
+
+/// Картинка пластины из файла печати.
+pub fn plate_image(folder: &str, relative: &str, plate: u32) -> Result<Vec<u8>, ServiceError> {
+    let path = inside(folder, relative)?;
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|file| printer_files::plate_preview(io::BufReader::new(file), plate))
+        .ok_or_else(|| invalid("path", "в файле нет картинки пластины"))
+}
+
 /// Картинка из папки проекта и её MIME-тип.
 pub fn image(folder: &str, relative: &str) -> Result<(&'static str, Vec<u8>), ServiceError> {
     let mime = match extension(relative).as_str() {
@@ -299,6 +365,54 @@ mod tests {
         assert!(view.exists && !view.truncated);
         assert!(!list("").exists);
         assert!(!list(&format!("{folder}-нет")).exists);
+    }
+
+    #[test]
+    fn sliced_files_are_split_into_plates() {
+        use std::io::Write;
+
+        let (_dir, folder) = folder();
+        let path = Path::new(&folder).join("корпус.gcode.3mf");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(path).expect("3mf"));
+        let options = zip::write::SimpleFileOptions::default();
+        let config = r##"<config>
+            <plate><metadata key="index" value="1"/><metadata key="prediction" value="600"/>
+              <filament id="1" type="PETG" color="#FF0000" used_m="1" used_g="12.5"/></plate>
+            <plate><metadata key="index" value="2"/>
+              <filament id="1" type="PETG" color="#FF0000" used_m="1" used_g="3"/></plate>
+        </config>"##;
+        for (name, body) in [
+            ("Metadata/slice_info.config", config.as_bytes()),
+            (
+                "Metadata/plate_2.png",
+                b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x02\0\0\0\x02\0",
+            ),
+        ] {
+            writer.start_file(name, options).expect("entry");
+            writer.write_all(body).expect("body");
+        }
+        writer.finish().expect("zip");
+        std::fs::write(Path::new(&folder).join("клипса.gcode"), "G28").expect("gcode");
+
+        // «корпус.3mf» — тот же проект до нарезки, повторять его незачем.
+        let found = print_plates(&folder);
+        let names: Vec<_> = found
+            .iter()
+            .map(|plate| (plate.file.as_str(), plate.plate, plate.sliced))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("корпус.gcode.3mf", Some(1), true),
+                ("корпус.gcode.3mf", Some(2), true),
+                ("клипса.gcode", None, false),
+            ]
+        );
+        assert_eq!(found[0].seconds, Some(600));
+        assert!((found[0].filaments[0].grams - 12.5).abs() < f64::EPSILON);
+        assert!(plate_image(&folder, "корпус.gcode.3mf", 2).is_ok());
+        assert!(plate_image(&folder, "корпус.gcode.3mf", 1).is_err());
+        assert!(plate_image(&folder, "../secret.png", 1).is_err());
     }
 
     #[test]

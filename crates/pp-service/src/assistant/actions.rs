@@ -237,6 +237,7 @@ pub async fn propose(name: &str, args: &Value, context: &ToolContext) -> Result<
                 files: Vec::new(),
                 spool_ids: Vec::new(),
                 details: None,
+                plan: None,
             };
             let project = Project::create(input.clone()).map_err(|error| error.to_string())?;
             Ok(Proposal {

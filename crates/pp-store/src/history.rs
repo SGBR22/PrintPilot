@@ -216,6 +216,41 @@ pub async fn list(
     Ok(jobs)
 }
 
+/// Печати, привязанные к проектам лаборатории, сначала новые.
+pub async fn linked(pool: &SqlitePool) -> Result<Vec<PrintJob>, StoreError> {
+    let rows = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM print_jobs WHERE id IN \
+            (SELECT job_id FROM lab_project_jobs WHERE state = 'linked') \
+         ORDER BY started_at DESC"
+    ))
+    .fetch_all(pool)
+    .await?;
+    let mut jobs = rows.iter().map(to_job).collect::<Result<Vec<_>, _>>()?;
+    attach_filaments(pool, &mut jobs).await?;
+    Ok(jobs)
+}
+
+/// Последние закончившиеся печати без проекта, сначала новые. `decided` —
+/// вместе с теми, о которых уже есть решение «ничья» или вопрос.
+pub async fn without_project(
+    pool: &SqlitePool,
+    decided: bool,
+    limit: i64,
+) -> Result<Vec<PrintJob>, StoreError> {
+    let rows = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM print_jobs WHERE result <> 'running' AND id NOT IN \
+            (SELECT job_id FROM lab_project_jobs WHERE state = 'linked' OR NOT ?1) \
+         ORDER BY started_at DESC LIMIT ?2"
+    ))
+    .bind(decided)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    let mut jobs = rows.iter().map(to_job).collect::<Result<Vec<_>, _>>()?;
+    attach_filaments(pool, &mut jobs).await?;
+    Ok(jobs)
+}
+
 async fn attach_filaments(pool: &SqlitePool, jobs: &mut [PrintJob]) -> Result<(), StoreError> {
     let ids: Vec<&str> = jobs.iter().map(|job| job.id.as_str()).collect();
     let ids = serde_json::to_string(&ids).map_err(|source| StoreError::InvalidJson {

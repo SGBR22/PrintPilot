@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
+use crate::lab_plan::PrintPlan;
 use crate::spool::now_rfc3339;
 
 /// Состояние проекта.
@@ -82,8 +83,27 @@ pub struct Part {
     pub qty: u32,
     /// Размер, ссылка, где лежит.
     pub note: String,
-    /// Уже есть.
+    /// Есть всё нужное. Приложение 0.9 на телефоне меняет только эту отметку.
     pub have: bool,
+    /// Сколько есть; `None` — данные до 0.10, где была только отметка.
+    pub have_qty: Option<u32>,
+    /// Ссылка на магазин.
+    pub url: String,
+}
+
+impl Part {
+    /// Сколько есть на все комплекты. Отметка главнее числа: прежний клиент
+    /// присылает число обратно, не зная о нём.
+    #[must_use]
+    pub fn owned(&self, sets: u32) -> u32 {
+        let need = self.qty.saturating_mul(sets);
+        let known = self.have_qty.unwrap_or(if self.have { need } else { 0 });
+        match (self.have, known >= need) {
+            (true, false) => need,
+            (false, true) => 0,
+            _ => known,
+        }
+    }
 }
 
 impl Default for Part {
@@ -93,6 +113,8 @@ impl Default for Part {
             qty: 1,
             note: String::new(),
             have: false,
+            have_qty: None,
+            url: String::new(),
         }
     }
 }
@@ -121,7 +143,14 @@ pub struct ProjectDetails {
 }
 
 impl ProjectDetails {
-    fn checked(self) -> Result<Self, DomainError> {
+    /// Содержание из базы: у данных до 0.10 число считается по отметке.
+    pub fn count_owned(&mut self, sets: u32) {
+        for part in &mut self.parts {
+            part.have_qty = Some(part.owned(sets));
+        }
+    }
+
+    fn checked(self, sets: u32) -> Result<Self, DomainError> {
         let file = |value: &str| text("details", value, 0, 500);
         if self.steps.len() > 200 || self.wires.len() > 300 || self.parts.len() > 300 {
             return Err(invalid("details", "слишком длинный список".into()));
@@ -173,11 +202,25 @@ impl ProjectDetails {
                     if !(1..=9_999).contains(&part.qty) {
                         return Err(invalid("parts", "количество от 1 до 9999".into()));
                     }
+                    let url = text("parts", &part.url, 0, 500)?;
+                    let link = url.to_lowercase();
+                    if !url.is_empty()
+                        && !link.starts_with("https://")
+                        && !link.starts_with("http://")
+                    {
+                        return Err(invalid(
+                            "parts",
+                            "ссылка должна начинаться с http:// или https://".into(),
+                        ));
+                    }
+                    let owned = part.owned(sets);
                     Ok(Part {
+                        have: owned >= part.qty.saturating_mul(sets),
+                        have_qty: Some(owned),
+                        url,
                         name: text("parts", &part.name, 0, 200)?,
                         qty: part.qty,
                         note: text("parts", &part.note, 0, 300)?,
-                        have: part.have,
                     })
                 })
                 .collect::<Result<_, DomainError>>()?,
@@ -218,10 +261,13 @@ pub struct ProjectInput {
     /// Содержание; не передано — у существующего проекта остаётся прежним.
     #[serde(default)]
     pub details: Option<ProjectDetails>,
+    /// План печати; не передан — остаётся прежним (приложение 0.9 о нём не знает).
+    #[serde(default)]
+    pub plan: Option<PrintPlan>,
 }
 
 /// Сохранённый проект.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Project {
     /// Идентификатор (UUID v4).
     pub id: String,
@@ -241,6 +287,8 @@ pub struct Project {
     pub spool_ids: Vec<String>,
     /// Папка, сборка, электрика и детали.
     pub details: ProjectDetails,
+    /// План печати.
+    pub plan: PrintPlan,
     /// Когда создан (RFC 3339).
     pub created_at: String,
     /// Когда изменён (RFC 3339).
@@ -251,13 +299,38 @@ impl Project {
     /// Новый проект из проверенных данных.
     pub fn create(input: ProjectInput) -> Result<Self, DomainError> {
         let now = now_rfc3339();
-        Self::fill(uuid::Uuid::new_v4().to_string(), now.clone(), now, input)
+        let id = uuid::Uuid::new_v4().to_string();
+        Self::fill(id, now.clone(), now, input, &PrintPlan::default())
     }
 
     /// Те же id и дата создания, новые данные.
     pub fn replace(self, mut input: ProjectInput) -> Result<Self, DomainError> {
         input.details.get_or_insert(self.details);
-        Self::fill(self.id, self.created_at, now_rfc3339(), input)
+        input.plan.get_or_insert_with(|| self.plan.clone());
+        Self::fill(self.id, self.created_at, now_rfc3339(), input, &self.plan)
+    }
+
+    /// «Собрать ещё раз»: то же содержание без отметок, срока и печатей.
+    pub fn copy(&self, name: String) -> Result<Self, DomainError> {
+        let mut details = self.details.clone();
+        for step in &mut details.steps {
+            step.done = false;
+        }
+        for part in &mut details.parts {
+            part.have = false;
+            part.have_qty = Some(0);
+        }
+        Self::create(ProjectInput {
+            name,
+            status: ProjectStatus::Idea,
+            description: self.description.clone(),
+            due_date: None,
+            tags: self.tags.clone(),
+            files: self.files.clone(),
+            spool_ids: self.spool_ids.clone(),
+            details: Some(details),
+            plan: Some(self.plan.clone().blank_copy()),
+        })
     }
 
     fn fill(
@@ -265,7 +338,9 @@ impl Project {
         created_at: String,
         updated_at: String,
         input: ProjectInput,
+        previous: &PrintPlan,
     ) -> Result<Self, DomainError> {
+        let plan = input.plan.unwrap_or_default().checked(previous)?;
         Ok(Self {
             id,
             name: text("name", &input.name, 1, 120)?,
@@ -275,7 +350,8 @@ impl Project {
             tags: tags(input.tags)?,
             files: list("files", input.files, 20, 500)?,
             spool_ids: list("spool_ids", input.spool_ids, 50, 64)?,
-            details: input.details.unwrap_or_default().checked()?,
+            details: input.details.unwrap_or_default().checked(plan.sets)?,
+            plan,
             created_at,
             updated_at,
         })
@@ -430,11 +506,16 @@ impl Note {
     }
 }
 
-fn invalid(field: &'static str, reason: String) -> DomainError {
+pub(crate) fn invalid(field: &'static str, reason: String) -> DomainError {
     DomainError::InvalidLab { field, reason }
 }
 
-fn text(field: &'static str, value: &str, min: usize, max: usize) -> Result<String, DomainError> {
+pub(crate) fn text(
+    field: &'static str,
+    value: &str,
+    min: usize,
+    max: usize,
+) -> Result<String, DomainError> {
     let value = value.trim();
     let length = value.chars().count();
     if length < min {
@@ -533,7 +614,47 @@ mod tests {
             files: Vec::new(),
             spool_ids: Vec::new(),
             details,
+            plan: None,
         }
+    }
+
+    #[test]
+    fn owned_parts_understand_old_and_new_clients() {
+        let part = |have, have_qty| Part {
+            qty: 10,
+            have,
+            have_qty,
+            ..Part::default()
+        };
+        assert_eq!(part(true, None).owned(2), 20, "данные 0.9");
+        assert_eq!(part(false, Some(6)).owned(1), 6);
+        assert_eq!(
+            part(true, Some(6)).owned(1),
+            10,
+            "телефон 0.9 отметил «есть»"
+        );
+        assert_eq!(
+            part(false, Some(10)).owned(1),
+            0,
+            "телефон 0.9 снял отметку"
+        );
+        let details = |url: &str| ProjectDetails {
+            parts: vec![Part {
+                name: "Винт".into(),
+                url: url.into(),
+                ..part(true, None)
+            }],
+            ..ProjectDetails::default()
+        };
+        let saved = Project::create(project(Some(details("https://shop/1")))).expect("valid");
+        assert_eq!(saved.details.parts[0].have_qty, Some(10));
+        assert!(Project::create(project(Some(details("javascript:alert(1)")))).is_err());
+        let copy = saved.copy("Лампа 2".into()).expect("copy");
+        assert_eq!(
+            (copy.details.parts[0].have, copy.status),
+            (false, ProjectStatus::Idea)
+        );
+        assert_ne!(copy.id, saved.id);
     }
 
     #[test]

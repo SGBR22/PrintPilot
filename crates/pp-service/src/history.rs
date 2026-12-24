@@ -455,6 +455,7 @@ impl HistoryService {
         self.count_filament(&mut job, until).await?;
         store::save(&self.pool, &job).await?;
         tracing::info!(result = job.result.as_str(), "print job recorded");
+        crate::lab_prints::link_soft(&self.pool).await;
         Ok(())
     }
 
@@ -583,11 +584,15 @@ impl HistoryService {
                 changed += 1;
             }
         }
+        if changed > 0 {
+            crate::lab_prints::link_soft(&self.pool).await;
+        }
         Ok(changed)
     }
 
     /// Ведёт историю, пока ядро работает.
     pub async fn run(self, printers: PrinterService, stop: CancellationToken) {
+        crate::lab_prints::link_soft(&self.pool).await;
         tokio::select! {
             () = stop.cancelled() => {}
             () = async { tokio::join!(self.watch_bambu(&printers), self.watch_klipper(&printers)); } => {}

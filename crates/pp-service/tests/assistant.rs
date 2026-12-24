@@ -391,6 +391,7 @@ async fn motion_print_control_and_macros_are_not_tools() {
             "get_filament_usage",
             "get_recent_events",
             "find_lab",
+            "get_shopping_list",
             "remember",
             "open_screen",
             "set_temperature",

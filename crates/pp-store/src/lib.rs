@@ -9,6 +9,7 @@ pub mod error;
 pub mod events;
 pub mod history;
 pub mod lab;
+pub mod lab_prints;
 pub mod memory;
 pub mod meta;
 pub mod pool;
