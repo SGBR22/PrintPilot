@@ -3,6 +3,7 @@
 pub(crate) mod ams;
 pub mod app;
 pub(crate) mod assistant;
+pub mod bridge;
 pub mod dashboard;
 pub mod history;
 pub mod lab;

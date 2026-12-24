@@ -796,6 +796,36 @@ pub(crate) async fn history(
     }
 }
 
+/// Картинка модели (PNG) из каталога заданий.
+pub(crate) async fn thumbnail(
+    client: &Client,
+    row: &Registration,
+    api_key: Option<&str>,
+    path: &str,
+) -> Result<Vec<u8>, PrinterError> {
+    let mut url = reqwest::Url::parse(&base(row)?).map_err(|_| PrinterError::Invalid)?;
+    url.path_segments_mut()
+        .map_err(|()| PrinterError::Invalid)?
+        .extend(["server", "files", "gcodes"])
+        .extend(path.split('/'));
+    let mut request = client.get(url);
+    if let Some(key) = api_key {
+        request = request.header("X-Api-Key", key);
+    }
+    let mut response = request.send().await.map_err(http_error)?;
+    if !response.status().is_success() {
+        return Err(PrinterError::Network);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(http_error)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > crate::printer_files::MAX_PREVIEW_BYTES {
+            return Err(PrinterError::Invalid);
+        }
+    }
+    Ok(bytes)
+}
+
 async fn get_json(
     client: &Client,
     url: &str,

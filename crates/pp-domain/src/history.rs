@@ -139,6 +139,17 @@ pub struct PlanFilament {
     pub meters: f64,
 }
 
+/// Что известно о задании из файла слайсера.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SliceDetails {
+    /// Филаменты печатаемой пластины.
+    pub plan: Vec<PlanFilament>,
+    /// Время печати по расчёту слайсера, секунды.
+    pub seconds: Option<i64>,
+    /// Картинка пластины (PNG).
+    pub preview: Option<Vec<u8>>,
+}
+
 /// Слот, из которого берётся филамент проекта, и катушка в нём на старте.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JobSlot {
@@ -170,6 +181,33 @@ pub struct JobTracking {
     pub slots: Vec<JobSlot>,
     /// План слайсера.
     pub plan: Option<Vec<PlanFilament>>,
+    /// Время печати по расчёту слайсера, секунды.
+    pub planned_seconds: Option<i64>,
+    /// Картинка модели сохранена.
+    pub preview: bool,
+    /// Файл задания сохранён.
+    pub archived: bool,
+    /// Картинка на принтере Klipper: путь внутри каталога заданий.
+    pub thumbnail: Option<String>,
+}
+
+/// То немногое из служебного состояния, что нужно экрану.
+fn public_tracking<S: serde::Serializer>(
+    tracking: &JobTracking,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Public {
+        planned_s: Option<i64>,
+        has_preview: bool,
+        has_file: bool,
+    }
+    Public {
+        planned_s: tracking.planned_seconds,
+        has_preview: tracking.preview || tracking.thumbnail.is_some(),
+        has_file: tracking.archived,
+    }
+    .serialize(serializer)
 }
 
 /// Задание в истории.
@@ -204,8 +242,8 @@ pub struct PrintJob {
     pub estimated: bool,
     /// Расход по катушкам.
     pub filaments: Vec<JobFilament>,
-    /// Служебное состояние.
-    #[serde(skip)]
+    /// Служебное состояние; наружу — расчётное время и наличие файлов.
+    #[serde(flatten, serialize_with = "public_tracking")]
     pub tracking: JobTracking,
 }
 

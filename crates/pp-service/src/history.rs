@@ -4,22 +4,25 @@
 //! ([`crate::AmsSyncService`]), поэтому двойного списания быть не может.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Duration, Utc};
 use pp_domain::history::{
-    FilamentSource, JobFilament, JobResult, JobSlot, JobStep, JobTracking, PlanFilament, PrintJob,
+    FilamentSource, JobFilament, JobResult, JobSlot, JobStep, JobTracking, PrintJob, SliceDetails,
     job_filaments, next_step, round2,
 };
 use pp_domain::printers::{ConnectionState, PrinterProtocol, PrinterSnapshot};
 use pp_store::{ams_links, history as store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::bridge::Uploads;
 use crate::error::ServiceError;
 use crate::printers::PrinterService;
 
@@ -35,6 +38,8 @@ const IMPORT_LIMIT: usize = 5000;
 /// Попытки забрать план слайсера с принтера.
 const PLAN_ATTEMPTS: u32 = 4;
 const PLAN_RETRY: StdDuration = StdDuration::from_secs(360);
+/// Сколько места занимают файлы заданий; самые старые удаляются.
+const ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const TICK: StdDuration = StdDuration::from_secs(10);
 
 /// Отбор на экране истории.
@@ -80,6 +85,9 @@ pub struct HistoryService {
     pool: SqlitePool,
     /// Запись читает и меняет задание целиком: одновременно — только одна.
     gate: Arc<tokio::sync::Mutex<()>>,
+    /// Каталог картинок и файлов заданий; без него они не сохраняются.
+    dir: Option<PathBuf>,
+    uploads: Uploads,
 }
 
 impl HistoryService {
@@ -89,7 +97,61 @@ impl HistoryService {
         Self {
             pool,
             gate: Arc::default(),
+            dir: None,
+            uploads: Uploads::default(),
         }
+    }
+
+    /// Сохраняет картинки моделей и файлы заданий в каталоге.
+    #[must_use]
+    pub fn with_files(mut self, dir: PathBuf) -> Self {
+        self.dir = Some(dir);
+        self
+    }
+
+    pub(crate) fn uploads(&self) -> Uploads {
+        self.uploads.clone()
+    }
+
+    /// Путь файла задания. Идентификатор Moonraker содержит чужой текст,
+    /// поэтому в имени — только его хеш.
+    fn file(&self, job_id: &str, extension: &str) -> Option<PathBuf> {
+        let name = format!("{:x}.{extension}", Sha256::digest(job_id.as_bytes()));
+        Some(self.dir.as_ref()?.join(name))
+    }
+
+    /// Картинка модели; для Klipper при первом показе берётся с принтера.
+    pub async fn preview(
+        &self,
+        job_id: &str,
+        printers: Option<&PrinterService>,
+    ) -> Result<Option<Vec<u8>>, ServiceError> {
+        let Some(path) = self.file(job_id, "png") else {
+            return Ok(None);
+        };
+        if let Ok(bytes) = tokio::fs::read(&path).await {
+            return Ok(Some(bytes));
+        }
+        let Some(job) = store::get(&self.pool, job_id).await? else {
+            return Ok(None);
+        };
+        let (Some(printers), Some(printer), Some(thumbnail)) =
+            (printers, &job.printer_id, &job.tracking.thumbnail)
+        else {
+            return Ok(None);
+        };
+        match printers.klipper_thumbnail(printer, thumbnail).await {
+            Ok(bytes) if crate::printer_files::is_preview(&bytes) => {
+                write_file(&path, &bytes).await;
+                Ok(Some(bytes))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Сохранённый файл задания; `None` — его не было или он вытеснен новыми.
+    pub async fn archive(&self, job_id: &str) -> Option<Vec<u8>> {
+        tokio::fs::read(self.file(job_id, "3mf")?).await.ok()
     }
 
     /// Задания и итоги по отбору.
@@ -231,6 +293,9 @@ impl HistoryService {
             // План относился к файлу с прежним именем.
             job.name.clone_from(&task.name);
             job.tracking.plan = None;
+            job.tracking.planned_seconds = None;
+            job.tracking.preview = false;
+            job.tracking.archived = false;
         }
         job.plate = task.plate().or(job.plate);
         job.progress = telemetry.progress_percent.unwrap_or(job.progress).min(100);
@@ -312,12 +377,15 @@ impl HistoryService {
         Ok(())
     }
 
-    /// Сохраняет план слайсера, когда бы он ни пришёл: печать могла закончиться.
-    pub async fn set_plan(
+    /// Сохраняет данные слайсера, когда бы они ни пришли: печать могла закончиться.
+    ///
+    /// `source` — принятый файл задания, который нужно оставить в архиве.
+    pub async fn set_details(
         &self,
         job_id: &str,
         name: Option<&str>,
-        plan: Vec<PlanFilament>,
+        details: SliceDetails,
+        source: Option<&Path>,
     ) -> Result<(), ServiceError> {
         let _gate = self.gate.lock().await;
         let Some(mut job) = store::get(&self.pool, job_id).await? else {
@@ -326,7 +394,17 @@ impl HistoryService {
         if job.name.as_deref() != name {
             return Ok(());
         }
-        job.tracking.plan = Some(plan);
+        job.tracking.plan = Some(details.plan);
+        job.tracking.planned_seconds = details.seconds;
+        if let (Some(bytes), Some(path)) = (details.preview, self.file(job_id, "png")) {
+            job.tracking.preview = write_file(&path, &bytes).await;
+        }
+        if let (Some(source), Some(path)) = (source, self.file(job_id, "3mf")) {
+            job.tracking.archived = tokio::fs::copy(source, &path).await.is_ok();
+            if let Some(dir) = self.dir.clone() {
+                let _ = tokio::task::spawn_blocking(move || trim(&dir, ARCHIVE_BYTES)).await;
+            }
+        }
         let until = match job.finished_at {
             Some(end) => self.clip(&job, usage_end(&job, end)).await?,
             None => Utc::now(),
@@ -440,14 +518,17 @@ impl HistoryService {
                                 continue;
                             }
                         };
-                        // Во время PREPARE файл может ещё загружаться.
-                        let Some(job) = job.filter(|job| {
-                            job.tracking.plan.is_none()
-                                && snapshot.telemetry.state.as_deref() == Some("RUNNING")
-                        }) else {
+                        let Some(job) = job.filter(|job| job.tracking.plan.is_none()) else {
                             continue;
                         };
                         let printer = snapshot.printer.id.clone();
+                        if self.take_upload(&printer, &job).await {
+                            continue;
+                        }
+                        // Во время PREPARE файл может ещё загружаться.
+                        if snapshot.telemetry.state.as_deref() != Some("RUNNING") {
+                            continue;
+                        }
                         let (count, next) = attempts
                             .entry((job.id.clone(), job.name.clone()))
                             .or_insert((0, Instant::now()));
@@ -461,9 +542,9 @@ impl HistoryService {
                         let task = snapshot.telemetry.task;
                         tokio::spawn(async move {
                             match printers.slicer_plan(&printer, &task).await {
-                                Ok(Some(plan)) => {
+                                Ok(Some(details)) => {
                                     let name = job.name.as_deref();
-                                    if let Err(error) = history.set_plan(&job.id, name, plan).await {
+                                    if let Err(error) = history.set_details(&job.id, name, details, None).await {
                                         tracing::warn!(%error, "slicer plan was not saved");
                                     }
                                 }
@@ -473,6 +554,37 @@ impl HistoryService {
                         });
                     }
                 }
+            }
+        }
+    }
+
+    /// Берёт данные задания из файла, который прислала Bambu Studio.
+    async fn take_upload(&self, printer_id: &str, job: &PrintJob) -> bool {
+        let Some(upload) = self.uploads.find(printer_id, job.name.as_deref()) else {
+            return false;
+        };
+        let (path, plate) = (upload.path.clone(), job.plate.or(upload.plate()));
+        let details = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(path).ok()?;
+            crate::printer_files::details(std::io::BufReader::new(file), plate)
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(details) = details else {
+            tracing::warn!("received print file has no slicer plan");
+            self.uploads.forget(&upload.path);
+            return false;
+        };
+        let name = job.name.as_deref();
+        match self
+            .set_details(&job.id, name, details, Some(&upload.path))
+            .await
+        {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(%error, "received print was not saved");
+                false
             }
         }
     }
@@ -541,6 +653,62 @@ impl HistoryService {
     }
 }
 
+async fn write_file(path: &Path, bytes: &[u8]) -> bool {
+    if let Some(dir) = path.parent() {
+        let _ = tokio::fs::create_dir_all(dir).await;
+    }
+    match tokio::fs::write(path, bytes).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "print file was not saved");
+            false
+        }
+    }
+}
+
+/// Удаляет самые старые файлы заданий сверх предела; картинки остаются.
+fn trim(dir: &Path, limit: u64) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "3mf"))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), entry.path()))
+        })
+        .collect();
+    files.sort();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    for (_, size, path) in files {
+        if total <= limit {
+            break;
+        }
+        if std::fs::remove_file(path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
+/// Самая большая картинка из данных Moonraker; путь — от каталога заданий.
+fn thumbnail(value: &Value) -> Option<String> {
+    let best = value
+        .pointer("/metadata/thumbnails")?
+        .as_array()?
+        .iter()
+        .max_by_key(|item| item.get("width").and_then(Value::as_u64))?;
+    let path = best.get("relative_path")?.as_str()?;
+    let path = match value.get("filename")?.as_str()?.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{path}"),
+        None => path.to_owned(),
+    };
+    // Путь прислал принтер: за каталог заданий он выводить не должен.
+    path.split('/')
+        .all(|part| !matches!(part, "" | "." | "..") && !part.contains(['\\', '\0']))
+        .then_some(path)
+}
+
 /// До какого времени списания AMS относятся к законченному заданию.
 fn usage_end(job: &PrintJob, end: DateTime<Utc>) -> DateTime<Utc> {
     job.tracking.last_seen.map_or(end, |seen| seen.max(end)) + Duration::minutes(AMS_LAG_MINUTES)
@@ -603,6 +771,10 @@ fn moonraker_job(printer: &pp_domain::printers::Printer, value: &Value) -> Optio
             })
             .into_iter()
             .collect(),
-        tracking: JobTracking::default(),
+        tracking: JobTracking {
+            planned_seconds: number("/metadata/estimated_time").map(|seconds| seconds as i64),
+            thumbnail: thumbnail(value),
+            ..JobTracking::default()
+        },
     })
 }

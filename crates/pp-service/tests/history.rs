@@ -1,7 +1,7 @@
 //! Интеграционные тесты истории печати.
 
 use chrono::{DateTime, Duration, Utc};
-use pp_domain::history::{FilamentSource, JobResult, PlanFilament};
+use pp_domain::history::{FilamentSource, JobResult, PlanFilament, SliceDetails};
 use pp_domain::printers::{
     AmsState, AmsTray, AmsUnit, ConnectionState, Printer, PrinterConnection, PrinterProtocol,
     PrinterSnapshot, Telemetry,
@@ -122,7 +122,15 @@ async fn job_survives_restart_and_never_touches_stock_twice() {
         .expect("observe")
         .expect("job opened");
     history
-        .set_plan(&job.id, Some("Кубик"), plan())
+        .set_details(
+            &job.id,
+            Some("Кубик"),
+            SliceDetails {
+                plan: plan(),
+                ..SliceDetails::default()
+            },
+            None,
+        )
         .await
         .expect("plan");
     assert_eq!(remaining(&pool, &spool.id).await, 800);

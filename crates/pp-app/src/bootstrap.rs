@@ -193,7 +193,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         system,
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
-        pp_service::HistoryService::new(pool.clone()),
+        pp_service::HistoryService::new(pool.clone()).with_files(paths.data_dir.join("prints")),
         session_token.clone(),
         cancel.clone(),
     );
@@ -227,6 +227,16 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
             .clone()
             .run(printers.clone(), cancel.child_token()),
     );
+    let bridge = pp_service::BridgeService::new(
+        printers.clone(),
+        pool.clone(),
+        &state.history,
+        paths.data_dir.join("bridge"),
+        cancel.child_token(),
+    );
+    state.bridge = Some(bridge.clone());
+    // Порты и сеть не должны задерживать запуск программы.
+    tokio::spawn(async move { bridge.resume().await });
     let assistant = pp_service::assistant::AssistantService::new(
         paths.data_dir.join("assistant"),
         pp_service::assistant::ToolContext {

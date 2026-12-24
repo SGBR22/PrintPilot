@@ -124,6 +124,12 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
         .route("/history", get(routes::history::list))
+        .route("/history/{id}/preview", get(routes::history::preview))
+        .route("/history/{id}/file", get(routes::history::file))
+        .route(
+            "/bridge",
+            get(routes::bridge::read).put(routes::bridge::select),
+        )
         .route(
             "/lab/projects",
             get(routes::lab::projects).post(routes::lab::create_project),

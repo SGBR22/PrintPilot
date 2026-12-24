@@ -651,7 +651,25 @@ impl PrinterService {
         &self,
         id: &str,
         task: &pp_domain::printers::PrintTask,
-    ) -> Result<Option<Vec<pp_domain::history::PlanFilament>>, PrinterError> {
+    ) -> Result<Option<pp_domain::history::SliceDetails>, PrinterError> {
+        let (address, code, pin) = self.lan_access(id).await?;
+        crate::printer_files::slicer_plan(
+            address,
+            crate::printer_files::FTPS_PORT,
+            &code,
+            &bambu::pinned_connector(&pin)?,
+            task.name.as_deref(),
+            task.file.as_deref(),
+            task.plate(),
+        )
+        .await
+    }
+
+    /// Адрес, код доступа и отпечаток принтера Bambu в локальной сети.
+    pub(crate) async fn lan_access(
+        &self,
+        id: &str,
+    ) -> Result<(IpAddr, String, String), PrinterError> {
         let row = self.row(id).await?;
         let (address, code, pin) = match &row.printer.connection {
             PrinterConnection::Local {
@@ -679,16 +697,18 @@ impl PrinterService {
         if pin.is_empty() || code.is_empty() {
             return Err(PrinterError::Unsupported);
         }
-        crate::printer_files::slicer_plan(
-            address,
-            crate::printer_files::FTPS_PORT,
-            &code,
-            &bambu::pinned_connector(&pin)?,
-            task.name.as_deref(),
-            task.file.as_deref(),
-            task.plate(),
-        )
-        .await
+        Ok((address, code, pin))
+    }
+
+    /// Картинка модели из каталога заданий Klipper.
+    pub(crate) async fn klipper_thumbnail(
+        &self,
+        id: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, PrinterError> {
+        let row = self.row(id).await?;
+        let secret = self.secret(&row, None).await?;
+        klipper::thumbnail(&self.http, &row, secret.as_deref(), path).await
     }
 
     /// Страница истории Moonraker, сначала новые задания.
@@ -1118,6 +1138,14 @@ impl PrinterService {
     pub(crate) async fn put_secret(&self, key: &str, secret: String) -> Result<(), PrinterError> {
         self.vault(key, move |entry| entry.set_password(&secret))
             .await
+    }
+
+    pub(crate) async fn read_secret(&self, key: &str) -> Result<Option<String>, PrinterError> {
+        match self.vault(key, |entry| entry.get_password()).await {
+            Ok(secret) => Ok(Some(secret)),
+            Err(PrinterError::Authentication) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     async fn erase_secret(&self, key: &str) {

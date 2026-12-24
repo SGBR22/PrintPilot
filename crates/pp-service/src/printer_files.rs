@@ -3,11 +3,11 @@
 //! Только чтение. Соединяемся лишь с адресом зарегистрированного принтера и
 //! лишь с закреплённым сертификатом; адрес из ответа `PASV` не используется.
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 use std::net::IpAddr;
 use std::time::Duration;
 
-use pp_domain::history::PlanFilament;
+use pp_domain::history::{PlanFilament, SliceDetails};
 use rumqttc::tokio_rustls::TlsConnector;
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -21,6 +21,8 @@ pub(crate) const FTPS_PORT: u16 = 990;
 const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 /// Предел распакованного `slice_info.config`: файл пришёл извне.
 const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
+/// Предел картинки модели.
+pub(crate) const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
 /// Предел на все ответы сервера за сеанс.
 const MAX_REPLY_BYTES: u64 = 64 * 1024;
 /// Время на всё: карта принтера читается медленно.
@@ -67,7 +69,7 @@ fn candidates(name: Option<&str>, file: Option<&str>) -> Vec<String> {
     paths
 }
 
-/// Скачивает файл задания и читает план расхода печатаемой пластины.
+/// Скачивает файл задания и читает из него план, время и картинку пластины.
 ///
 /// `Ok(None)` — файла нет или по нему нельзя понять, какая пластина печатается.
 pub(crate) async fn slicer_plan(
@@ -78,7 +80,7 @@ pub(crate) async fn slicer_plan(
     name: Option<&str>,
     file: Option<&str>,
     plate: Option<u32>,
-) -> Result<Option<Vec<PlanFilament>>, PrinterError> {
+) -> Result<Option<SliceDetails>, PrinterError> {
     let paths = candidates(name, file);
     if paths.is_empty() {
         return Ok(None);
@@ -91,14 +93,12 @@ pub(crate) async fn slicer_plan(
     .map_err(|_| PrinterError::Timeout)??;
     let Some(bytes) = bytes else { return Ok(None) };
     // Распаковка и разбор — работа процессора, не сети.
-    tokio::task::spawn_blocking(move || {
-        slice_info(bytes).and_then(|config| parse_slice_info(&config, plate))
-    })
-    .await
-    .map_err(|_| PrinterError::Invalid)
+    tokio::task::spawn_blocking(move || details(Cursor::new(bytes), plate))
+        .await
+        .map_err(|_| PrinterError::Invalid)
 }
 
-async fn connect(address: IpAddr, port: u16) -> Result<TcpStream, PrinterError> {
+pub(crate) async fn connect(address: IpAddr, port: u16) -> Result<TcpStream, PrinterError> {
     tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((address, port)))
         .await
         .map_err(|_| PrinterError::Timeout)?
@@ -200,7 +200,7 @@ async fn reply<R: tokio::io::AsyncBufRead + Unpin>(
     }
 }
 
-fn passive_port(text: &str) -> Option<u16> {
+pub(crate) fn passive_port(text: &str) -> Option<u16> {
     let inside = text.split_once('(')?.1.split_once(')')?.0;
     let parts = inside
         .split(',')
@@ -212,17 +212,52 @@ fn passive_port(text: &str) -> Option<u16> {
     Some(u16::from_be_bytes([high, low])).filter(|port| *port >= 1024)
 }
 
-fn slice_info(archive: Vec<u8>) -> Option<String> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(archive)).ok()?;
-    let file = archive.by_name("Metadata/slice_info.config").ok()?;
+/// План, время и картинка пластины из файла задания.
+pub(crate) fn details(file: impl Read + Seek, plate: Option<u32>) -> Option<SliceDetails> {
+    let mut archive = zip::ZipArchive::new(file).ok()?;
     let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES).read_to_string(&mut text).ok()?;
-    Some(text)
+    archive
+        .by_name("Metadata/slice_info.config")
+        .ok()?
+        .take(MAX_CONFIG_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    let (found, seconds, plan) = parse_slice_info(&text, plate)?;
+    let name = format!("Metadata/plate_{}.png", found.or(plate).unwrap_or(1));
+    let preview = archive.by_name(&name).ok().and_then(|entry| {
+        let mut bytes = Vec::new();
+        entry
+            .take(MAX_PREVIEW_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        is_preview(&bytes).then_some(bytes)
+    });
+    Some(SliceDetails {
+        plan,
+        seconds,
+        preview,
+    })
 }
 
-/// Филаменты нужной пластины. Если пластин несколько, а номер неизвестен,
+/// PNG разумного размера: файл пришёл извне, а показывать его будет интерфейс.
+pub(crate) fn is_preview(bytes: &[u8]) -> bool {
+    let side = |at: usize| {
+        let part = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(part))
+    };
+    bytes.len() <= MAX_PREVIEW_BYTES
+        && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && [side(16), side(20)]
+            .iter()
+            .all(|side| side.is_some_and(|side| (1..=4096).contains(&side)))
+}
+
+/// Пластина: номер, время печати в секундах, филаменты.
+type Plate = (Option<u32>, Option<i64>, Vec<PlanFilament>);
+
+/// Нужная пластина. Если пластин несколько, а номер неизвестен,
 /// ответа нет: чужой расход хуже отсутствующего.
-pub(crate) fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Vec<PlanFilament>> {
+fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Plate> {
     use quick_xml::events::{BytesStart, Event};
 
     let attribute = |tag: &BytesStart<'_>, name: &str| -> Option<String> {
@@ -230,17 +265,28 @@ pub(crate) fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Vec<P
         Some(value.unescape_value().ok()?.trim().to_owned())
     };
     let mut reader = quick_xml::Reader::from_str(config);
-    let mut plates: Vec<(Option<u32>, Vec<PlanFilament>)> = Vec::new();
+    let mut plates: Vec<Plate> = Vec::new();
     loop {
         match reader.read_event().ok()? {
-            Event::Start(tag) if tag.name().as_ref() == b"plate" => plates.push((None, Vec::new())),
+            Event::Start(tag) if tag.name().as_ref() == b"plate" => {
+                plates.push((None, None, Vec::new()));
+            }
             Event::Start(tag) | Event::Empty(tag) => {
-                let Some((index, filaments)) = plates.last_mut() else {
+                let Some((index, seconds, filaments)) = plates.last_mut() else {
                     continue;
                 };
                 match tag.name().as_ref() {
-                    b"metadata" if attribute(&tag, "key").as_deref() == Some("index") => {
-                        *index = attribute(&tag, "value").and_then(|value| value.parse().ok());
+                    b"metadata" => {
+                        let value = attribute(&tag, "value");
+                        match attribute(&tag, "key").as_deref() {
+                            Some("index") => *index = value.and_then(|value| value.parse().ok()),
+                            Some("prediction") => {
+                                *seconds = value
+                                    .and_then(|value| value.parse().ok())
+                                    .filter(|seconds| *seconds > 0);
+                            }
+                            _ => {}
+                        }
                     }
                     b"filament" => {
                         let number = |name: &str| {
@@ -269,14 +315,12 @@ pub(crate) fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Vec<P
     }
     let found = match plate {
         Some(plate) if plates.len() > 1 => {
-            plates.into_iter().find(|(index, _)| *index == Some(plate))
+            plates.into_iter().find(|(index, ..)| *index == Some(plate))
         }
         _ if plates.len() == 1 => plates.pop(),
         _ => None,
     };
-    found
-        .map(|(_, filaments)| filaments)
-        .filter(|filaments| !filaments.is_empty())
+    found.filter(|(.., filaments)| !filaments.is_empty())
 }
 
 #[cfg(test)]
@@ -294,6 +338,7 @@ mod tests {
   <header><header_item key="X-BBL-Client-Type" value="slicer"/></header>
   <plate>
     <metadata key="index" value="1"/>
+    <metadata key="prediction" value="4210"/>
     <metadata key="weight" value="10.50"/>
     <object identify_id="1" name="a &amp; b" skipped="false" />
     <filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="3.51" used_g="10.50" />
@@ -307,7 +352,10 @@ mod tests {
 
     #[test]
     fn slice_info_gives_filaments_of_the_printed_plate() {
-        let second = parse_slice_info(CONFIG, Some(2)).expect("plate 2");
+        let (_, seconds, second) = parse_slice_info(CONFIG, Some(2)).expect("plate 2");
+        assert_eq!(seconds, None);
+        let (_, seconds, _) = parse_slice_info(CONFIG, Some(1)).expect("plate 1");
+        assert_eq!(seconds, Some(4210));
         assert_eq!(second.len(), 2);
         assert_eq!((second[1].id, second[1].grams), (4, 1.25));
         assert_eq!(second[0].material.as_deref(), Some("PETG"));
@@ -317,7 +365,10 @@ mod tests {
         assert!(parse_slice_info(CONFIG, Some(7)).is_none());
         // Единственная пластина подходит и без номера.
         let single = r#"<config><plate><filament id="1" used_g="2" used_m="1"/></plate></config>"#;
-        assert_eq!(parse_slice_info(single, None).map(|f| f.len()), Some(1));
+        assert_eq!(
+            parse_slice_info(single, None).map(|(.., f)| f.len()),
+            Some(1)
+        );
         for broken in [
             "",
             "<config>",
@@ -434,7 +485,10 @@ mod tests {
         assert!(matches!(fetch(wrong).await, Err(PrinterError::Tls)));
         let right = crate::printer_bambu::pinned_connector(&pin).expect("tls");
         let plan = fetch(right).await.expect("download").expect("plan");
-        assert_eq!((plan.len(), plan[0].grams), (1, 10.5));
+        assert_eq!(
+            (plan.plan.len(), plan.plan[0].grams, plan.seconds),
+            (1, 10.5, Some(4210))
+        );
         server.await.expect("server");
     }
 }

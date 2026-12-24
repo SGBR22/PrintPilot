@@ -5,6 +5,7 @@
 //! ответы — этим занимается `pp-api`.
 
 pub mod assistant;
+pub mod bridge;
 pub mod dashboard_service;
 pub mod error;
 pub mod history;
@@ -39,6 +40,7 @@ pub(crate) async fn record_soft(
 pub mod ams_sync;
 
 pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSlotChange, AmsSyncService};
+pub use bridge::{BridgeService, BridgeView};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
 pub use history::{HistoryFilter, HistoryService, HistoryTotals, HistoryView};

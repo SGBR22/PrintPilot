@@ -35,6 +35,8 @@ pub struct ApiState {
     pub shutdown: CancellationToken,
     /// Подключения оборудования.
     pub printers: Option<pp_service::printers::PrinterService>,
+    /// Приём печати из Bambu Studio.
+    pub bridge: Option<pp_service::BridgeService>,
     /// Встроенный ИИ-помощник.
     pub assistant: Option<pp_service::assistant::AssistantService>,
     /// Сценарий авторизации Bambu Cloud.
@@ -69,6 +71,7 @@ impl ApiState {
             session_token: session_token.into(),
             shutdown,
             printers: None,
+            bridge: None,
             assistant: None,
             cloud_login: None,
         }
