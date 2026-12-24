@@ -5,7 +5,7 @@
 //! программы: этих действий нет среди маршрутов телефона.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -545,30 +545,29 @@ fn computer_name() -> String {
         .unwrap_or_else(|| "PrintPilot Studio".to_owned())
 }
 
-/// Адрес компьютера в домашней сети.
+/// Адреса компьютера в домашней сети, по одному на сетевую карту.
 ///
-/// shortcut: берётся сетевая карта основного маршрута; если телефон в сети
-/// второй карты, адрес вводят руками — перечислять карты стоит, когда это
-/// понадобится.
+/// Основной маршрут для этого не годится: при включённом VPN он ведёт в туннель,
+/// куда телефон не попадёт.
 fn local_addresses() -> Vec<IpAddr> {
-    // Пакет не отправляется: `connect` у UDP только выбирает сетевую карту.
-    let route = |target: (Ipv4Addr, u16)| {
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-        socket.connect(target).ok()?;
-        Some(socket.local_addr().ok()?.ip())
-    };
-    let mut found: Vec<IpAddr> = [
-        (Ipv4Addr::new(192, 168, 255, 254), 9),
-        (Ipv4Addr::new(10, 255, 255, 254), 9),
-        (Ipv4Addr::new(172, 31, 255, 254), 9),
-    ]
-    .into_iter()
-    .filter_map(route)
-    .filter(|address| is_home(*address) && !address.is_loopback())
-    .collect();
-    found.sort();
+    let cards = if_addrs::get_if_addrs().unwrap_or_default();
+    home_addresses(cards.into_iter().filter_map(|card| match card.addr {
+        if_addrs::IfAddr::V4(v4) if card.is_oper_up() => Some((v4.ip, v4.prefixlen)),
+        _ => None,
+    }))
+}
+
+/// Отбирает адреса, до которых дотянется телефон. У туннеля VPN соседей нет:
+/// его подсеть состоит из одного-двух адресов (/31, /32).
+fn home_addresses(cards: impl Iterator<Item = (Ipv4Addr, u8)>) -> Vec<IpAddr> {
+    let mut found: Vec<Ipv4Addr> = cards
+        .filter(|(address, prefix)| address.is_private() && *prefix < 31)
+        .map(|(address, _)| address)
+        .collect();
+    // Домашние роутеры раздают 192.168.*: он первый, его и вводят руками.
+    found.sort_by_key(|address| (address.octets()[0] != 192, *address));
     found.dedup();
-    found
+    found.into_iter().map(IpAddr::V4).collect()
 }
 
 /// Адрес домашней сети или этого же компьютера: из интернета сервер недоступен,
@@ -623,6 +622,21 @@ mod tests {
             invite.issued = past;
         }
         assert!(!accept_code(&mut current, "ABCD2345"));
+    }
+
+    #[test]
+    fn invite_skips_vpn_tunnels() {
+        let cards = [
+            ("10.78.216.91", 32),
+            ("172.20.0.1", 20),
+            ("127.0.0.1", 8),
+            ("169.254.7.7", 16),
+            ("192.168.0.142", 24),
+        ]
+        .map(|(address, prefix)| (address.parse().expect("ip"), prefix));
+        let expected: [IpAddr; 2] =
+            ["192.168.0.142", "172.20.0.1"].map(|address| address.parse().expect("ip"));
+        assert_eq!(home_addresses(cards.into_iter()), expected);
     }
 
     #[test]
