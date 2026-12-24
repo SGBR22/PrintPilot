@@ -1,6 +1,11 @@
 package dev.printpilot.mobile
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,6 +17,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -26,6 +32,21 @@ class TextArgs {
 @InvokeArg
 class FlagArgs {
   var on: Boolean = false
+}
+
+@InvokeArg
+class SaveArgs {
+  lateinit var path: String
+  lateinit var name: String
+}
+
+@InvokeArg
+class NoticeArgs {
+  var channel: String = ""
+  var id: String = ""
+  var title: String = ""
+  var text: String = ""
+  var percent: Int = 0
 }
 
 private const val KEY_ALIAS = "printpilot-token"
@@ -72,6 +93,53 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
       if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
     invoke.resolve()
+  }
+
+  /** Кладёт скачанный файл в «Загрузки»; разрешение для этого не нужно. */
+  @Command
+  fun save(invoke: Invoke) = attempt(invoke) {
+    val args = invoke.parseArgs(SaveArgs::class.java)
+    val resolver = activity.contentResolver
+    val target = resolver.insert(
+      MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+      ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, args.name)
+        put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+      },
+    ) ?: error("downloads")
+    try {
+      resolver.openOutputStream(target)!!.use { out -> File(args.path).inputStream().use { it.copyTo(out) } }
+    } catch (error: Exception) {
+      resolver.delete(target, null, null)
+      throw error
+    }
+  }
+
+  @Command
+  fun askNotifications(invoke: Invoke) {
+    val permission = Manifest.permission.POST_NOTIFICATIONS
+    if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+      activity.runOnUiThread { activity.requestPermissions(arrayOf(permission), 47) }
+    }
+    invoke.resolve()
+  }
+
+  @Command
+  fun live(invoke: Invoke) = attempt(invoke) { PrintService.show(activity, invoke.parseArgs(NoticeArgs::class.java)) }
+
+  @Command
+  fun quiet(invoke: Invoke) = attempt(invoke) { PrintService.hide(activity) }
+
+  @Command
+  fun alert(invoke: Invoke) = attempt(invoke) { PrintService.alert(activity, invoke.parseArgs(NoticeArgs::class.java)) }
+
+  private fun attempt(invoke: Invoke, work: () -> Unit) {
+    try {
+      work()
+      invoke.resolve()
+    } catch (error: Exception) {
+      invoke.reject(error.message ?: error.javaClass.simpleName)
+    }
   }
 
   private fun answer(invoke: Invoke, work: (String) -> String) {

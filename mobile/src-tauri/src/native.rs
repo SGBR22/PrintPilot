@@ -1,4 +1,4 @@
-//! Мост к Kotlin: защищённое хранение токена.
+//! Мост к Kotlin: защищённое хранение токена, вибрация, уведомления, файлы.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Runtime};
@@ -57,5 +57,26 @@ pub fn seal<R: Runtime>(_: &AppHandle<R>, _: &str) -> Result<String, String> {
 /// См. [`seal`].
 #[cfg(not(target_os = "android"))]
 pub fn unseal<R: Runtime>(_: &AppHandle<R>, _: &str) -> Result<String, String> {
+    Err("доступно только на Android".into())
+}
+
+/// Команда без ответа.
+#[cfg(target_os = "android")]
+pub fn run<R: Runtime>(
+    app: &AppHandle<R>,
+    command: &str,
+    args: serde_json::Value,
+) -> Result<(), String> {
+    use tauri::Manager;
+    app.state::<Native<R>>()
+        .0
+        .run_mobile_plugin::<serde_json::Value>(command, args)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+/// См. [`seal`].
+#[cfg(not(target_os = "android"))]
+pub fn run<R: Runtime>(_: &AppHandle<R>, _: &str, _: serde_json::Value) -> Result<(), String> {
     Err("доступно только на Android".into())
 }

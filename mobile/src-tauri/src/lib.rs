@@ -15,6 +15,7 @@ use tauri::{Manager, State};
 use tokio_util::sync::CancellationToken;
 
 mod native;
+mod watch;
 
 const HOST_FILE: &str = "host.json";
 
@@ -22,7 +23,10 @@ const HOST_FILE: &str = "host.json";
 #[derive(Debug, Default)]
 struct Shell {
     link: Mutex<Option<Link>>,
-    streams: Mutex<HashMap<u32, CancellationToken>>,
+    /// Идущие запросы и потоки по номеру от интерфейса.
+    running: Mutex<HashMap<u32, CancellationToken>>,
+    /// Наблюдение за печатью для уведомлений.
+    watch: Mutex<Option<CancellationToken>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +39,31 @@ struct Saved {
 impl Shell {
     fn link(&self) -> Result<Link, LinkError> {
         lock(&self.link).clone().ok_or(LinkError::NotPaired)
+    }
+
+    /// Выполняет работу, которую интерфейс может отменить по номеру.
+    async fn cancellable<T>(
+        &self,
+        id: u32,
+        work: impl std::future::Future<Output = Result<T, LinkError>>,
+    ) -> Result<T, LinkError> {
+        let stop = CancellationToken::new();
+        lock(&self.running).insert(id, stop.clone());
+        let result = tokio::select! {
+            () = stop.cancelled() => Err(LinkError::Unreachable),
+            result = work => result,
+        };
+        lock(&self.running).remove(&id);
+        result
+    }
+
+    fn stop_everything(&self) {
+        for (_, stop) in lock(&self.running).drain() {
+            stop.cancel();
+        }
+        if let Some(stop) = lock(&self.watch).take() {
+            stop.cancel();
+        }
     }
 }
 
@@ -69,10 +98,14 @@ struct Connected {
     ping_ms: u64,
 }
 
-/// Подключённый компьютер или `null`.
-#[tauri::command]
-fn paired_host(shell: State<'_, Shell>) -> Option<Host> {
-    lock(&shell.link).as_ref().map(|link| link.host().clone())
+/// Подключённый компьютер или `null`. Первый вызов расшифровывает токен.
+#[tauri::command(async)]
+fn paired_host(app: tauri::AppHandle, shell: State<'_, Shell>) -> Option<Host> {
+    let known = lock(&shell.link).clone();
+    let link = known.or_else(|| restore(&app))?;
+    let host = link.host().clone();
+    *lock(&shell.link) = Some(link);
+    Some(host)
 }
 
 /// Подключение по QR-коду.
@@ -107,7 +140,7 @@ async fn peek(address: std::net::IpAddr, port: u16) -> Result<String, LinkError>
 /// Забывает компьютер.
 #[tauri::command]
 fn forget(app: tauri::AppHandle, shell: State<'_, Shell>) -> Result<(), LinkError> {
-    stop_streams(&shell);
+    shell.stop_everything();
     *lock(&shell.link) = None;
     match std::fs::remove_file(host_file(&app)?) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(device(error)),
@@ -133,6 +166,7 @@ async fn connect(shell: State<'_, Shell>) -> Result<Connected, LinkError> {
 #[allow(clippy::too_many_arguments)]
 async fn core_request(
     shell: State<'_, Shell>,
+    request: u32,
     method: String,
     path: String,
     body: Option<String>,
@@ -154,7 +188,9 @@ async fn core_request(
         .into_iter()
         .filter_map(|(name, value)| Some((name, value.as_deref()?)))
         .collect();
-    let reply = link.send_with(&method, &path, body, &headers).await?;
+    let reply = shell
+        .cancellable(request, link.send_with(&method, &path, body, &headers))
+        .await?;
     Ok(TextReply {
         status: reply.status,
         body: String::from_utf8_lossy(&reply.body).into_owned(),
@@ -165,32 +201,132 @@ async fn core_request(
 #[tauri::command]
 async fn core_stream(
     shell: State<'_, Shell>,
-    id: u32,
+    request: u32,
     path: String,
     channel: Channel<String>,
 ) -> Result<(), LinkError> {
     let link = shell.link()?;
-    let stop = CancellationToken::new();
-    lock(&shell.streams).insert(id, stop.clone());
-    let result = tokio::select! {
-        () = stop.cancelled() => Ok(()),
-        result = link.stream(&path, |text| channel.send(text).is_ok()) => result,
-    };
-    lock(&shell.streams).remove(&id);
-    result
+    shell
+        .cancellable(
+            request,
+            link.stream(&path, |text| channel.send(text).is_ok()),
+        )
+        .await
 }
 
-/// Закрывает поток.
+/// Отменяет запрос или закрывает поток.
 #[tauri::command]
-fn core_stream_stop(shell: State<'_, Shell>, id: u32) {
-    if let Some(stop) = lock(&shell.streams).remove(&id) {
+fn core_cancel(shell: State<'_, Shell>, request: u32) {
+    if let Some(stop) = lock(&shell.running).remove(&request) {
         stop.cancel();
     }
 }
 
-fn stop_streams(shell: &Shell) {
-    for (_, stop) in lock(&shell.streams).drain() {
+/// Системный отклик вибрацией: `tick`, `confirm`, `reject`, `hold`.
+#[tauri::command(async)]
+fn haptic(app: tauri::AppHandle, kind: &str) -> Result<(), LinkError> {
+    native::run(&app, "haptic", serde_json::json!({ "text": kind })).map_err(device)
+}
+
+/// Не гасить экран, пока открыт экран принтера.
+#[tauri::command(async)]
+fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), LinkError> {
+    native::run(&app, "keepAwake", serde_json::json!({ "on": on })).map_err(device)
+}
+
+/// Скачивает файл ядра в «Загрузки» телефона.
+#[tauri::command]
+async fn save_file(
+    app: tauri::AppHandle,
+    shell: State<'_, Shell>,
+    path: String,
+    name: String,
+) -> Result<(), LinkError> {
+    let reply = shell.link()?.send("GET", &path, None).await?;
+    if reply.status != 200 {
+        return Err(LinkError::Refused {
+            code: "not_found".into(),
+            message: "Файл недоступен".into(),
+        });
+    }
+    let copy = app
+        .path()
+        .app_cache_dir()
+        .map_err(device)?
+        .join("download.tmp");
+    std::fs::write(&copy, &reply.body).map_err(device)?;
+    let saved = native::run(
+        &app,
+        "save",
+        serde_json::json!({ "path": copy, "name": name }),
+    );
+    let _ = std::fs::remove_file(&copy);
+    saved.map_err(device)
+}
+
+/// Включает или выключает уведомления о печати.
+#[tauri::command(async)]
+fn watch_prints(
+    app: tauri::AppHandle,
+    shell: State<'_, Shell>,
+    words: Option<watch::Words>,
+) -> Result<(), LinkError> {
+    let mut current = lock(&shell.watch);
+    if let Some(stop) = current.take() {
         stop.cancel();
+    }
+    let Some(words) = words else {
+        return native::run(&app, "quiet", serde_json::json!({})).map_err(device);
+    };
+    native::run(&app, "askNotifications", serde_json::json!({})).map_err(device)?;
+    let link = lock(&shell.link).clone().ok_or(LinkError::NotPaired)?;
+    let stop = CancellationToken::new();
+    *current = Some(stop.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::select! {
+            () = stop.cancelled() => {}
+            () = follow(&app, &link, words) => {}
+        }
+    });
+    Ok(())
+}
+
+/// Переживает обрывы связи: иначе конец ночной печати остался бы незамеченным.
+async fn follow(app: &tauri::AppHandle, link: &Link, words: watch::Words) {
+    let mut watcher = watch::Watcher::new(words.clone());
+    loop {
+        let _ = link
+            .stream("/printers/events", |text| {
+                for notice in watcher.feed(&text) {
+                    let shown = match notice {
+                        watch::Notice::Live {
+                            title,
+                            text,
+                            percent,
+                        } => native::run(
+                            app,
+                            "live",
+                            serde_json::json!({ "channel": words.channel_live, "title": title, "text": text, "percent": percent }),
+                        ),
+                        watch::Notice::Quiet => native::run(app, "quiet", serde_json::json!({})),
+                        watch::Notice::Alert {
+                            printer,
+                            title,
+                            text,
+                        } => native::run(
+                            app,
+                            "alert",
+                            serde_json::json!({ "channel": words.channel_alerts, "id": printer, "title": title, "text": text }),
+                        ),
+                    };
+                    if let Err(error) = shown {
+                        eprintln!("PrintPilot: уведомление не показано: {error}");
+                    }
+                }
+                true
+            })
+            .await;
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
 }
 
@@ -251,11 +387,6 @@ pub fn run() {
         .plugin(tauri_plugin_biometric::init())
         .plugin(tauri_plugin_opener::init());
     let result = builder
-        .setup(|app| {
-            let handle = app.handle();
-            *lock(&handle.state::<Shell>().link) = restore(handle);
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
             paired_host,
             pair,
@@ -264,7 +395,11 @@ pub fn run() {
             connect,
             core_request,
             core_stream,
-            core_stream_stop,
+            core_cancel,
+            haptic,
+            keep_awake,
+            save_file,
+            watch_prints,
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {
