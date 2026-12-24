@@ -22,8 +22,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// Команда с текстовым ответом.
 #[cfg(target_os = "android")]
-fn call<R: Runtime>(app: &AppHandle<R>, command: &str, text: &str) -> Result<String, String> {
+pub fn call<R: Runtime>(app: &AppHandle<R>, command: &str, text: &str) -> Result<String, String> {
     use tauri::Manager;
     #[derive(serde::Deserialize)]
     struct Text {
@@ -57,6 +58,12 @@ pub fn seal<R: Runtime>(_: &AppHandle<R>, _: &str) -> Result<String, String> {
 /// См. [`seal`].
 #[cfg(not(target_os = "android"))]
 pub fn unseal<R: Runtime>(_: &AppHandle<R>, _: &str) -> Result<String, String> {
+    Err("доступно только на Android".into())
+}
+
+/// См. [`seal`].
+#[cfg(not(target_os = "android"))]
+pub fn call<R: Runtime>(_: &AppHandle<R>, _: &str, _: &str) -> Result<String, String> {
     Err("доступно только на Android".into())
 }
 

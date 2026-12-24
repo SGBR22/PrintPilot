@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -132,6 +133,32 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun alert(invoke: Invoke) = attempt(invoke) { PrintService.alert(activity, invoke.parseArgs(NoticeArgs::class.java)) }
+
+  /** Отступы от вырезов, системных полос и клавиатуры, в точках CSS. */
+  @Command
+  fun insets(invoke: Invoke) {
+    activity.runOnUiThread { invoke.resolve(JSObject().put("text", (activity as MainActivity).insets())) }
+  }
+
+  /** Тёмные значки системных полос на светлой теме и наоборот. */
+  @Command
+  fun paintBars(invoke: Invoke) {
+    val light = invoke.parseArgs(FlagArgs::class.java).on
+    activity.runOnUiThread {
+      WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+        isAppearanceLightStatusBars = light
+        isAppearanceLightNavigationBars = light
+      }
+    }
+    invoke.resolve()
+  }
+
+  /** «Назад» на главном экране: свернуть, а не закрыть — печать остаётся под присмотром. */
+  @Command
+  fun toBackground(invoke: Invoke) {
+    activity.runOnUiThread { activity.moveTaskToBack(true) }
+    invoke.resolve()
+  }
 
   private fun attempt(invoke: Invoke, work: () -> Unit) {
     try {

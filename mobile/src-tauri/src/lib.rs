@@ -234,6 +234,24 @@ fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), LinkError> {
     native::run(&app, "keepAwake", serde_json::json!({ "on": on })).map_err(device)
 }
 
+/// Отступы от системных полос и клавиатуры.
+#[tauri::command(async)]
+fn insets(app: tauri::AppHandle) -> Result<String, LinkError> {
+    native::call(&app, "insets", "").map_err(device)
+}
+
+/// Значки системных полос: тёмные на светлой теме.
+#[tauri::command(async)]
+fn paint_bars(app: tauri::AppHandle, light: bool) -> Result<(), LinkError> {
+    native::run(&app, "paintBars", serde_json::json!({ "on": light })).map_err(device)
+}
+
+/// Сворачивает приложение.
+#[tauri::command(async)]
+fn to_background(app: tauri::AppHandle) -> Result<(), LinkError> {
+    native::run(&app, "toBackground", serde_json::json!({})).map_err(device)
+}
+
 /// Скачивает файл ядра в «Загрузки» телефона.
 #[tauri::command]
 async fn save_file(
@@ -398,6 +416,9 @@ pub fn run() {
             core_cancel,
             haptic,
             keep_awake,
+            insets,
+            paint_bars,
+            to_background,
             save_file,
             watch_prints,
         ])
