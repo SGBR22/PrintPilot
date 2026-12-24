@@ -17,7 +17,7 @@
 {#if jobs.length === 0}
   <p class="empty">{t('overview.no_jobs')}</p>
 {:else}
-  <ul class="jobs" bind:this={list}>
+  <ul class="jobs" class:is-roomy={jobs.length === 1} bind:this={list}>
     {#each view.shown as snapshot (snapshot.printer.id)}
       {@const tm = snapshot.telemetry}
       <li>
@@ -67,6 +67,32 @@
 
   .job:hover {
     border-color: var(--pp-accent);
+  }
+
+  /* Одна печать занимает всю карточку крупно. */
+  .is-roomy > li {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .is-roomy .job {
+    align-content: center;
+    gap: 8px;
+    height: 100%;
+    padding: var(--pp-space-3) var(--pp-space-4);
+  }
+
+  .is-roomy .job__name {
+    font-size: 20px;
+  }
+
+  .is-roomy .job__pct {
+    font-size: 30px;
+    line-height: 1;
+  }
+
+  .is-roomy :is(.job__file, .job__meta) {
+    font-size: 13px;
   }
 
   .job__top {

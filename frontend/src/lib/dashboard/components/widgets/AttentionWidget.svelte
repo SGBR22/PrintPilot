@@ -38,7 +38,7 @@
 {#if items.length === 0}
   <p class="calm"><i aria-hidden="true">✓</i> {t('overview.all_good')}</p>
 {:else}
-  <ul class="alerts" bind:this={list}>
+  <ul class="alerts" class:is-roomy={items.length <= 2} bind:this={list}>
     {#each view.shown as item, index (index)}
       <li>
         {#if item.kind === 'low_stock'}
@@ -81,6 +81,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .is-roomy .alert {
+    padding: 12px 14px;
+    font-size: 15px;
+    white-space: normal;
   }
 
   .alert--danger {

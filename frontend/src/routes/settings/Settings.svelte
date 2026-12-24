@@ -14,7 +14,6 @@
   } from '$lib/stores/updater.svelte';
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
-  import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
   import BridgePanel from './BridgePanel.svelte';
   import PalettePicker from '$lib/ui/PalettePicker.svelte';
 
@@ -24,11 +23,8 @@
 
   const TAB_KEYS = {
     appearance: 'settings.tab.appearance',
-    interface: 'settings.tab.interface',
     bambu: 'settings.tab.bambu',
-    updates: 'settings.tab.updates',
-    privacy: 'settings.tab.privacy',
-    diagnostics: 'settings.tab.diagnostics',
+    system: 'settings.tab.system',
   } as const satisfies Record<SettingsTab, TranslationKey>;
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
@@ -99,10 +95,6 @@
         });
   }
 
-  function toggleSidebar(): void {
-    void updateSetting('sidebar_collapsed', !settingsState.values.sidebar_collapsed);
-  }
-
   function toggleTelemetry(): void {
     void updateSetting('telemetry_enabled', !settingsState.values.telemetry_enabled);
   }
@@ -135,8 +127,6 @@
     {/each}
   </nav>
 
-  {#if tab !== 'diagnostics'}
-
   {#if !settingsState.loaded}
     <div class="notice" role="alert">
       <p>{settingsState.error ?? t('settings.offline')}</p>
@@ -156,53 +146,9 @@
 
   {#if tab === 'bambu'}<BridgePanel />{/if}
 
-  {#if tab === 'interface'}
-  <section class="panel pp-enter">
-    <h2 class="panel__title">{t('settings.workspace')}</h2>
-
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.sidebar')}</span>
-        <span class="field__hint">{t('settings.sidebar.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.sidebar_collapsed}
-        onchange={toggleSidebar}
-      />
-    </label>
-
-    <div class="field">
-      <div class="field__text">
-        <span class="field__label">{t('locale.label')}</span>
-        <span class="field__hint">{t('settings.language.hint')}</span>
-      </div>
-      <LocaleToggle />
-    </div>
-  </section>
-  {/if}
-
-  {#if tab === 'privacy'}
-  <section class="panel pp-enter">
-    <h2 class="panel__title">{t('settings.privacy')}</h2>
-
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.telemetry')}</span>
-        <span class="field__hint">{t('settings.telemetry.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.telemetry_enabled}
-        onchange={toggleTelemetry}
-      />
-    </label>
-  </section>
-  {/if}
-
-  {#if tab === 'updates'}
+  {#if tab === 'system'}
+  <div class="system">
+  <div class="system__side">
   <section class="panel pp-enter">
     <h2 class="panel__title">{t('updates.title')}</h2>
 
@@ -322,10 +268,22 @@
 
     <p class="signedNote">{t('updates.signed')}</p>
   </section>
-  {/if}
+  <section class="panel pp-enter">
+    <h2 class="panel__title">{t('settings.privacy')}</h2>
 
-  {:else}
-    <Diagnostics />
+    <label class="field field--toggle">
+      <span class="field__text">
+        <span class="field__label">{t('settings.telemetry')}</span>
+        <span class="field__hint">{t('settings.telemetry.hint')}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={settingsState.values.telemetry_enabled}
+        onchange={toggleTelemetry}
+      />
+    </label>
+  </section>
   <section class="meta">
     <div class="meta__item">
       <span class="pp-label">{t('settings.meta.schema')}</span>
@@ -344,10 +302,34 @@
       {#if settingsState.error && settingsState.status === 'error'}— {settingsState.error}{/if}
     </p>
   </section>
+  </div>
+    <Diagnostics />
+  </div>
   {/if}
 </div>
 
 <style>
+  .system {
+    display: grid;
+    gap: var(--pp-space-5);
+    align-items: start;
+  }
+
+  .system > :global(*) {
+    min-width: 0;
+  }
+
+  .system__side {
+    display: grid;
+    gap: var(--pp-space-5);
+  }
+
+  @media (min-width: 1400px) {
+    .system {
+      grid-template-columns: minmax(420px, 0.8fr) minmax(0, 1.2fr);
+    }
+  }
+
   .tabs {
     display: flex;
     align-items: center;

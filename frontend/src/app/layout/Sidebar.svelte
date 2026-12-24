@@ -100,7 +100,7 @@
   <div class="footer">
     <a
       class="status-link"
-      href={settingsHref('diagnostics')}
+      href={settingsHref('system')}
       title={t(statusKey)}
       aria-label={`${t('diagnostics.title')}: ${t(statusKey)}`}
     >

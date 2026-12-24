@@ -147,6 +147,8 @@
   {/if}
 
   {#if history}
+    <div class="pp-split">
+    <aside class="pp-split__side">
     <section class="summary pp-enter">
       <dl>
         <div class="hero"><dt>{t('history.total.time')}</dt><dd>{jobTime(history.totals.seconds)}</dd></div>
@@ -171,6 +173,8 @@
         </div>
       </figure>
     </section>
+    </aside>
+    <div class="journal">
 
     {#each running as job (job.id)}
       <button type="button" class="live pp-enter" onclick={() => (openId = job.id)}>
@@ -217,6 +221,8 @@
     {#if history.truncated}
       <p class="pp-muted">{t('history.truncated', { count: items.length })}</p>
     {/if}
+    </div>
+    </div>
   {/if}
 </div>
 
@@ -489,7 +495,7 @@
 
   .day ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(218px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(clamp(218px, 14vw, 270px), 1fr));
     gap: var(--pp-space-4);
     margin: 0;
     padding: 0 0 8px;
@@ -572,6 +578,21 @@
   @keyframes grow {
     from {
       transform: scaleY(0);
+    }
+  }
+
+  .journal {
+    display: grid;
+    gap: var(--pp-space-5);
+  }
+
+  @media (min-width: 1500px) {
+    .summary {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    figure {
+      grid-template-rows: auto 220px auto;
     }
   }
 

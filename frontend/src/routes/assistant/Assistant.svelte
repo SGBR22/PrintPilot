@@ -293,6 +293,7 @@
   {#if status && !status.supported}
     <p class="note">{t('assistant.unsupported')}</p>
   {:else if status}
+    <div class="pp-split desk">
     {#if !model}
       <section class="surface setup">
         <h2>{t('assistant.setup.title')}</h2>
@@ -544,7 +545,8 @@
         </form>
       </section>
     {/if}
-    <MemoryPanel version={memoryVersion} />
+    <aside class="pp-split__side"><MemoryPanel version={memoryVersion} /></aside>
+    </div>
   {/if}
 </div>
 
@@ -553,6 +555,20 @@
     display: flex;
     flex-direction: column;
     min-height: 100%;
+  }
+
+  .desk {
+    flex: 1;
+  }
+
+  @media (min-width: 1500px) {
+    .desk .chat {
+      height: calc(100vh - 210px);
+    }
+
+    .desk .chat__log {
+      max-height: none;
+    }
   }
 
   .surface {

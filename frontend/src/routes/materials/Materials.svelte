@@ -11,7 +11,7 @@
   import { onMount, tick } from 'svelte';
 
   import type { LocaleCode, MaterialType, Spool, SpoolInput } from '$lib/api/types';
-  import { MATERIAL_TYPES } from '$lib/api/types';
+  import { isBelowThreshold, materialBreakdown } from '$lib/dashboard/data';
   import { formatNumber, formatPercent } from '$lib/format';
   import { t } from '$lib/i18n';
   import { materialLabel } from '$lib/spools/labels';
@@ -26,6 +26,13 @@
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
   const summary = $derived(spoolsState.summary);
+  const slices = $derived(materialBreakdown(spoolsState.items));
+  const low = $derived(
+    spoolsState.items
+      .filter((spool) => isBelowThreshold(spool, { unit: 'percent', value: 20 }))
+      .sort((a, b) => a.remaining_percent - b.remaining_percent)
+      .slice(0, 6),
+  );
 
   let search = $state('');
   let material = $state<MaterialType | 'all'>('all');
@@ -115,6 +122,8 @@
     <p class="pp-page__subtitle">{t('materials.subtitle')}</p>
   </header>
 
+  <div class="pp-split">
+  <aside class="pp-split__side">
   <section class="stats" aria-label={t('stock.stats.label')}>
     <div class="stat">
       <span class="pp-label">{t('stock.stat.spools')}</span>
@@ -144,6 +153,31 @@
       <Button variant="solid" onclick={openCreate}>{t('stock.add')}</Button>
     </div>
   </section>
+  {#if slices.length > 0}
+    <section class="side">
+      <h2>{t('stock.breakdown')}</h2>
+      {#each slices as slice (slice.material)}
+        <button type="button" class="slice" aria-pressed={material === slice.material} onclick={() => (material = material === slice.material ? 'all' : slice.material)}>
+          <span>{materialLabel(slice.material)}<small>× {slice.count}</small></span>
+          <span>{formatNumber(slice.remaining, locale)} {t('unit.grams')}</span>
+          <span class="stat__bar"><span class="stat__fill" style="width: {slice.share}%"></span></span>
+        </button>
+      {/each}
+    </section>
+    <section class="side">
+      <h2>{t('stock.low')}</h2>
+      {#each low as spool (spool.id)}
+        <button type="button" class="slice" onclick={() => openEdit(spool)}>
+          <span class="low"><i style:background={spool.color_hex}></i>{spool.name}</span>
+          <span>{formatPercent(spool.remaining_percent, locale)}</span>
+        </button>
+      {:else}
+        <p class="shown">{t('stock.low.none')}</p>
+      {/each}
+    </section>
+  {/if}
+  </aside>
+  <div class="main">
 
   {#if focusId}
     <div class="focus" role="status">
@@ -198,7 +232,7 @@
         >
           {t('stock.filter.all')}
         </button>
-        {#each MATERIAL_TYPES as type (type)}
+        {#each slices.map((slice) => slice.material).sort() as type (type)}
           <button
             type="button"
             class="chip"
@@ -257,6 +291,8 @@
       </p>
     {/if}
   {/if}
+  </div>
+  </div>
 </div>
 
 {#if editor}
@@ -281,6 +317,64 @@
 {/if}
 
 <style>
+  .main {
+    display: grid;
+    gap: var(--pp-space-4);
+  }
+
+  .side {
+    display: grid;
+    gap: var(--pp-space-3);
+    padding: var(--pp-space-4) var(--pp-space-5);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    background: var(--pp-card, var(--pp-surface));
+    box-shadow: var(--pp-shadow);
+  }
+
+  .side h2 {
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .slice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+  }
+
+  .slice:hover,
+  .slice[aria-pressed='true'] {
+    color: var(--pp-accent);
+  }
+
+  .slice small {
+    margin-left: 6px;
+    color: var(--pp-ink-muted);
+  }
+
+  .slice .stat__bar {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .low {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .low i {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: 50%;
+  }
+
   .stats {
     display: flex;
     align-items: flex-start;
@@ -291,7 +385,19 @@
     border-radius: var(--pp-radius);
     background:
       radial-gradient(var(--pp-bg-grid) 1px, transparent 1px) 0 0 / 14px 14px,
-      var(--pp-surface);
+      var(--pp-card, var(--pp-surface));
+  }
+
+  @media (min-width: 1500px) {
+    .stats__action {
+      width: 100%;
+    }
+
+    .stats__action > :global(*) {
+      flex: 1;
+      justify-content: center;
+      text-align: center;
+    }
   }
 
   .stat {

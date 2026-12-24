@@ -14,9 +14,12 @@ export const ROUTES = [
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
 
 /** Вкладки настроек в порядке показа. */
-export const SETTINGS_TABS = ['appearance', 'interface', 'bambu', 'updates', 'privacy', 'diagnostics'] as const;
+export const SETTINGS_TABS = ['appearance', 'bambu', 'system'] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+/** Прежние адреса вкладок, которые вошли в «Систему». */
+const SYSTEM_ALIASES: readonly string[] = ['updates', 'privacy', 'diagnostics'];
 
 /** Маршрут по умолчанию при пустом хеше. */
 export const DEFAULT_ROUTE: RouteId = 'dashboard';
@@ -69,6 +72,7 @@ export function parsePrinterId(hash: string): string | null {
 export function parseSettingsTab(hash: string): SettingsTab {
   const raw = normalize(hash);
   const tab = raw.startsWith('settings/') ? raw.slice('settings/'.length) : '';
+  if (SYSTEM_ALIASES.includes(tab)) return 'system';
   return (SETTINGS_TABS as readonly string[]).includes(tab) ? (tab as SettingsTab) : 'appearance';
 }
 

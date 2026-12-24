@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
 
   import { navigate, routerState } from '$app/router.svelte';
-  import { deletePrinter } from '$lib/api/client';
+  import type { PrintJob } from '$lib/api/client';
+  import { deletePrinter, getHistory } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { Printer, PrinterSnapshot } from '$lib/api/printers';
   import { t } from '$lib/i18n';
@@ -20,11 +21,19 @@
   let askAnother = $state(false);
   let error = $state('');
   let deleting = $state(false);
+  let jobs = $state<PrintJob[]>([]);
 
   onMount(() => {
     const stop = startPrinterStream();
     void loadWorkspace();
-    return stop;
+    // Обложка последней печати — украшение: без неё карточка остаётся полной.
+    const loadJobs = () => void getHistory({ days: 90 }).then((history) => (jobs = history.items), () => {});
+    loadJobs();
+    const timer = setInterval(loadJobs, 60_000);
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   });
 
   const detail = $derived(routerState.printerId ? findSnapshot(routerState.printerId) : undefined);
@@ -109,11 +118,11 @@
         </button>
       </div>
     {:else}
-      <p class="hint">{t('printers.choose')}</p>
       <div class="fleet pp-stagger">
         {#each fleet as snapshot (snapshot.printer.id)}
           <FleetCard
             {snapshot}
+            job={jobs.find((job) => job.printer_id === snapshot.printer.id)}
             onopen={() => navigate('printers', snapshot.printer.id)}
             onedit={() => (dialog = { snapshot })}
             ondelete={() => void remove(snapshot)}
@@ -191,11 +200,10 @@
 
   .fleet {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-    gap: var(--pp-space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    gap: var(--pp-space-4);
   }
 
-  .hint,
   .notice {
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);

@@ -87,8 +87,10 @@ describe('вкладки настроек', () => {
     expect(parseSettingsTab('#/dashboard')).toBe('appearance');
   });
 
-  it('старая ссылка на диагностику работает', () => {
+  it('старые ссылки на вкладки работают', () => {
     expect(parseHash('#/settings/diagnostics')).toBe('settings');
-    expect(parseSettingsTab('#/settings/Diagnostics')).toBe('diagnostics');
+    expect(parseSettingsTab('#/settings/Diagnostics')).toBe('system');
+    expect(parseSettingsTab('#/settings/updates')).toBe('system');
+    expect(parseSettingsTab('#/settings/interface')).toBe('appearance');
   });
 });

@@ -261,18 +261,17 @@ export function contentDensity(width: number, height: number): ContentDensity {
   return 'regular';
 }
 
-/** Фиксированный размер ячейки в px: виджет не растягивается вместе с окном. */
+/** Размер ячейки в узком окне, где колонок меньше двенадцати. */
 export const CELL_WIDTH = 96;
 export const ROW_HEIGHT = 80;
 /** Меньше колонок не делаем: иначе широкие виджеты пришлось бы сжимать. */
 export const MIN_VISIBLE_COLUMNS = 4;
 
-/**
- * Ширина ячейки «дышит» в узком диапазоне: все 12 колонок и редактирование
- * доступны уже в обычном окне ноутбука, а виджет не растягивается в полный экран.
- */
+/** Двенадцать колонок занимают всю ширину окна; предел — для сверхшироких экранов. */
 export const CELL_MIN_WIDTH = 80;
-export const CELL_MAX_WIDTH = 112;
+export const CELL_MAX_WIDTH = 200;
+/** Строка растёт вслед за колонкой, но слабее: иначе карточки пустеют по высоте. */
+const ROW_MAX_GROWTH = 1.15;
 
 /** Сколько колонок фиксированной ширины помещается в доступную ширину. */
 export function columnsForWidth(width: number, gap: number, maxColumns = GRID_COLUMNS): number {
@@ -284,13 +283,112 @@ export function gridMetrics(
   width: number,
   gap: number,
   maxColumns = GRID_COLUMNS,
-): { columns: number; cell: number } {
+): { columns: number; cell: number; row: number } {
   const full = (width - gap * (maxColumns - 1)) / maxColumns;
   if (full >= CELL_MIN_WIDTH) {
-    return { columns: maxColumns, cell: Math.floor(Math.min(CELL_MAX_WIDTH, full)) };
+    const cell = Math.floor(Math.min(CELL_MAX_WIDTH, full));
+    return { columns: maxColumns, cell, row: Math.round(ROW_HEIGHT * clamp(cell / 112, 1, ROW_MAX_GROWTH)) };
   }
   const fit = Math.floor((width + gap) / (CELL_WIDTH + gap));
-  return { columns: Math.round(clamp(fit, MIN_VISIBLE_COLUMNS, maxColumns)), cell: CELL_WIDTH };
+  return { columns: Math.round(clamp(fit, MIN_VISIBLE_COLUMNS, maxColumns)), cell: CELL_WIDTH, row: ROW_HEIGHT };
+}
+
+/**
+ * Закрывает просветы между виджетами только для показа: виджеты поднимаются
+ * вверх и дорастают до свободного места в пределах своего вида. Сохранённая
+ * раскладка не меняется, при редактировании просветы видны как есть.
+ */
+export function fillGaps<T extends GridRect & { id: string; hidden: boolean }>(
+  widgets: readonly T[],
+  columns: number,
+  limitsOf: (widget: T) => SizeLimits,
+): T[] {
+  const rows = new Map(compactLayout(widgets as unknown as PlacedWidget[], null).map((item) => [item.id, item.row]));
+  const start = widgets.map((widget) => ({ ...widget, row: rows.get(widget.id) ?? widget.row }));
+  const visible = start.filter((widget) => !widget.hidden);
+  const limits = new Map(visible.map((widget) => [widget.id, limitsOf(widget)]));
+  const bottom = Math.max(0, ...visible.map((widget) => widget.row + widget.height));
+
+  let best = growAll(visible, columns, bottom, limits);
+  let holes = emptyCells(best, columns, bottom);
+  // Просвет, куда никто не дорос, часто закрывается, если сосед уступит один ряд.
+  for (let round = 0; round < 6 && holes > 0; round += 1) {
+    let better: T[] | null = null;
+    for (const widget of best) {
+      const { minWidth, minHeight } = limits.get(widget.id)!;
+      const { row, column, width, height } = widget;
+      const trims: Partial<GridRect>[] = [
+        ...(height > minHeight ? [{ height: height - 1 }, { row: row + 1, height: height - 1 }] : []),
+        ...(width > minWidth ? [{ width: width - 1 }, { column: column + 1, width: width - 1 }] : []),
+      ];
+      for (const trim of trims) {
+        // Уступивший растёт последним, иначе он сразу займёт место обратно.
+        const trial = [...best.filter((item) => item !== widget), { ...widget, ...trim }];
+        const grown = growAll(trial, columns, bottom, limits);
+        const left = emptyCells(grown, columns, bottom);
+        if (left < holes) {
+          holes = left;
+          better = grown;
+        }
+      }
+    }
+    if (!better) break;
+    best = better;
+  }
+  return start.map((widget) => best.find((item) => item.id === widget.id) ?? widget);
+}
+
+/** Пределы размера виджета в ячейках. */
+export interface SizeLimits {
+  minWidth: number;
+  minHeight: number;
+  maxWidth: number;
+  maxHeight: number;
+}
+
+function emptyCells(widgets: readonly GridRect[], columns: number, bottom: number): number {
+  return columns * bottom - widgets.reduce((sum, widget) => sum + widget.width * widget.height, 0);
+}
+
+/** Каждый виджет по очереди растёт вправо, влево, вниз и вверх, пока место свободно. */
+function growAll<T extends GridRect & { id: string }>(
+  source: readonly T[],
+  columns: number,
+  bottom: number,
+  limits: ReadonlyMap<string, SizeLimits>,
+): T[] {
+  const widgets = source.map((widget) => ({ ...widget }));
+  for (const widget of widgets) {
+    const max = limits.get(widget.id)!;
+    const steps: GridRect[] = [
+      { column: 0, row: 0, width: 1, height: 0 },
+      { column: -1, row: 0, width: 1, height: 0 },
+      { column: 0, row: 0, width: 0, height: 1 },
+      { column: 0, row: -1, width: 0, height: 1 },
+    ];
+    for (const step of steps) {
+      for (;;) {
+        const next = {
+          column: widget.column + step.column,
+          row: widget.row + step.row,
+          width: widget.width + step.width,
+          height: widget.height + step.height,
+        };
+        if (
+          next.column < 0 ||
+          next.row < 0 ||
+          next.column + next.width > columns ||
+          next.row + next.height > bottom ||
+          next.width > max.maxWidth ||
+          next.height > max.maxHeight ||
+          widgets.some((other) => other !== widget && rectsIntersect(next, other))
+        )
+          break;
+        Object.assign(widget, next);
+      }
+    }
+  }
+  return widgets;
 }
 
 /**

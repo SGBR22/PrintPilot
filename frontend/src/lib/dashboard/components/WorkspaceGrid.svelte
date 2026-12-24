@@ -16,6 +16,7 @@
   import {
     CELL_WIDTH,
     clampRect,
+    fillGaps,
     gridMetrics,
     contentDensity,
     reflowForColumns,
@@ -68,9 +69,16 @@
 
   const elements = new Map<string, HTMLElement>();
   // В узком окне показываем перекладку, сохранённая раскладка не меняется.
-  const visible = $derived(
-    reflowForColumns(widgets, columns).filter((widget) => !widget.hidden),
-  );
+  const visible = $derived.by(() => {
+    const placed = reflowForColumns(widgets, columns).filter((widget) => !widget.hidden);
+    if (editing) return placed;
+    return fillGaps(placed, columns, ({ kind, width, height }) => ({
+      minWidth: limits[kind]?.min_width ?? width,
+      minHeight: limits[kind]?.min_height ?? height,
+      maxWidth: limits[kind]?.max_width ?? width,
+      maxHeight: limits[kind]?.max_height ?? height,
+    }));
+  });
   const narrow = $derived(columns < 12);
   const displayRows = $derived(
     Math.max(rows, ...visible.map((widget) => widget.row + widget.height)),
@@ -80,10 +88,9 @@
     if (!board || typeof window === 'undefined') return;
     const gap = Number.parseFloat(getComputedStyle(board).columnGap);
     const safeGap = Number.isFinite(gap) ? gap : 12;
-    // Размер ячейки фиксирован: окно меняет только число колонок.
     const fit = gridMetrics(contentWidth(board.parentElement), safeGap);
     columns = fit.columns;
-    metrics = { cell: fit.cell, row: ROW_HEIGHT, gap: safeGap };
+    metrics = { cell: fit.cell, row: fit.row, gap: safeGap };
   }
 
   onMount(() => {
@@ -231,9 +238,9 @@
     [
       `min-height: ${displayRows * (metrics.row + metrics.gap) - metrics.gap}px`,
       `grid-template-columns: repeat(${columns}, ${metrics.cell}px)`,
-      `grid-auto-rows: ${ROW_HEIGHT}px`,
+      `grid-auto-rows: ${metrics.row}px`,
       `--cell-width: ${metrics.cell}px`,
-      `--row-height: ${ROW_HEIGHT}px`,
+      `--row-height: ${metrics.row}px`,
       `--gap: ${metrics.gap}px`,
     ].join('; '),
   );

@@ -928,15 +928,9 @@
     "stub.badge": "Section in progress",
     "stub.planned": "Planned",
     "settings.title": "Settings",
-    "settings.subtitle": "Appearance, language, updates and diagnostics. Values are stored in the local database.",
+    "settings.subtitle": "Appearance, printing from the slicer and how the app runs.",
     "settings.tab.appearance": "Appearance",
-    "settings.tab.interface": "Interface",
-    "settings.tab.updates": "Updates",
-    "settings.tab.privacy": "Privacy",
-    "settings.tab.diagnostics": "Diagnostics",
     "settings.appearance": "Appearance",
-    "settings.language.hint": "The change applies immediately and is stored in the database.",
-    "settings.workspace": "Workspace",
     "settings.sidebar": "Collapsed navigation",
     "settings.sidebar.hint": "Shrinks the sidebar to icons.",
     "settings.reduceMotion": "Reduce motion",
@@ -1093,7 +1087,14 @@
     "history.activity.weeks": "Print time by week",
     "history.activity.months": "Print time by month",
     "bridge.limits": "Print, pause and stop work from Bambu Studio as usual. Moving axes and heating with Studio buttons may not work through this printer: the app blocks free G-code. Job files take up to 2 GB in the data folder; old ones are removed automatically.",
-    "history.saved": "Saved: {path}"
+    "history.saved": "Saved: {path}",
+    "settings.tab.system": "System",
+    "printers.last_print": "Last print",
+    "printers.left": "Left",
+    "printers.layer": "Layer",
+    "stock.breakdown": "By material",
+    "stock.low": "Running low",
+    "stock.low.none": "Every spool is above 20%"
   },
   "lists": {
     "whatsNew.items": [

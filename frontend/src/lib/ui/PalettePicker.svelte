@@ -24,6 +24,7 @@
   import type { EffectSlider, EffectToggle, Effects } from '$lib/theme/effects';
   import { liteState } from '$lib/theme/lite.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
+  import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
   import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
 
   const NAME_KEYS = {
@@ -148,6 +149,16 @@
       onchange={() => updateSetting('reduce_motion', !still)}
     />
   </label>
+  <label class="calm" title={t('settings.sidebar.hint')}>
+    <span>{t('settings.sidebar')}</span>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={settingsState.values.sidebar_collapsed}
+      onchange={() => updateSetting('sidebar_collapsed', !settingsState.values.sidebar_collapsed)}
+    />
+  </label>
+  <span class="language"><LocaleToggle /></span>
 </div>
 
 <div class="studio">
@@ -266,9 +277,13 @@
     cursor: pointer;
   }
 
+  .language {
+    margin-left: auto;
+  }
+
   .studio {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 24vw, 460px);
     align-items: start;
     gap: var(--pp-space-5);
   }
@@ -290,7 +305,7 @@
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(clamp(190px, 14vw, 270px), 1fr));
     gap: var(--pp-space-3);
   }
 

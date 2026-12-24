@@ -188,6 +188,13 @@
     counter-reset: step;
   }
 
+  @media (min-width: 1500px) {
+    ol {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--pp-space-6);
+    }
+  }
+
   li {
     position: relative;
     display: grid;

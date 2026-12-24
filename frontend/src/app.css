@@ -176,7 +176,34 @@ ol {
   flex-direction: column;
   gap: var(--pp-space-5);
   padding: var(--pp-space-6) var(--pp-space-6) var(--pp-space-8);
-  max-width: 1180px;
+}
+
+/* Широкое окно: основной столбец и липкая сводка сбоку вместо пустоты. */
+.pp-split {
+  display: grid;
+  gap: var(--pp-space-5);
+  align-items: start;
+}
+
+.pp-split > * {
+  min-width: 0;
+}
+
+.pp-split__side {
+  display: grid;
+  gap: var(--pp-space-4);
+}
+
+@media (min-width: 1500px) {
+  .pp-split {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+
+  .pp-split__side {
+    position: sticky;
+    top: var(--pp-space-5);
+    order: 2;
+  }
 }
 
 .pp-page__header {
