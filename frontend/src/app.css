@@ -10,6 +10,7 @@
 @import './lib/theme/toon.css';
 @import './lib/theme/hideout.css';
 @import './lib/theme/cinema/cinema.css';
+@import './lib/lab/lab.css';
 
 *,
 *::before,

@@ -138,6 +138,9 @@ pub fn router(state: ApiState) -> Router {
             "/lab/projects/{id}",
             patch(routes::lab::update_project).delete(routes::lab::remove_project),
         )
+        .route("/lab/projects/{id}/files", get(routes::lab::files))
+        .route("/lab/projects/{id}/image", get(routes::lab::image))
+        .route("/lab/projects/{id}/open", post(routes::lab::open))
         .route(
             "/lab/notes",
             get(routes::lab::notes).post(routes::lab::create_note),

@@ -13,6 +13,7 @@
   import PendingActions from '$routes/assistant/PendingActions.svelte';
   import History from '$routes/history/History.svelte';
   import Lab from '$routes/lab/Lab.svelte';
+  import LabProject from '$routes/lab/Project.svelte';
   import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
   import NotFound from '$routes/NotFound.svelte';
@@ -89,7 +90,11 @@
   {:else if routerState.route === 'history'}
     <History />
   {:else if routerState.route === 'lab'}
-    <Lab />
+    {#if routerState.labProjectId}
+      {#key routerState.labProjectId}<LabProject id={routerState.labProjectId} />{/key}
+    {:else}
+      <Lab />
+    {/if}
   {:else if routerState.route === 'assistant'}
     <Assistant />
   {:else if routerState.route === 'settings'}

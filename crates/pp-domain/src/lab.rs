@@ -46,6 +46,151 @@ impl ProjectStatus {
     }
 }
 
+/// Шаг сборки.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildStep {
+    /// Что сделать.
+    pub text: String,
+    /// Шаг выполнен.
+    pub done: bool,
+    /// Картинка шага: путь внутри папки проекта.
+    pub image: String,
+}
+
+/// Соединение электрической схемы.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wire {
+    /// Откуда: «ESP32 · GPIO5».
+    pub from: String,
+    /// Куда: «Драйвер · STEP».
+    pub to: String,
+    /// Цвет провода (`#RRGGBB`) или пусто.
+    pub color: String,
+    /// Сечение, разъём, напряжение.
+    pub note: String,
+}
+
+/// Деталь или покупное изделие.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Part {
+    /// Название.
+    pub name: String,
+    /// Сколько нужно.
+    pub qty: u32,
+    /// Размер, ссылка, где лежит.
+    pub note: String,
+    /// Уже есть.
+    pub have: bool,
+}
+
+impl Default for Part {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            qty: 1,
+            note: String::new(),
+            have: false,
+        }
+    }
+}
+
+/// Содержание проекта: всё, что нужно, чтобы собрать вещь ещё раз.
+///
+/// Файлы не копируются: папка остаётся у пользователя, здесь лежат пути
+/// относительно неё.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProjectDetails {
+    /// Папка проекта на диске.
+    pub folder: String,
+    /// Обложка.
+    pub cover: String,
+    /// Схема сборки.
+    pub assembly_file: String,
+    /// Электрическая схема.
+    pub wiring_file: String,
+    /// Шаги сборки по порядку.
+    pub steps: Vec<BuildStep>,
+    /// Соединения.
+    pub wires: Vec<Wire>,
+    /// Детали.
+    pub parts: Vec<Part>,
+}
+
+impl ProjectDetails {
+    fn checked(self) -> Result<Self, DomainError> {
+        let file = |value: &str| text("details", value, 0, 500);
+        if self.steps.len() > 200 || self.wires.len() > 300 || self.parts.len() > 300 {
+            return Err(invalid("details", "слишком длинный список".into()));
+        }
+        Ok(Self {
+            // Из проводника путь копируется в кавычках.
+            folder: text("folder", self.folder.trim().trim_matches('"'), 0, 500)?,
+            cover: file(&self.cover)?,
+            assembly_file: file(&self.assembly_file)?,
+            wiring_file: file(&self.wiring_file)?,
+            steps: self
+                .steps
+                .into_iter()
+                // Пустые строки остаются от незаконченной правки: их не храним.
+                .filter(|step| !(step.text.trim().is_empty() && step.image.is_empty()))
+                .map(|step| {
+                    Ok(BuildStep {
+                        text: text("steps", &step.text, 0, 1_000)?,
+                        done: step.done,
+                        image: file(&step.image)?,
+                    })
+                })
+                .collect::<Result<_, DomainError>>()?,
+            wires: self
+                .wires
+                .into_iter()
+                .filter(|wire| {
+                    [&wire.from, &wire.to, &wire.note]
+                        .iter()
+                        .any(|value| !value.trim().is_empty())
+                })
+                .map(|wire| {
+                    if !wire.color.is_empty() && !is_hex(&wire.color) {
+                        return Err(invalid("wires", "цвет провода — #RRGGBB".into()));
+                    }
+                    Ok(Wire {
+                        from: text("wires", &wire.from, 0, 120)?,
+                        to: text("wires", &wire.to, 0, 120)?,
+                        color: wire.color,
+                        note: text("wires", &wire.note, 0, 200)?,
+                    })
+                })
+                .collect::<Result<_, DomainError>>()?,
+            parts: self
+                .parts
+                .into_iter()
+                .filter(|part| !(part.name.trim().is_empty() && part.note.trim().is_empty()))
+                .map(|part| {
+                    if !(1..=9_999).contains(&part.qty) {
+                        return Err(invalid("parts", "количество от 1 до 9999".into()));
+                    }
+                    Ok(Part {
+                        name: text("parts", &part.name, 0, 200)?,
+                        qty: part.qty,
+                        note: text("parts", &part.note, 0, 300)?,
+                        have: part.have,
+                    })
+                })
+                .collect::<Result<_, DomainError>>()?,
+        })
+    }
+}
+
+fn is_hex(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// Данные проекта от клиента.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +215,9 @@ pub struct ProjectInput {
     /// Катушки склада, которые идут на проект.
     #[serde(default)]
     pub spool_ids: Vec<String>,
+    /// Содержание; не передано — у существующего проекта остаётся прежним.
+    #[serde(default)]
+    pub details: Option<ProjectDetails>,
 }
 
 /// Сохранённый проект.
@@ -91,6 +239,8 @@ pub struct Project {
     pub files: Vec<String>,
     /// Катушки склада.
     pub spool_ids: Vec<String>,
+    /// Папка, сборка, электрика и детали.
+    pub details: ProjectDetails,
     /// Когда создан (RFC 3339).
     pub created_at: String,
     /// Когда изменён (RFC 3339).
@@ -105,7 +255,8 @@ impl Project {
     }
 
     /// Те же id и дата создания, новые данные.
-    pub fn replace(self, input: ProjectInput) -> Result<Self, DomainError> {
+    pub fn replace(self, mut input: ProjectInput) -> Result<Self, DomainError> {
+        input.details.get_or_insert(self.details);
         Self::fill(self.id, self.created_at, now_rfc3339(), input)
     }
 
@@ -124,6 +275,7 @@ impl Project {
             tags: tags(input.tags)?,
             files: list("files", input.files, 20, 500)?,
             spool_ids: list("spool_ids", input.spool_ids, 50, 64)?,
+            details: input.details.unwrap_or_default().checked()?,
             created_at,
             updated_at,
         })
@@ -369,6 +521,61 @@ mod tests {
         let mut many = note("x");
         many.params = (0..21).map(|i| (i.to_string(), String::new())).collect();
         assert!(Note::create(many).is_err());
+    }
+
+    fn project(details: Option<ProjectDetails>) -> ProjectInput {
+        ProjectInput {
+            name: "Лампа".into(),
+            status: ProjectStatus::Active,
+            description: String::new(),
+            due_date: None,
+            tags: Vec::new(),
+            files: Vec::new(),
+            spool_ids: Vec::new(),
+            details,
+        }
+    }
+
+    #[test]
+    fn details_are_checked_and_survive_an_edit_without_them() {
+        let details = ProjectDetails {
+            folder: " \"Z:\\Лампа\" ".into(),
+            steps: vec![
+                BuildStep {
+                    text: " Впаять втулки ".into(),
+                    ..BuildStep::default()
+                },
+                BuildStep::default(),
+            ],
+            ..ProjectDetails::default()
+        };
+        let created = Project::create(project(Some(details))).expect("valid");
+        assert_eq!(created.details.folder, "Z:\\Лампа");
+        assert_eq!(created.details.steps.len(), 1, "пустая строка отброшена");
+        assert_eq!(created.details.steps[0].text, "Впаять втулки");
+        let edited = created.clone().replace(project(None)).expect("valid");
+        assert_eq!(edited.details, created.details);
+
+        for bad in [
+            ProjectDetails {
+                parts: vec![Part {
+                    name: "Винт".into(),
+                    qty: 0,
+                    ..Part::default()
+                }],
+                ..ProjectDetails::default()
+            },
+            ProjectDetails {
+                wires: vec![Wire {
+                    from: "GPIO5".into(),
+                    color: "red".into(),
+                    ..Wire::default()
+                }],
+                ..ProjectDetails::default()
+            },
+        ] {
+            assert!(Project::create(project(Some(bad))).is_err());
+        }
     }
 
     #[test]

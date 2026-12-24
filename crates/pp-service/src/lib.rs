@@ -10,6 +10,7 @@ pub mod dashboard_service;
 pub mod error;
 pub mod history;
 pub mod lab;
+pub mod lab_files;
 pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;

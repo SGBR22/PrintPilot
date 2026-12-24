@@ -22,6 +22,7 @@ type ProjectRow = (
     String,
     String,
     String,
+    String,
 );
 
 type NoteRow = (
@@ -41,7 +42,7 @@ type NoteRow = (
 );
 
 const PROJECT_COLUMNS: &str =
-    "id, name, status, description, due_date, tags, files, created_at, updated_at";
+    "id, name, status, description, due_date, tags, files, created_at, updated_at, details";
 const NOTE_COLUMNS: &str = "id, kind, title, body, tags, project_id, printer_id, spool_id, \
      params, result, rating, created_at, updated_at";
 
@@ -70,7 +71,8 @@ fn missing_reference(error: sqlx::Error, field: &'static str) -> StoreError {
 }
 
 fn to_project(row: ProjectRow, spool_ids: Vec<String>) -> Result<Project, StoreError> {
-    let (id, name, status, description, due_date, tags, files, created_at, updated_at) = row;
+    let (id, name, status, description, due_date, tags, files, created_at, updated_at, details) =
+        row;
     Ok(Project {
         status: ProjectStatus::parse(&status).ok_or_else(|| StoreError::InvalidColumn {
             column: "lab_projects.status",
@@ -78,6 +80,7 @@ fn to_project(row: ProjectRow, spool_ids: Vec<String>) -> Result<Project, StoreE
         })?,
         tags: serde_json::from_str(&tags).map_err(column("lab_projects.tags"))?,
         files: serde_json::from_str(&files).map_err(column("lab_projects.files"))?,
+        details: serde_json::from_str(&details).map_err(column("lab_projects.details"))?,
         id,
         name,
         description,
@@ -123,9 +126,9 @@ pub async fn project(pool: &SqlitePool, id: &str) -> Result<Option<Project>, Sto
 pub async fn save_project(pool: &SqlitePool, project: &Project) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     sqlx::query(&format!(
-        "INSERT INTO lab_projects ({PROJECT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+        "INSERT INTO lab_projects ({PROJECT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
          ON CONFLICT (id) DO UPDATE SET name = ?2, status = ?3, description = ?4, \
-         due_date = ?5, tags = ?6, files = ?7, updated_at = ?9"
+         due_date = ?5, tags = ?6, files = ?7, updated_at = ?9, details = ?10"
     ))
     .bind(&project.id)
     .bind(&project.name)
@@ -136,6 +139,7 @@ pub async fn save_project(pool: &SqlitePool, project: &Project) -> Result<(), St
     .bind(encode("files", &project.files)?)
     .bind(&project.created_at)
     .bind(&project.updated_at)
+    .bind(encode("details", &project.details)?)
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM lab_project_spools WHERE project_id = ?1")

@@ -69,6 +69,16 @@ fn bootstrap_info(state: tauri::State<'_, ShellState>) -> BootstrapInfo {
     state.info.clone()
 }
 
+/// Окно выбора папки проекта; `None` — пользователь передумал.
+#[tauri::command]
+async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
+    let folder = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .pick_folder()
+        .await?;
+    Some(folder.path().display().to_string())
+}
+
 fn main() -> ExitCode {
     let config = CoreConfig::from_env().desktop(true);
 
@@ -106,7 +116,7 @@ fn main() -> ExitCode {
             core: Mutex::new(Some(core)),
             runtime: runtime.handle().clone(),
         })
-        .invoke_handler(tauri::generate_handler![bootstrap_info])
+        .invoke_handler(tauri::generate_handler![bootstrap_info, pick_folder])
         .build(tauri::generate_context!());
 
     let app = match app {

@@ -82,6 +82,12 @@ export function resetEndpoint(): void {
   initialising = null;
 }
 
+/** Системное окно выбора папки; в браузере его нет — путь вводят руками. */
+export async function pickFolder(): Promise<string | null> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string | null>('pick_folder');
+}
+
 async function tryTauriBootstrap(): Promise<EndpointInfo | null> {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
     return null;

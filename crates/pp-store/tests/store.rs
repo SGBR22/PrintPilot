@@ -305,12 +305,15 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
 
     // Старая версия новую базу не открывает, а после отката — открывает.
     assert!(old.run(&pool).await.is_err());
-    let script = include_str!("../../../migrations/0012_print_history.sql");
+    let script = concat!(
+        include_str!("../../../migrations/0013_lab_details.sql"),
+        include_str!("../../../migrations/0012_print_history.sql")
+    );
     let steps: Vec<&str> = script
         .lines()
         .filter_map(|line| line.strip_prefix("--   "))
         .collect();
-    assert_eq!(steps.len(), 6);
+    assert_eq!(steps.len(), 8);
     for sql in steps {
         sqlx::query(sql).execute(&pool).await.expect(sql);
     }

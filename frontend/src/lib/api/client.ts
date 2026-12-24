@@ -612,11 +612,37 @@ export interface ProjectInput {
   tags: string[];
   files: string[];
   spool_ids: string[];
+  /** Не передано — у существующего проекта остаётся прежним. */
+  details?: ProjectDetails;
+}
+
+/** Пути — от папки проекта через «/». */
+export interface ProjectDetails {
+  folder: string;
+  cover: string;
+  assembly_file: string;
+  wiring_file: string;
+  steps: { text: string; done: boolean; image: string }[];
+  wires: { from: string; to: string; color: string; note: string }[];
+  parts: { name: string; qty: number; note: string; have: boolean }[];
+}
+
+export interface ProjectFile {
+  path: string;
+  kind: 'model' | 'image' | 'document' | 'scheme' | 'other';
+  size: number;
+}
+
+export interface FolderView {
+  exists: boolean;
+  files: ProjectFile[];
+  truncated: boolean;
 }
 
 /** Проект с итогами по привязанным катушкам (считает ядро). */
 export interface LabProject extends ProjectInput {
   id: string;
+  details: ProjectDetails;
   created_at: string;
   updated_at: string;
   totals: { used_g: number; remaining_g: number; spent: Money[] };
@@ -655,10 +681,26 @@ export async function removeProject(id: string): Promise<void> {
   await request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export function getNotes(filter: { q?: string; kind?: NoteKind } = {}): Promise<LabNote[]> {
+export function getProjectFiles(id: string): Promise<FolderView> {
+  return request(`/lab/projects/${encodeURIComponent(id)}/files`);
+}
+
+export function getProjectImage(id: string, path: string): Promise<Blob> {
+  return fetchBlob(`/lab/projects/${encodeURIComponent(id)}/image?path=${encodeURIComponent(path)}`);
+}
+
+/** Открывает папку проекта или файл из неё в системе; делает это ядро. */
+export async function openProject(id: string, path?: string): Promise<void> {
+  await request(`/lab/projects/${encodeURIComponent(id)}/open`, { method: 'POST', body: path ? { path } : {} });
+}
+
+export function getNotes(
+  filter: { q?: string; kind?: NoteKind; projectId?: string } = {},
+): Promise<LabNote[]> {
   const query = new URLSearchParams();
   if (filter.q) query.set('q', filter.q);
   if (filter.kind) query.set('kind', filter.kind);
+  if (filter.projectId) query.set('project_id', filter.projectId);
   const suffix = query.size > 0 ? `?${query}` : '';
   return request(`/lab/notes${suffix}`);
 }
