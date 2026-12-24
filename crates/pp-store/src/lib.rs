@@ -4,6 +4,7 @@
 //! работают с типизированными операциями, а не с запросами.
 
 pub mod dashboard;
+pub mod devices;
 pub mod error;
 pub mod events;
 pub mod history;
@@ -22,7 +23,8 @@ pub mod ams_slots;
 pub use error::StoreError;
 pub use events::{AppEvent, SpoolUsage};
 pub use pool::{
-    MigrationReport, applied_migrations, backup_before_migrate, connect, journal_mode, migrate,
+    MigrationReport, applied_migrations, backup_before_migrate, connect, connect_watched,
+    journal_mode, migrate,
 };
 pub use spools::SpoolTotals;
 

@@ -9,12 +9,14 @@ export const ROUTES = [
   'assistant',
   'settings',
   'ams-import',
+  // Экран телефона: разделы, не попавшие в нижнюю панель.
+  'more',
 ] as const;
 
 export type RouteId = (typeof ROUTES)[number] | 'not-found';
 
 /** Вкладки настроек в порядке показа. */
-export const SETTINGS_TABS = ['appearance', 'bambu', 'system'] as const;
+export const SETTINGS_TABS = ['appearance', 'bambu', 'phone', 'system'] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 

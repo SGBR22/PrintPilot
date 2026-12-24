@@ -6,6 +6,7 @@
 # --- Node / Vite ---
 node_modules/
 /frontend/dist/
+/frontend/dist-mobile/
 /frontend/.vite/
 *.tsbuildinfo
 .vite/
@@ -13,6 +14,7 @@ node_modules/
 # --- Tauri ---
 /src-tauri/gen/
 /src-tauri/target/
+/mobile/src-tauri/gen/schemas/
 
 # --- Локальные пользовательские данные (никогда не коммитятся) ---
 /data/

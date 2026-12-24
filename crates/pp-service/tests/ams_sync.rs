@@ -602,7 +602,7 @@ async fn stale_card_is_aligned_again_without_second_usage() {
 
     let id = only_spool(&fixture.pool).await.id;
     SpoolService::new(fixture.pool.clone())
-        .replace(&id, spool_input("PLA", 400))
+        .replace(&id, spool_input("PLA", 400), None)
         .await
         .expect("stale save");
     service

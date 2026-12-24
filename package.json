@@ -1,7 +1,7 @@
 {
   "name": "printpilot-studio",
   "private": true,
-  "version": "0.8.1",
+  "version": "0.9.0",
   "type": "module",
   "description": "PrintPilot Studio — десктопное приложение управления мастерской 3D-печати",
   "license": "MIT",
@@ -12,6 +12,8 @@
     "frontend:install": "npm --prefix frontend install",
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
+    "dev:mobile": "npm --prefix frontend run dev:mobile",
+    "build:mobile": "npm --prefix frontend run build:mobile",
     "check": "npm --prefix frontend run check",
     "test": "npm --prefix frontend run test -- --run",
     "tauri": "tauri",

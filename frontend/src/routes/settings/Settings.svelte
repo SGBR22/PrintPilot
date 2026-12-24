@@ -15,6 +15,7 @@
   import { downloadRatio } from '$lib/updater/logic';
   import Button from '$lib/ui/Button.svelte';
   import BridgePanel from './BridgePanel.svelte';
+  import PhonePanel from './PhonePanel.svelte';
   import PalettePicker from '$lib/ui/PalettePicker.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
@@ -24,6 +25,7 @@
   const TAB_KEYS = {
     appearance: 'settings.tab.appearance',
     bambu: 'settings.tab.bambu',
+    phone: 'settings.tab.phone',
     system: 'settings.tab.system',
   } as const satisfies Record<SettingsTab, TranslationKey>;
 
@@ -145,6 +147,7 @@
   {/if}
 
   {#if tab === 'bambu'}<BridgePanel />{/if}
+  {#if tab === 'phone'}<PhonePanel />{/if}
 
   {#if tab === 'system'}
   <div class="system">

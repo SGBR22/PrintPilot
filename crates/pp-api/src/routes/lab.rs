@@ -2,15 +2,17 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{Extension, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pp_domain::lab::{Note, NoteInput, ProjectInput};
+use pp_service::lab::EditGuard;
 use pp_service::lab_files::FolderView;
 use pp_service::{NoteFilter, ProjectView};
 use serde::Deserialize;
 
 use crate::error::ApiError;
+use crate::lan::FromPhone;
 use crate::state::ApiState;
 
 fn body<T>(input: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
@@ -27,9 +29,22 @@ pub async fn projects(State(state): State<ApiState>) -> Result<Json<Vec<ProjectV
 /// Новый проект.
 pub async fn create_project(
     State(state): State<ApiState>,
+    phone: Option<Extension<FromPhone>>,
+    headers: HeaderMap,
     input: Result<Json<ProjectInput>, JsonRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let view = state.lab.create_project(body(input)?).await?;
+    let input = body(input)?;
+    let folder = input
+        .details
+        .as_ref()
+        .is_some_and(|details| !details.folder.trim().is_empty());
+    if phone.is_some() && folder {
+        return Err(ApiError::validation("папку проекта выбирают на компьютере"));
+    }
+    let view = state
+        .lab
+        .create_project_as(super::new_id(&headers)?, input)
+        .await?;
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -37,9 +52,17 @@ pub async fn create_project(
 pub async fn update_project(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    phone: Option<Extension<FromPhone>>,
+    headers: HeaderMap,
     input: Result<Json<ProjectInput>, JsonRejection>,
 ) -> Result<Json<ProjectView>, ApiError> {
-    Ok(Json(state.lab.update_project(&id, body(input)?).await?))
+    let guard = EditGuard {
+        base: super::base(&headers),
+        keep_folder: phone.is_some(),
+    };
+    Ok(Json(
+        state.lab.update_project(&id, body(input)?, guard).await?,
+    ))
 }
 
 /// Удаление проекта (заметки остаются).
@@ -103,9 +126,13 @@ pub async fn notes(
 /// Новая заметка или эксперимент.
 pub async fn create_note(
     State(state): State<ApiState>,
+    headers: HeaderMap,
     input: Result<Json<NoteInput>, JsonRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let note = state.lab.create_note(body(input)?).await?;
+    let note = state
+        .lab
+        .create_note_as(super::new_id(&headers)?, body(input)?)
+        .await?;
     Ok((StatusCode::CREATED, Json(note)))
 }
 
@@ -113,9 +140,15 @@ pub async fn create_note(
 pub async fn update_note(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     input: Result<Json<NoteInput>, JsonRejection>,
 ) -> Result<Json<Note>, ApiError> {
-    Ok(Json(state.lab.update_note(&id, body(input)?).await?))
+    Ok(Json(
+        state
+            .lab
+            .update_note(&id, body(input)?, super::base(&headers))
+            .await?,
+    ))
 }
 
 /// Удаление заметки.

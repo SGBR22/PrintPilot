@@ -1,9 +1,9 @@
 /**
  * Типизированный клиент HTTP API.
  *
- * Единственное место, где фронтенд знает про `fetch`, заголовок сессии и
- * формат ошибок. Компоненты работают с функциями модуля и не собирают URL
- * вручную.
+ * Единственное место, где фронтенд знает про маршруты и формат ошибок;
+ * доставку запроса выполняет `transport.ts`. Компоненты работают с функциями
+ * модуля и не собирают URL вручную.
  */
 
 import type {
@@ -22,7 +22,7 @@ import type {
   PrinterWorkspace,
 } from './printers';
 import { createSseParser } from './sse';
-import { ensureEndpoint } from './endpoint';
+import { transport } from './transport';
 import { ApiError, errorFromResponse } from './errors';
 import type {
   DashboardLayoutInput,
@@ -39,9 +39,7 @@ import type {
   SpoolUsage,
 } from './types';
 
-const API_PREFIX = '/api/v1';
 const DEFAULT_TIMEOUT_MS = 8_000;
-const SESSION_HEADER = 'x-pp-session';
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -49,11 +47,12 @@ interface RequestOptions {
   timeoutMs?: number;
   /** Отмена пользователем. */
   signal?: AbortSignal;
+  base?: string;
+  id?: string;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  // Первый запрос может стартовать раньше ответа Tauri-команды с адресом ядра.
-  const { baseUrl, token } = await ensureEndpoint();
+  const { method = 'GET', body, base, id } = options;
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
@@ -62,34 +61,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   options.signal?.addEventListener('abort', () => controller.abort(), { once: true });
 
   try {
-    const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
-      method: options.method ?? 'GET',
-      signal: controller.signal,
-      headers: {
-        'content-type': options.body instanceof Uint8Array ? 'audio/wav' : 'application/json',
-        [SESSION_HEADER]: token,
-      },
-      // Байты (запись голоса) уходят как есть, остальное — JSON.
-      body:
-        options.body === undefined
-          ? undefined
-          : options.body instanceof Uint8Array
-            ? (options.body as BodyInit)
-            : JSON.stringify(options.body),
-    });
-
-    if (!response.ok) {
-      const payload = await safeJson(response);
-      const errorBody = payload as { error?: { code?: string; message?: string } } | null;
-      throw errorFromResponse(
-        response.status,
-        errorBody?.error?.code,
-        errorBody?.error?.message,
-      );
-    }
-
-    if (response.status === 204) return undefined as T;
-    return (await response.json()) as T;
+    const { status, text } = await transport().send(path, { method, body, base, id, signal: controller.signal });
+    if (status < 200 || status >= 300) throw failure(status, text);
+    return (text === '' ? undefined : JSON.parse(text)) as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (isAbortError(error)) {
@@ -101,12 +75,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 }
 
-async function safeJson(response: Response): Promise<unknown> {
+function failure(status: number, text: string): ApiError {
+  let body: { error?: { code?: string; message?: string } } | null = null;
   try {
-    return await response.json();
+    body = JSON.parse(text);
   } catch {
-    return null;
+    // Не JSON: код определит статус.
   }
+  return errorFromResponse(status, body?.error?.code, body?.error?.message);
 }
 
 function isAbortError(error: unknown): boolean {
@@ -240,15 +216,16 @@ export function getSpools(): Promise<SpoolsResponse> {
 }
 
 /** Добавление катушки. */
-export function createSpool(input: SpoolInput): Promise<Spool> {
-  return request<Spool>('/spools', { method: 'POST', body: input });
+export function createSpool(input: SpoolInput, newId?: string): Promise<Spool> {
+  return request<Spool>('/spools', { method: 'POST', body: input, id: newId });
 }
 
 /** Полная замена содержимого катушки. */
-export function updateSpool(id: string, input: SpoolInput): Promise<Spool> {
+export function updateSpool(id: string, input: SpoolInput, base?: string): Promise<Spool> {
   return request<Spool>(`/spools/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: input,
+    base,
   });
 }
 
@@ -537,55 +514,95 @@ export function fetchPrinterFrame(id: string): Promise<Blob> {
 }
 
 async function fetchBlob(path: string): Promise<Blob> {
-  const { baseUrl, token } = await ensureEndpoint();
-  const response = await fetch(`${baseUrl}${API_PREFIX}${path}`, {
-    headers: { [SESSION_HEADER]: token },
-    cache: 'no-store',
-  });
-  if (!response.ok) {
-    const payload = await safeJson(response);
-    const body = payload as { error?: { code?: string; message?: string } } | null;
-    throw errorFromResponse(response.status, body?.error?.code, body?.error?.message);
-  }
+  const response = await transport().blob(path);
+  if (!response.ok) throw failure(response.status, await response.text());
   return response.blob();
 }
 
-export async function watchPrinters(signal: AbortSignal, update: (value: PrinterSnapshot[] | null) => void): Promise<void> {
+/** Держит поток событий открытым; `null` — связь потеряна, скоро повтор. */
+async function watch<T>(path: string, signal: AbortSignal, update: (value: T | null) => void): Promise<void> {
   while (!signal.aborted) {
-    try {
-      const { baseUrl, token } = await ensureEndpoint();
-      const response = await fetch(`${baseUrl}${API_PREFIX}/printers/events`, {
-        signal,
-        headers: { [SESSION_HEADER]: token },
-        cache: 'no-store',
-      });
-      if (!response.ok || !response.body) throw new Error('Printer stream unavailable');
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      const push = createSseParser((payload) => {
-        try {
-          update(JSON.parse(payload) as PrinterSnapshot[]);
-        } catch {
-          // Битое событие пропускаем: следующее полное состояние придёт в
-          // следующем сообщении или после переподключения.
-        }
-      });
+    const push = createSseParser((payload) => {
       try {
-        while (!signal.aborted) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          push(value);
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-        reader.releaseLock();
+        update(JSON.parse(payload) as T);
+      } catch {
+        // Битое событие пропускаем: в следующем придёт полное состояние.
       }
-    } catch {
-      // The next connection starts with a complete snapshot.
-    }
+    });
+    // Новое соединение начинается с полного снимка.
+    await transport().stream(path, signal, push).catch(() => {});
     if (signal.aborted) return;
     update(null);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
   }
+}
+
+export function watchPrinters(signal: AbortSignal, update: (value: PrinterSnapshot[] | null) => void): Promise<void> {
+  return watch('/printers/events', signal, update);
+}
+
+export type ChangeTopic =
+  | 'spools'
+  | 'settings'
+  | 'printers'
+  | 'workspace'
+  | 'ams'
+  | 'history'
+  | 'lab'
+  | 'assistant'
+  | 'devices'
+  | 'dashboard';
+
+/** Номера изменений по темам; новая эпоха — ядро перезапустилось. */
+export interface Revisions {
+  epoch: string;
+  topics: Partial<Record<ChangeTopic, number>>;
+}
+
+export function watchChanges(signal: AbortSignal, update: (value: Revisions | null) => void): Promise<void> {
+  return watch('/changes', signal, update);
+}
+
+// ---------------------------------------------------------------------------
+// Доступ с телефона.
+
+export interface MobileView {
+  enabled: boolean;
+  port: number;
+  status: 'off' | 'running' | 'port_busy' | 'failed';
+  addresses: string[];
+  fingerprint: string | null;
+  devices: { id: string; name: string; created_at: string; last_seen_at: string | null }[];
+  /** Телефоны, которые ждут подтверждения. */
+  pending: { id: string; name: string; address: string }[];
+}
+
+export interface MobileInvite {
+  code: string;
+  link: string;
+  expires_in: number;
+  qr_size: number;
+  qr_path: string;
+}
+
+export function getMobile(): Promise<MobileView> {
+  return request('/mobile');
+}
+
+export function configureMobile(enabled: boolean, port: number): Promise<MobileView> {
+  return request('/mobile', { method: 'PUT', body: { enabled, port } });
+}
+
+export function inviteMobile(): Promise<MobileInvite> {
+  return request('/mobile/invite', { method: 'POST' });
+}
+
+export function answerMobile(id: string, accept: boolean): Promise<void> {
+  return request(`/mobile/pending/${encodeURIComponent(id)}`, { method: 'POST', body: { accept } });
+}
+
+export function revokeMobile(id: string): Promise<void> {
+  return request(`/mobile/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ---------------------------------------------------------------------------
@@ -661,10 +678,11 @@ export function getProjects(): Promise<LabProject[]> {
   return request('/lab/projects');
 }
 
-export function saveProject(input: ProjectInput, id?: string): Promise<LabProject> {
+/** `version` — `updated_at` правимой записи или номер новой. */
+export function saveProject(input: ProjectInput, id?: string, version?: string): Promise<LabProject> {
   return id
-    ? request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
-    : request('/lab/projects', { method: 'POST', body: input });
+    ? request(`/lab/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: input, base: version })
+    : request('/lab/projects', { method: 'POST', body: input, id: version });
 }
 
 export async function removeProject(id: string): Promise<void> {
@@ -695,10 +713,11 @@ export function getNotes(
   return request(`/lab/notes${suffix}`);
 }
 
-export function saveNote(input: NoteInput, id?: string): Promise<LabNote> {
+/** `version` — `updated_at` правимой записи или номер новой. */
+export function saveNote(input: NoteInput, id?: string, version?: string): Promise<LabNote> {
   return id
-    ? request(`/lab/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
-    : request('/lab/notes', { method: 'POST', body: input });
+    ? request(`/lab/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: input, base: version })
+    : request('/lab/notes', { method: 'POST', body: input, id: version });
 }
 
 export async function removeNote(id: string): Promise<void> {

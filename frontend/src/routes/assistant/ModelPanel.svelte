@@ -2,6 +2,7 @@
   /** Модели чата и речи: скачать, выбрать, найти на ПК, стереть с диска. */
   import type { AssistantModel, AssistantStatus } from '$lib/api/client';
   import { installAssistant, removeModel, searchModels, selectModel } from '$lib/api/client';
+  import { device } from '$lib/device';
   import { t, type TranslationKey } from '$lib/i18n';
   import Button from '$lib/ui/Button.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
@@ -109,7 +110,7 @@
               <div class="row__actions">
                 {#if !model.installed || !group.ready}
                   <Button disabled={locked} onclick={() => run(() => installAssistant(model.id))}>
-                    {model.installed ? t('assistant.models.enable') : t('assistant.models.download')}
+                    {model.installed ? t('assistant.models.enable') : t(device.phone ? 'm.assistant.download' : 'assistant.models.download')}
                   </Button>
                 {:else if model.id === group.chosen}
                   <span class="used">{t('assistant.models.used')}</span>
@@ -131,24 +132,26 @@
     {/each}
   </div>
 
-  <form
-    class="search"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void search();
-    }}
-  >
-    <input
-      bind:value={folder}
-      placeholder={t('assistant.models.folder')}
-      aria-label={t('assistant.models.folder')}
-    />
-    <Button type="submit" disabled={locked}>{t('assistant.models.search')}</Button>
-    {#if found !== null}
-      <span role="status">{t('assistant.models.found', { count: found })}</span>
-    {/if}
-  </form>
-  <p class="pp-muted hint">{t('assistant.models.searchHint')}</p>
+  {#if !device.phone}
+    <form
+      class="search"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void search();
+      }}
+    >
+      <input
+        bind:value={folder}
+        placeholder={t('assistant.models.folder')}
+        aria-label={t('assistant.models.folder')}
+      />
+      <Button type="submit" disabled={locked}>{t('assistant.models.search')}</Button>
+      {#if found !== null}
+        <span role="status">{t('assistant.models.found', { count: found })}</span>
+      {/if}
+    </form>
+    <p class="pp-muted hint">{t('assistant.models.searchHint')}</p>
+  {/if}
 </section>
 
 {#if doomed}

@@ -4,6 +4,7 @@
 
   import type { LabNote, LabProject, NoteInput } from '$lib/api/client';
   import { removeNote, saveNote } from '$lib/api/client';
+  import { errorMessage, isApiError } from '$lib/api/errors';
   import type { Spool } from '$lib/api/types';
   import type { TranslationKey } from '$lib/i18n';
   import { t } from '$lib/i18n';
@@ -14,6 +15,7 @@
 
   import Icon from './Icon.svelte';
   import Rating from './Rating.svelte';
+  import { errorText } from './model';
   import { list } from './text';
 
   let {
@@ -43,6 +45,8 @@
 
   const original = untrack(() => note);
   const id = 'id' in original ? original.id : undefined;
+  // Берётся при открытии: чужая правка даст ошибку, а повтор не создаст вторую запись.
+  const version = 'id' in original ? original.updated_at : crypto.randomUUID();
   const experiment = original.kind === 'experiment';
 
   const blankRow = { key: '', value: '' };
@@ -81,7 +85,7 @@
       onsaved();
       onclose();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      error = isApiError(cause) && cause.code === 'conflict' ? errorMessage(cause) : errorText(cause);
       busy = false;
     }
   }
@@ -108,6 +112,7 @@
           rating: form.rating,
         },
         id,
+        version,
       ),
     );
   }

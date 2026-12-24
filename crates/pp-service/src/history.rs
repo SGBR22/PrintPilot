@@ -201,6 +201,26 @@ impl HistoryService {
         }
     }
 
+    /// Файл задания для телефона: имя для сохранения и содержимое.
+    pub async fn job_file(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<(String, tokio::fs::File)>, ServiceError> {
+        let Some(source) = self.file(job_id, "3mf") else {
+            return Ok(None);
+        };
+        let Some(job) = store::get(&self.pool, job_id).await? else {
+            return Ok(None);
+        };
+        let Ok(file) = tokio::fs::File::open(&source).await else {
+            return Ok(None);
+        };
+        Ok(Some((
+            export_name(job.name.as_deref().unwrap_or_default()),
+            file,
+        )))
+    }
+
     /// Копирует файл задания в «Загрузки» и возвращает путь копии; если Windows не
     /// пускает туда программу — в папку `exports` рядом с историей. Готовые файлы не
     /// перезаписывает. `None` — файла не было или он вытеснен новыми.

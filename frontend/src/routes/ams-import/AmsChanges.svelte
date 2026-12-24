@@ -1,12 +1,11 @@
 <script lang="ts">
   /** Предложение сохранить катушки, которые поставили в AMS вместо прежних. */
-  import { onMount } from 'svelte';
-
   import { amsImportHref } from '$app/router';
   import { confirmAmsImport, getAmsChanges } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { AmsSlotChange } from '$lib/api/printers';
   import { t } from '$lib/i18n';
+  import { revision } from '$lib/stores/changes.svelte';
   import Button from '$lib/ui/Button.svelte';
 
   const POLL_MS = 15_000;
@@ -25,7 +24,8 @@
     changes = await getAmsChanges().catch(() => changes);
   }
 
-  onMount(() => {
+  $effect(() => {
+    void revision('ams');
     void refresh();
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);

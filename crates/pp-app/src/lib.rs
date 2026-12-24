@@ -10,6 +10,7 @@ pub mod bootstrap;
 pub mod config;
 pub mod error;
 pub mod logging;
+mod mobile_server;
 pub mod paths;
 
 pub use bootstrap::{Core, CoreInfo, bootstrap};

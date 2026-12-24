@@ -7,7 +7,7 @@
    * как устроен API.
    */
 
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
   import type { Spool, SpoolInput } from '$lib/api/types';
   import { MATERIAL_TYPES } from '$lib/api/types';
@@ -37,7 +37,7 @@
   }: {
     spool?: Spool | null;
     locale?: LocaleCode;
-    onsave: (input: SpoolInput) => Promise<string | null>;
+    onsave: (input: SpoolInput, version: string) => Promise<string | null>;
     oncancel: () => void;
   } = $props();
 
@@ -47,6 +47,9 @@
   function initialForm(): SpoolFormValues {
     return spool ? formFromSpool(spool) : emptyForm();
   }
+
+  // Берётся при открытии: правка с другого устройства даст ошибку, а не пропадёт.
+  const version = untrack(() => spool?.updated_at) ?? crypto.randomUUID();
 
   let form = $state<SpoolFormValues>(initialForm());
   let errors = $state<SpoolFormErrors>({});
@@ -81,7 +84,7 @@
 
     saving = true;
     try {
-      const failure = await onsave(result.input);
+      const failure = await onsave(result.input, version);
       if (failure) serverError = failure;
     } finally {
       saving = false;

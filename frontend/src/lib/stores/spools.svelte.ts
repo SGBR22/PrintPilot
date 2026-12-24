@@ -22,10 +22,15 @@ export const spoolsState = $state({
 });
 
 let inFlight = false;
+let again = false;
 
 /** Читает склад с ядра. */
 export async function loadSpools(): Promise<void> {
-  if (inFlight) return;
+  if (inFlight) {
+    // Данные изменились, пока шёл ответ: он уже устарел.
+    again = true;
+    return;
+  }
   inFlight = true;
   spoolsState.status = 'loading';
   try {
@@ -40,19 +45,24 @@ export async function loadSpools(): Promise<void> {
     spoolsState.error = errorMessage(error);
   } finally {
     inFlight = false;
+    if (again) {
+      again = false;
+      void loadSpools();
+    }
   }
 }
 
 /**
  * Создаёт или обновляет катушку и перечитывает склад.
  *
+ * `version` — `updated_at` правимой катушки или номер новой.
  * Возвращает текст ошибки для формы или `null` при успехе: диалог не должен
  * закрываться, если ядро отклонило данные.
  */
-export async function saveSpool(input: SpoolInput, id: string | null): Promise<string | null> {
+export async function saveSpool(input: SpoolInput, id: string | null, version?: string): Promise<string | null> {
   try {
-    if (id) await updateSpool(id, input);
-    else await createSpool(input);
+    if (id) await updateSpool(id, input, version);
+    else await createSpool(input, version);
   } catch (error) {
     return describeError(error);
   }

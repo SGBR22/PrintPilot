@@ -60,13 +60,34 @@ pub struct LabFound {
 #[derive(Debug, Clone)]
 pub struct LabService {
     pool: SqlitePool,
+    /// Правки идут по одной: иначе две проверки версии прошли бы одновременно.
+    writing: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Ограничения правки проекта.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EditGuard<'a> {
+    /// `updated_at` записи, которую открыл клиент.
+    pub base: Option<&'a str>,
+    /// Менять папку нельзя: с телефона это открыло бы любой каталог диска.
+    pub keep_folder: bool,
+}
+
+fn same_version(base: Option<&str>, current: &str) -> Result<(), DomainError> {
+    if base.is_some_and(|base| base != current) {
+        return Err(DomainError::Conflict);
+    }
+    Ok(())
 }
 
 impl LabService {
     /// Создаёт сервис поверх готового пула.
     #[must_use]
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            writing: std::sync::Arc::default(),
+        }
     }
 
     /// Все проекты с итогами.
@@ -81,7 +102,23 @@ impl LabService {
 
     /// Новый проект.
     pub async fn create_project(&self, input: ProjectInput) -> Result<ProjectView, ServiceError> {
-        let project = Project::create(input)?;
+        self.create_project_as(None, input).await
+    }
+
+    /// Новый проект с идентификатором клиента: повтор не создаёт второй.
+    pub async fn create_project_as(
+        &self,
+        id: Option<String>,
+        input: ProjectInput,
+    ) -> Result<ProjectView, ServiceError> {
+        let _writing = self.writing.lock().await;
+        let mut project = Project::create(input)?;
+        if let Some(id) = id {
+            if lab::project(&self.pool, &id).await?.is_some() {
+                return self.project(&id).await;
+            }
+            project.id = id;
+        }
         lab::save_project(&self.pool, &project).await?;
         self.project(&project.id).await
     }
@@ -91,10 +128,24 @@ impl LabService {
         &self,
         id: &str,
         input: ProjectInput,
+        guard: EditGuard<'_>,
     ) -> Result<ProjectView, ServiceError> {
+        let _writing = self.writing.lock().await;
         let current = lab::project(&self.pool, id)
             .await?
             .ok_or_else(|| not_found(id))?;
+        same_version(guard.base, &current.updated_at)?;
+        let moved = input
+            .details
+            .as_ref()
+            .is_some_and(|details| details.folder != current.details.folder);
+        if guard.keep_folder && moved {
+            return Err(DomainError::InvalidLab {
+                field: "folder",
+                reason: "папку проекта выбирают на компьютере".to_owned(),
+            }
+            .into());
+        }
         lab::save_project(&self.pool, &current.replace(input)?).await?;
         self.project(id).await
     }
@@ -178,16 +229,39 @@ impl LabService {
 
     /// Новая заметка или эксперимент.
     pub async fn create_note(&self, input: NoteInput) -> Result<Note, ServiceError> {
-        let note = Note::create(input)?;
+        self.create_note_as(None, input).await
+    }
+
+    /// Новая заметка с идентификатором клиента: повтор не создаёт вторую.
+    pub async fn create_note_as(
+        &self,
+        id: Option<String>,
+        input: NoteInput,
+    ) -> Result<Note, ServiceError> {
+        let _writing = self.writing.lock().await;
+        let mut note = Note::create(input)?;
+        if let Some(id) = id {
+            if let Some(existing) = lab::note(&self.pool, &id).await? {
+                return Ok(existing);
+            }
+            note.id = id;
+        }
         lab::save_note(&self.pool, &note).await?;
         Ok(note)
     }
 
     /// Изменяет заметку.
-    pub async fn update_note(&self, id: &str, input: NoteInput) -> Result<Note, ServiceError> {
+    pub async fn update_note(
+        &self,
+        id: &str,
+        input: NoteInput,
+        base: Option<&str>,
+    ) -> Result<Note, ServiceError> {
+        let _writing = self.writing.lock().await;
         let current = lab::note(&self.pool, id)
             .await?
             .ok_or_else(|| not_found(id))?;
+        same_version(base, &current.updated_at)?;
         let note = current.replace(input)?;
         lab::save_note(&self.pool, &note).await?;
         Ok(note)

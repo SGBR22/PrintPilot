@@ -4,9 +4,11 @@
 
   import type { FolderView, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus } from '$lib/api/client';
   import { getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
+  import { errorMessage, isApiError } from '$lib/api/errors';
   import type { Spool } from '$lib/api/types';
   import { formatMoney, formatNumber } from '$lib/format';
   import type { LocaleCode } from '$lib/i18n';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
   import FolderField from '$lib/lab/FolderField.svelte';
   import Icon from '$lib/lab/Icon.svelte';
@@ -18,6 +20,7 @@
   import { blankNote, errorText, fileName, guessRoles, isImage, savesDone, toInput, trackSave } from '$lib/lab/model';
   import { list } from '$lib/lab/text';
   import { startPrinterStream } from '$lib/printers/store.svelte';
+  import { revision } from '$lib/stores/changes.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
@@ -43,6 +46,9 @@
   let changingFolder = $state(false);
 
   let stored = $state('');
+  /** Версия, от которой идёт правка: сдвигается с каждой своей записью. */
+  let base = '';
+  let conflict = $state(false);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
 
@@ -73,18 +79,20 @@
   }
 
   async function write(): Promise<void> {
-    while (project && !removed) {
+    while (project && !removed && !conflict) {
       const sent = JSON.stringify(toInput(project));
       if (sent === stored) return;
       saving = true;
       try {
-        const saved = await saveProject(JSON.parse(sent) as ProjectInput, id);
+        const saved = await saveProject(JSON.parse(sent) as ProjectInput, id, base);
+        base = saved.updated_at;
         stored = sent;
         saveError = null;
         project.totals = saved.totals;
       } catch (cause) {
         // Повтор — по кнопке или со следующей правкой, а не бесконечно.
-        saveError = errorText(cause);
+        conflict = isApiError(cause) && cause.code === 'conflict';
+        saveError = conflict ? errorMessage(cause) : errorText(cause);
         return;
       } finally {
         saving = false;
@@ -106,6 +114,36 @@
   onDestroy(() => {
     keepName();
     trackSave(flush());
+  });
+
+  /** Берёт проект с диска ядра вместо того, что на экране. */
+  const reload = () =>
+    run(async () => {
+      projects = await getProjects();
+      const found = projects.find((item) => item.id === id);
+      missing = !found;
+      if (found) show(found);
+    });
+
+  function show(found: LabProject): void {
+    stored = JSON.stringify(toInput(found));
+    base = found.updated_at;
+    conflict = false;
+    saveError = null;
+    project = found;
+  }
+
+  // Правка с другого устройства видна сразу, если здесь нечего терять.
+  $effect(() => {
+    if (revision('lab') === 0) return;
+    untrack(() => {
+      void loadNotes();
+      if (!project || saving) return;
+      void getProjects().then((all) => {
+        const found = all.find((item) => item.id === id);
+        if (found && found.updated_at !== base && !saving && text === stored) show(found);
+      }, () => {});
+    });
   });
 
   const loadFiles = () =>
@@ -171,8 +209,7 @@
         missing = true;
         return;
       }
-      stored = JSON.stringify(toInput(found));
-      project = found;
+      show(found);
       await Promise.all([loadFiles(), loadNotes()]);
     });
     // Файлы меняют в проводнике и слайсере: вернулись в окно — список свежий.
@@ -192,7 +229,7 @@
       <span class="lab-hint" role="status">
         {#if saveError}
           <span class="lab-error">{t('lab.unsaved')}: {saveError}</span>
-          <Button onclick={() => void flush()}>{t('lab.retry')}</Button>
+          <Button onclick={() => void (conflict ? reload() : flush())}>{t(conflict ? 'lab.reload' : 'lab.retry')}</Button>
         {:else}
           {saving || text !== stored ? t('lab.saving') : t('lab.saved')}
         {/if}
@@ -243,7 +280,10 @@
           />
         </div>
         <div class="path">
-          {#if project.details.folder && !changingFolder}
+          {#if device.phone}
+            <!-- Папка лежит на компьютере: с телефона её видно, но не открыть. -->
+            {#if project.details.folder}<span class="path__text">{project.details.folder}</span>{/if}
+          {:else if project.details.folder && !changingFolder}
             <Button variant="solid" disabled={view?.exists === false} onclick={() => run(() => openProject(id))}>
               <Icon name="folder" />{t('lab.folder.open')}
             </Button>
@@ -271,7 +311,7 @@
           path={project.details.assembly_file}
           {files}
           onchange={(path) => project && (project.details.assembly_file = path)}
-          onopen={(path) => run(() => openProject(id, path))}
+          onopen={device.phone ? undefined : (path) => run(() => openProject(id, path))}
         />
         {#if steps.length === 0}<p class="lab-hint">{t('lab.assembly.empty')}</p>{/if}
         <ol class="rows">
@@ -321,7 +361,7 @@
             path={project.details.wiring_file}
             {files}
             onchange={(path) => project && (project.details.wiring_file = path)}
-            onopen={(path) => run(() => openProject(id, path))}
+            onopen={device.phone ? undefined : (path) => run(() => openProject(id, path))}
           />
           {#if project.details.wires.length === 0}<p class="lab-hint">{t('lab.wiring.empty')}</p>{/if}
           <div class="rows">
@@ -386,7 +426,7 @@
               {#if items.length > 0}
                 <h3>{t(`lab.files.${group}`)}</h3>
                 {#each items as file (file.path)}
-                  <button type="button" class="file" title={file.path} onclick={() => run(() => openProject(id, file.path))}>
+                  <button type="button" class="file" disabled={device.phone} title={file.path} onclick={() => run(() => openProject(id, file.path))}>
                     <Icon name={file.kind} /><span>{fileName(file.path)}</span><small>{size(file.size)}</small>
                   </button>
                 {/each}

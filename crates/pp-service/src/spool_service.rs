@@ -95,7 +95,24 @@ impl SpoolService {
 
     /// Добавляет катушку.
     pub async fn create(&self, input: SpoolInput) -> Result<SpoolView, ServiceError> {
-        let spool = Spool::create(input)?;
+        self.create_as(None, input).await
+    }
+
+    /// Добавляет катушку с идентификатором, который выбрал клиент.
+    ///
+    /// Повтор после обрыва связи возвращает уже созданную катушку, а не вторую.
+    pub async fn create_as(
+        &self,
+        id: Option<String>,
+        input: SpoolInput,
+    ) -> Result<SpoolView, ServiceError> {
+        let mut spool = Spool::create(input)?;
+        if let Some(id) = id {
+            if let Some(existing) = spools::get(&self.pool, &id).await? {
+                return Ok(SpoolView::from(existing));
+            }
+            spool.id = id;
+        }
         spools::insert(&self.pool, &spool).await?;
 
         let payload = json!({
@@ -121,16 +138,28 @@ impl SpoolService {
     }
 
     /// Полностью заменяет содержимое катушки, сохраняя id и дату добавления.
-    pub async fn replace(&self, id: &str, input: SpoolInput) -> Result<SpoolView, ServiceError> {
+    ///
+    /// `base` — `updated_at` записи, которую открыл клиент: если с тех пор её
+    /// изменили, правка отклоняется, а не затирает чужую.
+    pub async fn replace(
+        &self,
+        id: &str,
+        input: SpoolInput,
+        base: Option<&str>,
+    ) -> Result<SpoolView, ServiceError> {
         let current = self.require(id).await?;
+        let read_at = current.updated_at.clone();
+        if base.is_some_and(|base| base != read_at) {
+            return Err(pp_domain::DomainError::Conflict.into());
+        }
         // Валидация выполняется до обращения к базе: некорректный ввод
         // не должен даже начинать транзакцию.
         let updated = current.with_input(input)?;
 
-        if !spools::replace(&self.pool, &updated).await? {
-            return Err(ServiceError::Domain(
-                pp_domain::DomainError::SpoolNotFound { id: id.to_owned() },
-            ));
+        if !spools::replace(&self.pool, &updated, &read_at).await? {
+            // Между чтением и записью катушку удалили или её остаток обновил AMS.
+            self.require(id).await?;
+            return Err(pp_domain::DomainError::Conflict.into());
         }
 
         let payload = json!({

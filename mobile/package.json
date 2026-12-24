@@ -1,0 +1,6 @@
+{
+  "name": "printpilot-mobile",
+  "private": true,
+  "type": "module",
+  "scripts": { "tauri": "tauri" }
+}

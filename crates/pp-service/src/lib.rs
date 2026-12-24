@@ -6,11 +6,13 @@
 
 pub mod assistant;
 pub mod bridge;
+pub mod changes;
 pub mod dashboard_service;
 pub mod error;
 pub mod history;
 pub mod lab;
 pub mod lab_files;
+pub mod mobile;
 pub mod settings_service;
 pub mod spool_service;
 pub mod system_service;
@@ -42,10 +44,12 @@ pub mod ams_sync;
 
 pub use ams_sync::{AmsImportResultView, AmsImportView, AmsSlotChange, AmsSyncService};
 pub use bridge::{BridgeService, BridgeView};
+pub use changes::{ChangeFeed, Revisions};
 pub use dashboard_service::{DashboardService, DashboardView, WidgetKindInfo};
 pub use error::ServiceError;
 pub use history::{HistoryFilter, HistoryService, HistoryTotals, HistoryView};
 pub use lab::{LabFound, LabService, NoteFilter, ProjectTotals, ProjectView};
+pub use mobile::{MobileError, MobileService};
 pub use pp_store::{AppEvent, SpoolUsage};
 pub use settings_service::{SettingsService, SettingsView};
 pub use spool_service::{SpoolListView, SpoolService, SpoolSummary, SpoolView};

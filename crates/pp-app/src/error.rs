@@ -24,6 +24,10 @@ pub enum InitError {
     #[error(transparent)]
     Printers(#[from] pp_service::printers::PrinterError),
 
+    /// Ошибка подготовки доступа с телефона.
+    #[error(transparent)]
+    Mobile(#[from] pp_service::MobileError),
+
     /// Ошибка сериализации служебных данных.
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),

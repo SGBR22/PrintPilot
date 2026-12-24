@@ -21,7 +21,8 @@
     path: string;
     files: ProjectFile[];
     onchange: (path: string) => void;
-    onopen: (path: string) => void;
+    /** Нет на телефоне: файл открывается программой на компьютере. */
+    onopen?: (path: string) => void;
   } = $props();
 
   let zoomed = $state(false);
@@ -45,7 +46,7 @@
       <div class="file">
         <Icon name="scheme" size={32} />
         <span>{fileName(path)}</span>
-        <Button onclick={() => onopen(path)}>{t('lab.scheme.openFile')}</Button>
+        {#if onopen}<Button onclick={() => onopen(path)}>{t('lab.scheme.openFile')}</Button>{/if}
       </div>
     {/if}
     <figcaption>

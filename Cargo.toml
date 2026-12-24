@@ -7,11 +7,12 @@ members = [
     "crates/pp-api",
     "crates/pp-app",
     "src-tauri",
+    "mobile/src-tauri",
 ]
 default-members = ["crates/pp-app"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"

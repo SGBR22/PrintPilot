@@ -14,7 +14,10 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 
 use pp_app::{AppPaths, Core, CoreConfig, bootstrap};
+use pp_domain::settings::{CloseAction, Locale, SettingsPatch};
 use serde::Serialize;
+use tauri::menu::MenuBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 
 /// Данные, которые фронтенд получает при старте.
@@ -93,6 +96,25 @@ fn main() -> ExitCode {
         }
     };
 
+    let app = tauri::Builder::default()
+        // Программа в трее уже работает: второй запуск только показывает её окно,
+        // иначе два ядра писали бы в одну базу.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_window(app)
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![bootstrap_info, pick_folder])
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            report_startup_failure(&format!("оболочка не собралась: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+
     let core = match runtime.block_on(bootstrap(config)) {
         Ok(core) => core,
         Err(error) => {
@@ -108,26 +130,24 @@ fn main() -> ExitCode {
         is_desktop: core.info().is_desktop,
     };
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
-        .manage(ShellState {
-            info,
-            core: Mutex::new(Some(core)),
-            runtime: runtime.handle().clone(),
-        })
-        .invoke_handler(tauri::generate_handler![bootstrap_info, pick_folder])
-        .build(tauri::generate_context!());
-
-    let app = match app {
-        Ok(app) => app,
-        Err(error) => {
-            report_startup_failure(&format!("оболочка не собралась: {error}"));
-            return ExitCode::FAILURE;
-        }
-    };
+    // До `run`: окно появляется в нём и сразу спрашивает адрес ядра.
+    app.manage(ShellState {
+        info,
+        core: Mutex::new(Some(core)),
+        runtime: runtime.handle().clone(),
+    });
 
     app.run(|app_handle, event| {
+        if let RunEvent::WindowEvent {
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } = &event
+        {
+            if serves_phone(app_handle) {
+                api.prevent_close();
+                close_with_phone(app_handle);
+            }
+        }
         if matches!(
             event,
             RunEvent::Ready
@@ -144,6 +164,146 @@ fn main() -> ExitCode {
     });
 
     ExitCode::SUCCESS
+}
+
+/// Выполняет действие с работающим ядром; `None` — оно уже остановлено.
+fn with_core<T>(app_handle: &tauri::AppHandle, work: impl FnOnce(&Core) -> T) -> Option<T> {
+    let state = app_handle.try_state::<ShellState>()?;
+    let core = state.core.lock().ok()?;
+    core.as_ref().map(work)
+}
+
+fn serves_phone(app_handle: &tauri::AppHandle) -> bool {
+    with_core(app_handle, Core::serves_phone).unwrap_or(false)
+}
+
+/// Закрытие окна при включённом доступе с телефона: спрашивает один раз и
+/// запоминает ответ. Меняется во вкладке «Телефон».
+fn close_with_phone(app_handle: &tauri::AppHandle) {
+    let Some(settings) = with_core(app_handle, |core| core.settings().clone()) else {
+        return app_handle.exit(0);
+    };
+    let runtime = app_handle.state::<ShellState>().runtime.clone();
+    let app = app_handle.clone();
+    runtime.spawn(async move {
+        let (action, locale) = settings
+            .read()
+            .await
+            .map_or((CloseAction::Ask, Locale::Ru), |view| {
+                (view.values.close_action, view.values.locale)
+            });
+        let action = match action {
+            CloseAction::Ask => {
+                let Some(answer) = ask_close(&app, locale).await else {
+                    return;
+                };
+                let patch = SettingsPatch {
+                    close_action: Some(answer),
+                    ..SettingsPatch::default()
+                };
+                if let Err(error) = settings.update(patch).await {
+                    eprintln!("PrintPilot Studio: выбор не сохранился: {error}");
+                }
+                answer
+            }
+            known => known,
+        };
+        let handle = app.clone();
+        let moved = app.run_on_main_thread(move || match action {
+            CloseAction::Quit => handle.exit(0),
+            CloseAction::Tray | CloseAction::Ask => hide_to_tray(&handle, locale),
+        });
+        if moved.is_err() {
+            app.exit(0);
+        }
+    });
+}
+
+/// `None` — пользователь передумал закрывать окно.
+async fn ask_close(app: &tauri::AppHandle, locale: Locale) -> Option<CloseAction> {
+    let text = match locale {
+        Locale::Ru => {
+            "Доступ с телефона включён. Оставить программу работать в трее?\n\n«Да» — телефон останется на связи.\n«Нет» — программа закроется, телефон потеряет связь.\n\nВыбор запомнится, изменить его можно в «Настройки → Телефон»."
+        }
+        Locale::En => {
+            "Phone access is on. Keep the app running in the tray?\n\nYes: the phone stays connected.\nNo: the app closes and the phone loses its connection.\n\nThe choice is remembered; change it in Settings → Phone."
+        }
+    };
+    let mut dialog = rfd::AsyncMessageDialog::new()
+        .set_title("PrintPilot Studio")
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::YesNoCancel);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    match dialog.show().await {
+        rfd::MessageDialogResult::Yes => Some(CloseAction::Tray),
+        rfd::MessageDialogResult::No => Some(CloseAction::Quit),
+        _ => None,
+    }
+}
+
+const TRAY: &str = "main";
+
+/// Прячет окно; без значка в трее его было бы не вернуть, поэтому тогда — свернуть.
+fn hide_to_tray(app: &tauri::AppHandle, locale: Locale) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let hidden = match show_tray(app, locale) {
+        Ok(()) => window.hide(),
+        Err(error) => {
+            eprintln!("PrintPilot Studio: трей недоступен: {error}");
+            window.minimize()
+        }
+    };
+    if let Err(error) = hidden {
+        eprintln!("PrintPilot Studio: окно не спряталось: {error}");
+    }
+}
+
+fn show_tray(app: &tauri::AppHandle, locale: Locale) -> tauri::Result<()> {
+    let (open, quit) = match locale {
+        Locale::Ru => ("Открыть", "Выйти"),
+        Locale::En => ("Open", "Quit"),
+    };
+    let menu = MenuBuilder::new(app)
+        .text("open", open)
+        .text("quit", quit)
+        .build()?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("PrintPilot Studio")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app).map(drop)
+}
+
+/// Возвращает окно на экран; значок в трее при открытом окне не нужен.
+fn show_window(app: &tauri::AppHandle) {
+    app.remove_tray_by_id(TRAY);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 /// Показывает причину сбоя запуска: у оконной сборки Windows консоли нет.

@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Query, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use pp_service::{AppEvent, HealthReport, SpoolUsage, SystemReport};
 use serde::{Deserialize, Serialize};
 
@@ -69,4 +70,29 @@ pub async fn ams_usage(
     let days = query.days.unwrap_or(30).clamp(1, 365);
     let items = state.system.ams_usage(days).await?;
     Ok(Json(UsageResponse { days, items }))
+}
+
+/// Номера версий разделов: первое событие — текущее состояние, дальше — после
+/// каждой записи в базу.
+pub async fn changes(
+    State(state): State<ApiState>,
+) -> Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>> {
+    let stream = futures_util::stream::unfold(
+        (state.changes.subscribe(), state.shutdown, true),
+        |(mut changes, stop, first)| async move {
+            if !first {
+                tokio::select! {
+                    () = stop.cancelled() => return None,
+                    changed = changes.changed() => changed.ok()?,
+                }
+                // Запись отмечается до фиксации транзакции: пауза даёт ей
+                // завершиться и склеивает пачку изменений в одно событие.
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
+            let revisions = changes.borrow_and_update().clone();
+            let event = Event::default().json_data(revisions).ok()?;
+            Some((Ok(event), (changes, stop, false)))
+        },
+    );
+    Sse::new(stream).keep_alive(KeepAlive::default())
 }

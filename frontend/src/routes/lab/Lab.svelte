@@ -8,6 +8,7 @@
   import type { Spool } from '$lib/api/types';
   import { formatDate } from '$lib/format';
   import type { LocaleCode } from '$lib/i18n';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
   import FolderField from '$lib/lab/FolderField.svelte';
   import Icon from '$lib/lab/Icon.svelte';
@@ -17,6 +18,7 @@
   import { spoolName } from '$lib/lab/labels';
   import { blankNote, compare, emptyDetails, errorText, guessRoles, quickNote, savesDone, toInput } from '$lib/lab/model';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
+  import { revision } from '$lib/stores/changes.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
 
@@ -113,7 +115,7 @@
       id = project.id;
       const { files } = await getProjectFiles(id);
       const details = guessRoles(project.details, files);
-      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id);
+      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id, project.updated_at);
     });
     busy = false;
     // Проект уже создан: даже если папка не прочиталась, показываем его.
@@ -147,14 +149,15 @@
       .join(' · ');
   }
 
-  onMount(() => {
-    const stop = startPrinterStream();
+  onMount(startPrinterStream);
+
+  $effect(() => {
+    void [revision('lab'), revision('spools')];
     void run(async () => {
       await savesDone();
       [projects, notes, spools] = await Promise.all([getProjects(), getNotes(), getSpools().then((page) => page.items)]);
       loaded = true;
     });
-    return stop;
   });
 </script>
 
@@ -197,7 +200,7 @@
               {#if project.description}<p class="about">{project.description}</p>{/if}
               <footer>
                 <span class="lab-hint">{progress(project) || t('lab.updated', { date: formatDate(project.updated_at, locale) })}</span>
-                {#if project.details.folder}
+                {#if project.details.folder && !device.phone}
                   <button
                     type="button"
                     class="lab-icon folder"
@@ -328,11 +331,13 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input class="lab-input" bind:value={creating.name} maxlength="200" required autofocus placeholder={t('lab.create.name')} />
       </label>
-      <div class="lab-field">
-        {t('lab.folder')}
-        <FolderField value={creating.folder} onchange={(value) => creating && (creating.folder = value)} />
-        <span class="lab-hint">{t('lab.create.hint')}</span>
-      </div>
+      {#if !device.phone}
+        <div class="lab-field">
+          {t('lab.folder')}
+          <FolderField value={creating.folder} onchange={(value) => creating && (creating.folder = value)} />
+          <span class="lab-hint">{t('lab.create.hint')}</span>
+        </div>
+      {/if}
       {#if error}<p class="lab-error" role="alert">{error}</p>{/if}
       <div class="lab-row end">
         <Button onclick={() => (creating = null)}>{t('lab.cancel')}</Button>

@@ -8,10 +8,13 @@
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
-export type Palette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi' | 'toon' | 'hideout' | 'horizon' | 'abyss' | 'rain' | 'polar' | 'caliber';
+/** Темы телефона: живут только в мобильном приложении, ядро их не знает. */
+export type PhonePalette = 'layers' | 'resin' | 'titan';
+export type Palette = PhonePalette | DesktopPalette;
+export type DesktopPalette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi' | 'toon' | 'hideout' | 'horizon' | 'abyss' | 'rain' | 'polar' | 'caliber';
 
 /** Палитры в порядке показа в настройках. */
-export const PALETTES: readonly Palette[] = [
+export const PALETTES: readonly DesktopPalette[] = [
   'atlas',
   'nothing',
   'glass',
@@ -46,6 +49,8 @@ export interface SettingsValues {
   heat_presets: HeatPresetValue[];
   /** Тонкая настройка тем: только отличия от стандартного вида. */
   theme_effects: ThemeEffectsMap;
+  /** Закрытие окна при включённом доступе с телефона. */
+  close_action: 'ask' | 'tray' | 'quit';
 }
 
 /** Качество живых сцен: само упрощается, всегда облегчённое или полное. */
@@ -152,6 +157,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   whats_new_seen: '',
   heat_presets: [],
   theme_effects: {},
+  close_action: 'ask',
 };
 
 /** Ключи настроек, которые ядро принимает в PATCH. */
@@ -166,6 +172,7 @@ export const SETTINGS_KEYS: readonly (keyof SettingsValues)[] = [
   'whats_new_seen',
   'heat_presets',
   'theme_effects',
+  'close_action',
 ];
 
 /** Тип материала катушки (закрытый список ядра). */

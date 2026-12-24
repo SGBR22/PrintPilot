@@ -63,6 +63,8 @@ pub struct Core {
     pool: SqlitePool,
     printers: pp_service::printers::PrinterService,
     assistant: pp_service::assistant::AssistantService,
+    mobile: pp_service::MobileService,
+    settings: SettingsService,
     _log_guard: Option<LogGuard>,
 }
 
@@ -99,6 +101,18 @@ impl Core {
     #[must_use]
     pub fn cancel_token(&self) -> CancellationToken {
         self.cancel.clone()
+    }
+
+    /// Обслуживает ли программа телефон.
+    #[must_use]
+    pub fn serves_phone(&self) -> bool {
+        self.mobile.desired().borrow().enabled
+    }
+
+    /// Настройки: оболочке нужны язык и поведение при закрытии окна.
+    #[must_use]
+    pub fn settings(&self) -> &SettingsService {
+        &self.settings
     }
 
     /// Дожидается сигнала остановки извне (API, Ctrl+C, оболочка).
@@ -160,7 +174,10 @@ pub async fn bootstrap(config: CoreConfig) -> Result<Core, InitError> {
 
 /// Запуск после включения журнала: любая ошибка отсюда попадает в файл.
 async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
-    let pool = pp_store::connect(&paths.db_path).await?;
+    let changes = pp_service::ChangeFeed::default();
+    let feed = changes.clone();
+    let pool =
+        pp_store::connect_watched(&paths.db_path, move |table| feed.table_written(table)).await?;
     pp_store::backup_before_migrate(&pool, &paths.db_path).await?;
     let migration_report = pp_store::migrate(&pool).await?;
     let seeded = settings::seed_defaults(&pool, &Settings::default()).await?;
@@ -189,8 +206,9 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     let downloads = directories::UserDirs::new()
         .and_then(|dirs| dirs.download_dir().map(std::path::Path::to_path_buf));
 
+    let settings_service = SettingsService::new(pool.clone());
     let mut state = ApiState::new(
-        SettingsService::new(pool.clone()),
+        settings_service.clone(),
         SpoolService::new(pool.clone()),
         DashboardService::new(pool.clone()),
         system,
@@ -253,6 +271,20 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
     );
     state.assistant = Some(assistant.clone());
     state.cloud_login = Some(std::sync::Arc::new(cloud_login));
+    let mobile = pp_service::MobileService::new(
+        pool.clone(),
+        printers.clone(),
+        changes.clone(),
+        paths.data_dir.join("mobile"),
+    )
+    .await?;
+    state.changes = changes;
+    state.mobile = Some(mobile.clone());
+    tokio::spawn(crate::mobile_server::run(
+        mobile.clone(),
+        pp_api::phone_router(state.clone()),
+        cancel.child_token(),
+    ));
     let app = pp_api::router(state);
 
     let server_cancel = cancel.clone();
@@ -311,6 +343,8 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         pool,
         printers,
         assistant,
+        mobile,
+        settings: settings_service,
         _log_guard: None,
     })
 }

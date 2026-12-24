@@ -13,6 +13,7 @@ use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::auth;
+use crate::lan;
 use crate::routes;
 use crate::state::ApiState;
 
@@ -41,9 +42,83 @@ const ASSISTANT_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// Таймаут ответа помощника: первая загрузка модели в память занимает минуты.
 const ASSISTANT_TIMEOUT: Duration = Duration::from_secs(360);
 
-/// Собирает маршрутизатор API.
+/// Собирает маршрутизатор API для окна программы.
 pub fn router(state: ApiState) -> Router {
-    let protected = Router::new()
+    let guard = middleware::from_fn_with_state(state.clone(), auth::require_session);
+    let api = limited(
+        fast_routes().route_layer(guard.clone()),
+        slow_routes().route_layer(guard),
+    );
+    common(Router::new().nest(API_PREFIX, api))
+        .layer(cors_layer())
+        .with_state(state)
+}
+
+/// Собирает маршрутизатор для телефона: свой вход и явный список маршрутов.
+/// CORS не нужен: запросы шлёт приложение, а не страница в браузере.
+pub fn phone_router(state: ApiState) -> Router {
+    let guard = middleware::from_fn_with_state(state.clone(), lan::require_device);
+    let api = limited(
+        fast_routes().route_layer(guard.clone()),
+        slow_routes().route_layer(guard.clone()),
+    );
+    // Файл задания весит десятки мегабайт, а подтверждения на компьютере ждут
+    // до двух минут: общий таймаут им не подходит.
+    let patient = Router::new()
+        .route("/history/{id}/file", get(routes::history::file))
+        .route_layer(guard)
+        .merge(lan::open_routes().layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES)));
+    common(Router::new().nest(API_PREFIX, api.merge(patient)))
+        .layer(middleware::from_fn(lan::require_home))
+        .with_state(state)
+}
+
+fn common(router: Router<ApiState>) -> Router<ApiState> {
+    router
+        .fallback(routes::not_found)
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(TraceLayer::new_for_http())
+}
+
+/// Пределы размера и времени: общие и отдельные для помощника.
+fn limited(fast: Router<ApiState>, slow: Router<ApiState>) -> Router<ApiState> {
+    let fast = fast
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES));
+    let slow = slow
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ASSISTANT_TIMEOUT,
+        ))
+        // История переписки и минута звука не помещаются в общий предел.
+        .layer(axum::extract::DefaultBodyLimit::max(ASSISTANT_BODY_BYTES))
+        .layer(RequestBodyLimitLayer::new(ASSISTANT_BODY_BYTES));
+    fast.merge(slow)
+}
+
+fn slow_routes() -> Router<ApiState> {
+    Router::new()
+        .route("/assistant/chat", post(routes::assistant::chat))
+        .route("/assistant/transcribe", post(routes::assistant::transcribe))
+}
+
+fn fast_routes() -> Router<ApiState> {
+    Router::new()
+        .route("/changes", get(routes::meta::changes))
+        .route(
+            "/mobile",
+            get(routes::mobile::read).put(routes::mobile::configure),
+        )
+        .route("/mobile/invite", post(routes::mobile::invite))
+        .route("/mobile/pending/{id}", post(routes::mobile::answer))
+        .route(
+            "/mobile/devices/{id}",
+            axum::routing::delete(routes::mobile::revoke),
+        )
         .route("/meta/health", get(routes::meta::health))
         .route("/meta/system", get(routes::meta::system))
         .route("/meta/events", get(routes::meta::events))
@@ -168,38 +243,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/printers/discover", get(routes::printers::discover))
         .route("/printers/cloud/login", post(routes::printers::cloud))
         .route("/app/shutdown", post(routes::app::shutdown))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_session,
-        ))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            REQUEST_TIMEOUT,
-        ))
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES));
-    let slow = Router::new()
-        .route("/assistant/chat", post(routes::assistant::chat))
-        .route("/assistant/transcribe", post(routes::assistant::transcribe))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_session,
-        ))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            ASSISTANT_TIMEOUT,
-        ))
-        // История переписки и минута звука не помещаются в общий предел.
-        .layer(axum::extract::DefaultBodyLimit::max(ASSISTANT_BODY_BYTES))
-        .layer(RequestBodyLimitLayer::new(ASSISTANT_BODY_BYTES));
-
-    Router::new()
-        .nest(API_PREFIX, protected.merge(slow))
-        .fallback(routes::not_found)
-        .layer(PropagateRequestIdLayer::x_request_id())
-        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
-        .layer(TraceLayer::new_for_http())
-        .layer(cors_layer())
-        .with_state(state)
 }
 
 fn cors_layer() -> CorsLayer {
@@ -220,6 +263,8 @@ fn cors_layer() -> CorsLayer {
         .allow_headers([
             header::CONTENT_TYPE,
             HeaderName::from_static(auth::SESSION_HEADER),
+            HeaderName::from_static(routes::BASE_HEADER),
+            HeaderName::from_static(routes::ID_HEADER),
         ])
         .max_age(Duration::from_secs(600))
 }

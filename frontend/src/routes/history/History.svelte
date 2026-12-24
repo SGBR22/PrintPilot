@@ -12,6 +12,7 @@
   import Result from '$lib/history/Result.svelte';
   import { t } from '$lib/i18n';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
+  import { revision } from '$lib/stores/changes.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -44,7 +45,7 @@
   });
 
   $effect(() => {
-    void attempt;
+    void [attempt, revision('history')];
     const filter = {
       ...(days ? { days } : {}),
       ...(printerId ? { printerId } : {}),

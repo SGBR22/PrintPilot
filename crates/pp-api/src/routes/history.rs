@@ -42,3 +42,25 @@ pub async fn export(
     let path = path.ok_or_else(|| ApiError::NotFoundItem("Файл задания не сохранён".to_owned()))?;
     Ok(Json(serde_json::json!({ "path": path })))
 }
+
+/// Файл задания для телефона.
+pub async fn file(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let (name, file) = state
+        .history
+        .job_file(&id)
+        .await?
+        .ok_or_else(|| ApiError::NotFoundItem("Файл задания не сохранён".to_owned()))?;
+    let encoded: String = name.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    let headers = [
+        (header::CONTENT_TYPE, "model/3mf".to_owned()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename*=UTF-8''{encoded}"),
+        ),
+    ];
+    let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file));
+    Ok((headers, body).into_response())
+}

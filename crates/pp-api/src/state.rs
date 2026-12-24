@@ -39,6 +39,10 @@ pub struct ApiState {
     pub bridge: Option<pp_service::BridgeService>,
     /// Встроенный ИИ-помощник.
     pub assistant: Option<pp_service::assistant::AssistantService>,
+    /// Подключение телефонов.
+    pub mobile: Option<pp_service::MobileService>,
+    /// Номера версий разделов для живого обновления экранов.
+    pub changes: pp_service::ChangeFeed,
     /// Сценарий авторизации Bambu Cloud.
     pub cloud_login: Option<Arc<pp_service::printer_cloud::CloudLogin>>,
 }
@@ -73,6 +77,8 @@ impl ApiState {
             printers: None,
             bridge: None,
             assistant: None,
+            mobile: None,
+            changes: pp_service::ChangeFeed::default(),
             cloud_login: None,
         }
     }
