@@ -123,6 +123,7 @@ pub fn router(state: ApiState) -> Router {
             post(routes::assistant::feedback).delete(routes::assistant::forget_episode),
         )
         .route("/assistant/actions/{id}", post(routes::assistant::confirm))
+        .route("/history", get(routes::history::list))
         .route(
             "/lab/projects",
             get(routes::lab::projects).post(routes::lab::create_project),

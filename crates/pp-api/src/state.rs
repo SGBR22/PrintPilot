@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use pp_service::{
-    AmsSyncService, DashboardService, LabService, SettingsService, SpoolService, SystemService,
+    AmsSyncService, DashboardService, HistoryService, LabService, SettingsService, SpoolService,
+    SystemService,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,8 @@ pub struct ApiState {
     pub ams_sync: AmsSyncService,
     /// Лаборатория: проекты, заметки, эксперименты.
     pub lab: LabService,
+    /// История печати.
+    pub history: HistoryService,
     /// Токен текущей локальной сессии.
     ///
     /// Токен живёт только в памяти процесса и передаётся фронтенду через
@@ -51,6 +54,7 @@ impl ApiState {
         system: SystemService,
         ams_sync: AmsSyncService,
         lab: LabService,
+        history: HistoryService,
         session_token: impl Into<Arc<str>>,
         shutdown: CancellationToken,
     ) -> Self {
@@ -61,6 +65,7 @@ impl ApiState {
             system,
             ams_sync,
             lab,
+            history,
             session_token: session_token.into(),
             shutdown,
             printers: None,

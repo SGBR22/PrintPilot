@@ -64,6 +64,8 @@ pub enum WidgetKind {
     FilamentUsage,
     /// То, что требует внимания: ошибки, остаток, влажность, офлайн.
     Attention,
+    /// Последние печати и расход за неделю.
+    PrintHistory,
     /// Задание принтера.
     PrinterJob,
     /// Температуры принтера.
@@ -127,7 +129,7 @@ impl WidgetLimits {
 
 impl WidgetKind {
     /// Все типы в порядке библиотеки виджетов.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::StockSummary,
         Self::SpoolDetail,
         Self::LowStock,
@@ -137,6 +139,7 @@ impl WidgetKind {
         Self::ActiveJobs,
         Self::FilamentUsage,
         Self::Attention,
+        Self::PrintHistory,
         Self::PrinterJob,
         Self::PrinterTemperatures,
         Self::PrinterAms,
@@ -182,6 +185,7 @@ impl WidgetKind {
             Self::ActiveJobs => "active_jobs",
             Self::FilamentUsage => "filament_usage",
             Self::Attention => "attention",
+            Self::PrintHistory => "print_history",
             Self::PrinterJob => "printer_job",
             Self::PrinterTemperatures => "printer_temperatures",
             Self::PrinterAms => "printer_ams",
@@ -209,6 +213,7 @@ impl WidgetKind {
             "active_jobs" => Some(Self::ActiveJobs),
             "filament_usage" => Some(Self::FilamentUsage),
             "attention" => Some(Self::Attention),
+            "print_history" => Some(Self::PrintHistory),
             "printer_job" => Some(Self::PrinterJob),
             "printer_temperatures" => Some(Self::PrinterTemperatures),
             "printer_ams" => Some(Self::PrinterAms),
@@ -240,6 +245,7 @@ impl WidgetKind {
             Self::ActiveJobs => WidgetLimits::new(4, 2, 12, 6, 6, 3),
             Self::FilamentUsage => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::Attention => WidgetLimits::new(4, 2, 8, 6, 4, 3),
+            Self::PrintHistory => WidgetLimits::new(4, 3, 8, 6, 4, 3),
             Self::PrinterJob => WidgetLimits::new(4, 3, 12, 6, 7, 3),
             Self::PrinterTemperatures => WidgetLimits::new(3, 4, 8, 6, 4, 4),
             // Как и на экране принтера, размер AMS закреплён.
@@ -384,7 +390,8 @@ impl WidgetSettings {
             | WidgetKind::Fleet
             | WidgetKind::ActiveJobs
             | WidgetKind::FilamentUsage
-            | WidgetKind::Attention => {
+            | WidgetKind::Attention
+            | WidgetKind::PrintHistory => {
                 if !self.is_empty() {
                     return Err(unexpected_settings(kind));
                 }
@@ -1114,7 +1121,7 @@ mod tests {
     fn printer_widgets_require_and_validate_their_binding() {
         assert!(WidgetKind::PrinterJob.is_printer());
         assert!(!WidgetKind::StockSummary.is_printer());
-        assert_eq!(WidgetKind::ALL.len(), 20);
+        assert_eq!(WidgetKind::ALL.len(), 21);
 
         let mut job = WidgetInstance::new(WidgetKind::PrinterJob, 0, 0);
         assert!(

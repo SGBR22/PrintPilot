@@ -20,6 +20,8 @@ tokio = { workspace = true, features = ["process", "fs", "io-util"] }
 tokio-util = { workspace = true }
 uuid = { workspace = true }
 rand = { workspace = true }
+zip = { workspace = true }
+quick-xml = { workspace = true }
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"

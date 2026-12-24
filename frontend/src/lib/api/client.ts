@@ -133,6 +133,51 @@ export function getEvents(limit = 20): Promise<EventsResponse> {
   return request<EventsResponse>(`/meta/events?limit=${encodeURIComponent(limit)}`);
 }
 
+export type JobResult = 'running' | 'finished' | 'failed' | 'cancelled' | 'unknown';
+
+/** Расход одного филамента за задание. */
+export interface JobFilament {
+  spool_id: string | null;
+  material: string | null;
+  color_hex: string | null;
+  grams: number | null;
+  meters: number | null;
+}
+
+/** Задание в истории печати. */
+export interface PrintJob {
+  id: string;
+  printer_id: string | null;
+  printer_name: string;
+  name: string | null;
+  plate: number | null;
+  result: JobResult;
+  started_at: string;
+  finished_at: string | null;
+  duration_s: number;
+  progress: number;
+  filament_source: 'slicer' | 'ams' | 'moonraker' | null;
+  estimated: boolean;
+  filaments: JobFilament[];
+}
+
+export interface PrintHistory {
+  items: PrintJob[];
+  truncated: boolean;
+  totals: { jobs: number; seconds: number; grams: number; failed: number; cancelled: number };
+}
+
+/** История печати и итоги по отбору. */
+export function getHistory(
+  filter: { days?: number; printerId?: string; result?: JobResult } = {},
+): Promise<PrintHistory> {
+  const query = new URLSearchParams();
+  if (filter.days) query.set('days', String(filter.days));
+  if (filter.printerId) query.set('printer_id', filter.printerId);
+  if (filter.result) query.set('result', filter.result);
+  return request(`/history${query.size > 0 ? `?${query}` : ''}`);
+}
+
 /** Расход филамента по AMS за последние дни (по катушкам). */
 export function getAmsUsage(days: number): Promise<{ days: number; items: SpoolUsage[] }> {
   return request(`/meta/ams-usage?days=${encodeURIComponent(days)}`);

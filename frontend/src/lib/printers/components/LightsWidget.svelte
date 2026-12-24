@@ -172,6 +172,11 @@
     flex: 1 0 auto;
   }
 
+  /* С ползунком яркости строке нужно больше места, иначе плитку сплющивает. */
+  .lights:has(.level) {
+    grid-auto-rows: minmax(70px, 1fr);
+  }
+
   .groups {
     display: flex;
     flex-direction: column;

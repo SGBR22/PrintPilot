@@ -7,9 +7,10 @@
 
 use std::{sync::Arc, time::Duration};
 
+use pp_domain::history::BAMBU_CANCEL_ERROR;
 use pp_domain::printers::{
     AmsState, AmsTray, AmsUnit, BED_HARD_MAX_CELSIUS, CameraMode, FanState, Heater, LightState,
-    NOZZLE_HARD_MAX_CELSIUS, PrinterCapabilities, PrinterCommand, PrinterConnection,
+    NOZZLE_HARD_MAX_CELSIUS, PrintTask, PrinterCapabilities, PrinterCommand, PrinterConnection,
     PrinterProtocol, SensorReading, Telemetry, TemperatureLimits,
 };
 use pp_store::printers::Registration;
@@ -361,6 +362,12 @@ pub(crate) fn merge_with_model(
     let job = text("subtask_name");
     let changed_job = job.is_some() && job != telemetry.job;
     let current_state = state.clone().or_else(|| telemetry.state.clone());
+    seen |= merge_task(
+        &mut telemetry.task,
+        report,
+        telemetry.state.as_deref(),
+        state.as_deref(),
+    );
     let idle = current_state.as_deref() == Some("IDLE");
     let terminal = matches!(
         current_state.as_deref(),
@@ -510,6 +517,82 @@ pub(crate) fn merge_with_model(
         telemetry.sensors = sensors(telemetry);
     }
     seen
+}
+
+/// Состояния, в которых задание идёт.
+fn is_printing(state: Option<&str>) -> bool {
+    matches!(state, Some("PREPARE" | "RUNNING" | "PAUSE"))
+}
+
+/// Обновляет сведения о задании для истории печати.
+///
+/// Раскладка `ams_mapping` приходит один раз, в команде старта, поэтому
+/// хранится до конца печати; `mapping` новых прошивок — часть полного отчёта.
+fn merge_task(
+    task: &mut PrintTask,
+    report: &Value,
+    before: Option<&str>,
+    after: Option<&str>,
+) -> bool {
+    let known = task.clone();
+    let text = |key: &str| {
+        let value = report.get(key)?;
+        let value = value
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| Some(value.as_u64()?.to_string()))?;
+        (!value.is_empty() && value != "0").then_some(value)
+    };
+    if after.is_some() && is_printing(before) && !is_printing(after) {
+        task.start_mapping = None;
+    }
+    if is_printing(after) && !is_printing(before) {
+        task.cancelled = false;
+    }
+    if let Some(name) = text("subtask_name") {
+        task.name = Some(name);
+    }
+    // У печати по локальной сети номер — «0»: прежний облачный не её.
+    if report.get("task_id").is_some() {
+        task.id = text("task_id");
+    }
+    if let Some(file) = text("gcode_file") {
+        task.file = Some(file);
+    }
+    if report.get("plate_idx").is_some() {
+        task.plate_index = text("plate_idx").and_then(|plate| plate.parse().ok());
+    }
+    if let Some(started) = text("gcode_start_time").and_then(|time| time.parse().ok()) {
+        task.started_at = chrono::DateTime::from_timestamp(started, 0);
+    }
+    let slots = |key: &str, location: fn(u64) -> Option<(u8, u8)>| {
+        let items = report.get(key)?.as_array()?;
+        (!items.is_empty()).then(|| {
+            items
+                .iter()
+                .map(|item| item.as_u64().and_then(location))
+                .collect::<Vec<_>>()
+        })
+    };
+    if let Some(mapping) = slots("mapping", |value| {
+        // Юнит в старшем байте; 254 и 255 — внешние катушки.
+        let (unit, slot) = (u8::try_from(value >> 8).ok()?, (value & 0xFF) as u8);
+        (unit < 254).then_some((unit, slot))
+    }) {
+        task.mapping = Some(mapping);
+    }
+    if let Some(mapping) = slots("ams_mapping", |value| match value {
+        0..=15 => Some(((value / 4) as u8, (value % 4) as u8)),
+        16..=23 => Some(((128 + value - 16) as u8, 0)),
+        24..=27 => Some((16, (value - 24) as u8)),
+        _ => None,
+    }) {
+        task.start_mapping = Some(mapping);
+    }
+    if report.get("print_error").and_then(Value::as_u64) == Some(u64::from(BAMBU_CANCEL_ERROR)) {
+        task.cancelled = true;
+    }
+    *task != known
 }
 
 /// Проверочная обёртка без модели: датчик камеры в таких отчётах не ждём.
@@ -1092,13 +1175,10 @@ async fn frame_at(row: &Registration, secret: &str, port: u16) -> Result<Vec<u8>
     .await
 }
 
-/// Забирает кадр с адреса и закреплённым отпечатком сертификата.
-pub(crate) async fn frame_with(
-    address: std::net::IpAddr,
-    secret: &str,
+/// TLS, который признаёт только сертификат с закреплённым отпечатком.
+pub(crate) fn pinned_connector(
     pin: &str,
-    port: u16,
-) -> Result<Vec<u8>, PrinterError> {
+) -> Result<rumqttc::tokio_rustls::TlsConnector, PrinterError> {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(Arc::new(provider))
@@ -1110,7 +1190,17 @@ pub(crate) async fn frame_with(
             algorithms,
         )))
         .with_no_client_auth();
-    let connector = rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config));
+    Ok(rumqttc::tokio_rustls::TlsConnector::from(Arc::new(config)))
+}
+
+/// Забирает кадр с адреса и закреплённым отпечатком сертификата.
+pub(crate) async fn frame_with(
+    address: std::net::IpAddr,
+    secret: &str,
+    pin: &str,
+    port: u16,
+) -> Result<Vec<u8>, PrinterError> {
+    let connector = pinned_connector(pin)?;
     let socket = tokio::net::TcpStream::connect((address, port))
         .await
         .map_err(|_| PrinterError::Network)?;
@@ -1382,6 +1472,37 @@ mod tests {
     use pp_domain::printers::Printer;
     use serde_json::json;
     use tokio::time::timeout;
+
+    #[test]
+    fn task_details_survive_until_the_print_ends() {
+        let mut telemetry = Telemetry::default();
+        merge(
+            &mut telemetry,
+            &json!({"command": "project_file", "subtask_name": "Кубик", "ams_mapping": [2, -1, 16, 255]}),
+        );
+        merge(
+            &mut telemetry,
+            &json!({"gcode_state": "RUNNING", "task_id": "0", "gcode_file": "/data/Metadata/plate_2.gcode",
+                    "gcode_start_time": "1790000000", "mapping": [258, 65535, 65024]}),
+        );
+        let task = &telemetry.task;
+        assert_eq!(task.name.as_deref(), Some("Кубик"));
+        assert_eq!((task.id.as_deref(), task.plate()), (None, Some(2)));
+        assert!(task.started_at.is_some());
+        assert_eq!(
+            task.start_mapping,
+            Some(vec![Some((0, 2)), None, Some((128, 0)), None])
+        );
+        assert_eq!(task.mapping, Some(vec![Some((1, 2)), None, None]));
+
+        // Отмена приходит отдельным отчётом и должна дожить до FAILED.
+        merge(&mut telemetry, &json!({"print_error": 50_348_044}));
+        merge(&mut telemetry, &json!({"print_error": 0}));
+        merge(&mut telemetry, &json!({"gcode_state": "FAILED"}));
+        assert!(telemetry.task.cancelled && telemetry.task.start_mapping.is_none());
+        merge(&mut telemetry, &json!({"gcode_state": "PREPARE"}));
+        assert!(!telemetry.task.cancelled);
+    }
 
     #[test]
     fn serial_is_read_from_certificate_common_name() {

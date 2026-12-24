@@ -11,7 +11,7 @@ members = [
 default-members = ["crates/pp-app"]
 
 [workspace.package]
-version = "0.7.2"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -63,6 +63,9 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4"] }
+# Файл задания с принтера — ZIP с XML внутри; версии те же, что тянет Tauri.
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = "0.38"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

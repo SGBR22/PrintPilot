@@ -644,6 +644,65 @@ impl PrinterService {
         Ok(frame)
     }
 
+    /// План расхода из файла задания на карте принтера Bambu.
+    ///
+    /// `Ok(None)` — файла нет или неясно, какая пластина печатается.
+    pub(crate) async fn slicer_plan(
+        &self,
+        id: &str,
+        task: &pp_domain::printers::PrintTask,
+    ) -> Result<Option<Vec<pp_domain::history::PlanFilament>>, PrinterError> {
+        let row = self.row(id).await?;
+        let (address, code, pin) = match &row.printer.connection {
+            PrinterConnection::Local {
+                address,
+                protocol: PrinterProtocol::Bambu,
+                ..
+            } => (
+                *address,
+                self.secret(&row, None).await?.unwrap_or_default(),
+                row.tls_pin.clone().unwrap_or_default(),
+            ),
+            // Облачному принтеру доверяем так же, как его камере: по адресу в
+            // локальной сети и отпечатку, который подтвердил пользователь.
+            PrinterConnection::Cloud { .. } => {
+                let address = self
+                    .snapshot(id)?
+                    .telemetry
+                    .local_ip
+                    .ok_or(PrinterError::Unsupported)?;
+                let camera = self.camera_secret(id).await?.unwrap_or_default();
+                (address, camera.code, camera.pin)
+            }
+            _ => return Err(PrinterError::Unsupported),
+        };
+        if pin.is_empty() || code.is_empty() {
+            return Err(PrinterError::Unsupported);
+        }
+        crate::printer_files::slicer_plan(
+            address,
+            crate::printer_files::FTPS_PORT,
+            &code,
+            &bambu::pinned_connector(&pin)?,
+            task.name.as_deref(),
+            task.file.as_deref(),
+            task.plate(),
+        )
+        .await
+    }
+
+    /// Страница истории Moonraker, сначала новые задания.
+    pub(crate) async fn klipper_history(
+        &self,
+        id: &str,
+        start: usize,
+        limit: usize,
+    ) -> Result<Vec<serde_json::Value>, PrinterError> {
+        let row = self.row(id).await?;
+        let secret = self.secret(&row, None).await?;
+        klipper::history(&self.http, &row, secret.as_deref(), start, limit).await
+    }
+
     /// Отпечаток TLS-сертификата камеры (для подтверждения пользователем).
     pub async fn camera_certificate(&self, id: &str) -> Result<String, PrinterError> {
         let row = self.row(id).await?;

@@ -52,6 +52,7 @@
   import QuickActionsWidget from '$lib/dashboard/components/widgets/QuickActionsWidget.svelte';
   import ActiveJobsWidget from '$lib/dashboard/components/widgets/ActiveJobsWidget.svelte';
   import AttentionWidget from '$lib/dashboard/components/widgets/AttentionWidget.svelte';
+  import PrintHistoryWidget from '$lib/dashboard/components/widgets/PrintHistoryWidget.svelte';
   import FilamentUsageWidget from '$lib/dashboard/components/widgets/FilamentUsageWidget.svelte';
   import FleetWidget from '$lib/dashboard/components/widgets/FleetWidget.svelte';
   import OverviewSummary from '$lib/dashboard/components/OverviewSummary.svelte';
@@ -320,6 +321,8 @@
           <ActiveJobsWidget />
         {:else if widget.kind === 'filament_usage'}
           <FilamentUsageWidget />
+        {:else if widget.kind === 'print_history'}
+          <PrintHistoryWidget />
         {:else if widget.kind === 'attention'}
           <AttentionWidget onopenstock={() => openMaterials()} />
         {:else if isPrinterKind(widget.kind)}

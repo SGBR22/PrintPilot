@@ -558,6 +558,8 @@ fn parse_status(status: &Value, profile: &Profile) -> Telemetry {
             .collect(),
         sensors,
         ams: None,
+        // Задания Klipper импортируются из истории Moonraker.
+        task: Default::default(),
     }
 }
 
@@ -773,6 +775,25 @@ fn encode_object(name: &str) -> Option<String> {
             byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b' ' | b':')
         });
     safe.then(|| name.replace(' ', "%20"))
+}
+
+/// Страница истории Moonraker, сначала новые задания.
+pub(crate) async fn history(
+    client: &Client,
+    row: &Registration,
+    api_key: Option<&str>,
+    start: usize,
+    limit: usize,
+) -> Result<Vec<Value>, PrinterError> {
+    let url = format!(
+        "{}/server/history/list?limit={limit}&start={start}&order=desc",
+        base(row)?
+    );
+    let mut page = get_json(client, &url, api_key).await?;
+    match page.pointer_mut("/result/jobs").map(Value::take) {
+        Some(Value::Array(jobs)) => Ok(jobs),
+        _ => Err(PrinterError::Invalid),
+    }
 }
 
 async fn get_json(

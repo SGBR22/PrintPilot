@@ -225,7 +225,7 @@ impl PrinterConnection {
 }
 
 /// Состояние транспортного соединения.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
     Connecting,
@@ -273,6 +273,43 @@ pub struct AmsState {
     /// Слоты (юнит, номер), про которые принтер прямо сказал, что они пусты.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty_slots: Vec<(u8, u8)>,
+}
+
+/// Сведения о задании для истории печати; наружу не отдаются.
+///
+/// Это последние присланные принтером значения: прошивка шлёт только
+/// изменения, поэтому после конца печати они не стираются.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrintTask {
+    /// Название (`subtask_name`).
+    pub name: Option<String>,
+    /// Номер задания; у печати по локальной сети его нет.
+    pub id: Option<String>,
+    /// Файл на принтере (`gcode_file`).
+    pub file: Option<String>,
+    /// Номер пластины, если прошивка сообщает его отдельно.
+    pub plate_index: Option<u32>,
+    /// Начало печати по часам принтера.
+    pub started_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Раскладка из полного отчёта: филамент проекта → слот AMS.
+    pub mapping: Option<Vec<Option<(u8, u8)>>>,
+    /// Раскладка из команды старта; действует только для этой печати.
+    pub start_mapping: Option<Vec<Option<(u8, u8)>>>,
+    /// Печать отменил пользователь.
+    pub cancelled: bool,
+}
+
+impl PrintTask {
+    /// Номер пластины: из имени файла `plate_2.gcode` или отдельного поля.
+    #[must_use]
+    pub fn plate(&self) -> Option<u32> {
+        self.file
+            .as_deref()
+            .and_then(|file| file.rsplit_once("plate_"))
+            .and_then(|(_, rest)| rest.strip_suffix(".gcode")?.parse().ok())
+            .or(self.plate_index)
+            .filter(|plate| *plate > 0)
+    }
 }
 
 /// Параметры, которые принтер отдаёт в телеметрии.
@@ -331,6 +368,9 @@ pub struct Telemetry {
     /// AMS присутствует только у части моделей и прошивок.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ams: Option<AmsState>,
+    /// Задание для истории печати.
+    #[serde(skip)]
+    pub task: PrintTask,
 }
 
 /// Что умеет конкретный принтер при текущем состоянии прошивки.

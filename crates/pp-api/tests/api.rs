@@ -54,6 +54,7 @@ async fn harness() -> Harness {
         SystemService::new(pool.clone(), descriptor),
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
+        pp_service::HistoryService::new(pool.clone()),
         TOKEN,
         shutdown.clone(),
     );

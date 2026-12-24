@@ -249,6 +249,7 @@ export type WidgetKind =
   | 'active_jobs'
   | 'filament_usage'
   | 'attention'
+  | 'print_history'
   | 'printer_job'
   | 'printer_temperatures'
   | 'printer_ams'
@@ -272,6 +273,7 @@ export const WIDGET_KINDS: readonly WidgetKind[] = [
   'active_jobs',
   'filament_usage',
   'attention',
+  'print_history',
   'printer_job',
   'printer_temperatures',
   'printer_ams',
@@ -420,6 +422,15 @@ export const DEFAULT_KIND_LIMITS: Record<WidgetKind, WidgetKindInfo> = {
   },
   filament_usage: {
     kind: 'filament_usage',
+    min_width: 4,
+    min_height: 3,
+    max_width: 8,
+    max_height: 6,
+    default_width: 4,
+    default_height: 3,
+  },
+  print_history: {
+    kind: 'print_history',
     min_width: 4,
     min_height: 3,
     max_width: 8,

@@ -11,6 +11,7 @@
   import AmsImport from '$routes/ams-import/AmsImport.svelte';
   import Assistant, { voice } from '$routes/assistant/Assistant.svelte';
   import PendingActions from '$routes/assistant/PendingActions.svelte';
+  import History from '$routes/history/History.svelte';
   import Lab from '$routes/lab/Lab.svelte';
   import { navigate } from '$app/router.svelte';
   import Materials from '$routes/materials/Materials.svelte';
@@ -65,6 +66,8 @@
     <AmsImport />
   {:else if routerState.route === 'materials'}
     <Materials />
+  {:else if routerState.route === 'history'}
+    <History />
   {:else if routerState.route === 'lab'}
     <Lab />
   {:else if routerState.route === 'assistant'}

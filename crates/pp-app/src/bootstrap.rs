@@ -193,6 +193,7 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         system,
         pp_service::AmsSyncService::new(pool.clone()),
         pp_service::LabService::new(pool.clone()),
+        pp_service::HistoryService::new(pool.clone()),
         session_token.clone(),
         cancel.clone(),
     );
@@ -219,6 +220,12 @@ async fn start(config: CoreConfig, paths: AppPaths) -> Result<Core, InitError> {
         printers.subscribe(),
         state.ams_sync.clone(),
         cancel.child_token(),
+    );
+    tokio::spawn(
+        state
+            .history
+            .clone()
+            .run(printers.clone(), cancel.child_token()),
     );
     let assistant = pp_service::assistant::AssistantService::new(
         paths.data_dir.join("assistant"),
