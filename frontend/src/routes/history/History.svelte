@@ -161,7 +161,7 @@
         <div class="bars">
           {#each bars as bar (bar.from.getTime())}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex (подсказка столбика доступна с клавиатуры) -->
-            <span class="bar" tabindex="0" role="img" aria-label="{barTitle(bar)}: {jobTime(bar.seconds)}">
+            <span class="column" tabindex="0" role="img" aria-label="{barTitle(bar)}: {jobTime(bar.seconds)}">
               <i style:--share={bar.seconds / peak} class:none={bar.seconds === 0}></i>
               <span class="tip"><b>{jobTime(bar.seconds)}</b>{barTitle(bar)}<br />{t('history.total.jobs')}: {bar.jobs}</span>
             </span>
@@ -335,7 +335,7 @@
     border-bottom: 1px solid var(--pp-line-strong);
   }
 
-  .bar {
+  .column {
     position: relative;
     display: flex;
     flex: 1 1 0;
@@ -343,7 +343,7 @@
     min-width: 0;
   }
 
-  .bar i {
+  .column i {
     width: 100%;
     max-width: 24px;
     border-radius: 4px 4px 0 0;
@@ -354,12 +354,12 @@
     transition: opacity var(--pp-motion-fast) var(--pp-ease);
   }
 
-  .bar i.none {
+  .column i.none {
     background: var(--pp-line-strong);
     transform: scaleY(0.02);
   }
 
-  .bars:hover .bar:not(:hover) i {
+  .bars:hover .column:not(:hover) i {
     opacity: 0.45;
   }
 
@@ -385,13 +385,13 @@
     font-size: 14px;
   }
 
-  .bar:nth-last-child(-n + 3) .tip {
+  .column:nth-last-child(-n + 3) .tip {
     right: 0;
     left: auto;
     transform: none;
   }
 
-  .bar:is(:hover, :focus-visible) .tip {
+  .column:is(:hover, :focus-visible) .tip {
     opacity: 1;
   }
 

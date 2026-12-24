@@ -113,7 +113,7 @@
       id = project.id;
       const { files } = await getProjectFiles(id);
       const details = guessRoles(project.details, files);
-      if (details.cover) await saveProject(toInput({ ...project, details }), id);
+      if (details.cover || details.assembly_file || details.wiring_file) await saveProject(toInput({ ...project, details }), id);
     });
     busy = false;
     // Проект уже создан: даже если папка не прочиталась, показываем его.

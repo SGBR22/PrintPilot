@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Проект лаборатории. Правится на месте и сохраняется сам. */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   import type { FolderView, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus } from '$lib/api/client';
   import { getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
@@ -22,7 +22,9 @@
   import Button from '$lib/ui/Button.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
-  let { id }: { id: string } = $props();
+  let { id: opened }: { id: string } = $props();
+  // При уходе свойство уже пустое, и последняя запись создала бы второй проект.
+  const id = untrack(() => opened);
 
   const STATUSES: ProjectStatus[] = ['idea', 'active', 'done', 'archived'];
   const GROUPS: ProjectFile['kind'][] = ['model', 'scheme', 'document', 'image', 'other'];
@@ -59,34 +61,52 @@
     }
   }
 
-  /** Записи идут по одной: поздний ответ на старую правку не перекроет новую. */
-  async function flush(): Promise<void> {
-    if (saving || removed || !project) return;
-    const sent = JSON.stringify(toInput(project));
-    if (sent === stored) return;
-    saving = true;
-    try {
-      const saved = await saveProject(JSON.parse(sent) as ProjectInput, id);
-      stored = sent;
-      saveError = null;
-      if (project) project.totals = saved.totals;
-    } catch (cause) {
-      // Повтор — по кнопке или со следующей правкой, а не бесконечно.
-      saveError = errorText(cause);
-      return;
-    } finally {
-      saving = false;
+  let writing: Promise<void> | null = null;
+
+  /**
+   * Записи идут по одной: поздний ответ на старую правку не перекроет новую.
+   * Обещание выполняется, когда записано всё, что набрано к этому моменту.
+   */
+  function flush(): Promise<void> {
+    writing ??= write().finally(() => (writing = null));
+    return writing;
+  }
+
+  async function write(): Promise<void> {
+    while (project && !removed) {
+      const sent = JSON.stringify(toInput(project));
+      if (sent === stored) return;
+      saving = true;
+      try {
+        const saved = await saveProject(JSON.parse(sent) as ProjectInput, id);
+        stored = sent;
+        saveError = null;
+        project.totals = saved.totals;
+      } catch (cause) {
+        // Повтор — по кнопке или со следующей правкой, а не бесконечно.
+        saveError = errorText(cause);
+        return;
+      } finally {
+        saving = false;
+      }
     }
-    await flush();
+  }
+
+  /** Без названия проект не записать, и вместе с ним застряли бы остальные правки. */
+  function keepName(): void {
+    if (project && project.name.trim() === '') project.name = (JSON.parse(stored) as ProjectInput).name;
   }
 
   $effect(() => {
-    if (text === '' || text === stored) return;
+    if (text === '' || text === stored || !project?.name.trim()) return;
     const timer = setTimeout(() => void flush(), 600);
     return () => clearTimeout(timer);
   });
 
-  onDestroy(() => trackSave(flush()));
+  onDestroy(() => {
+    keepName();
+    trackSave(flush());
+  });
 
   const loadFiles = () =>
     run(async () => {
@@ -165,7 +185,7 @@
   });
 </script>
 
-<div class="pp-page" onfocusout={() => void flush()}>
+<div class="pp-page" onfocusout={() => project?.name.trim() && void flush()}>
   <div class="top">
     <a class="back" href="#/lab"><Icon name="back" />{t('lab.back')}</a>
     {#if project}
@@ -196,7 +216,7 @@
       </div>
       <div class="hero__body">
         <h1 class="lab-sr">{project.name}</h1>
-        <input class="lab-input lab-input--quiet name" bind:value={project.name} maxlength="200" aria-label={t('lab.field.name')} />
+        <input class="lab-input lab-input--quiet name" bind:value={project.name} maxlength="200" onblur={keepName} aria-label={t('lab.field.name')} />
         <textarea
           class="lab-input lab-input--quiet about"
           rows="2"
@@ -445,12 +465,25 @@
 {/if}
 
 <style>
+  /* Состояние записи видно и внизу длинной страницы. */
   .top {
+    position: sticky;
+    top: var(--pp-space-3);
+    z-index: 20;
+    pointer-events: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--pp-space-4);
     min-height: 32px;
+  }
+
+  .top > * {
+    padding: 5px 12px;
+    border: 1px solid var(--pp-line);
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-surface-opaque, var(--pp-surface));
+    pointer-events: auto;
   }
 
   .top > [role='status'] {
@@ -715,7 +748,14 @@
   }
 
   .part {
-    grid-template-columns: auto minmax(0, 1.4fr) 68px minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) 68px auto;
+  }
+
+  .part .soft {
+    grid-row: 2;
+    grid-column: 2 / 4;
+    padding-top: 0;
+    font-size: 13px;
   }
 
   .qty {

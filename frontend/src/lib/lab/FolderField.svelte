@@ -5,11 +5,20 @@
   import Button from '$lib/ui/Button.svelte';
   import { isDesktopShell } from '$lib/updater/client';
 
+  import { errorText } from './model';
+
   let { value, onchange }: { value: string; onchange: (value: string) => void } = $props();
 
+  let error = $state<string | null>(null);
+
   async function pick(): Promise<void> {
-    const folder = await pickFolder().catch(() => null);
-    if (folder) onchange(folder);
+    error = null;
+    try {
+      const folder = await pickFolder();
+      if (folder) onchange(folder);
+    } catch (cause) {
+      error = errorText(cause);
+    }
   }
 </script>
 
@@ -24,4 +33,5 @@
     onchange={(event) => onchange(event.currentTarget.value.trim())}
   />
   {#if isDesktopShell()}<Button onclick={pick}>{t('lab.folder.pick')}</Button>{/if}
+  {#if error}<p class="lab-error" role="alert">{error}</p>{/if}
 </div>
