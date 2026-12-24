@@ -72,7 +72,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-2);
-    background: var(--pp-surface);
+    background: var(--pp-card, var(--pp-surface));
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
     backdrop-filter: var(--pp-glass-blur);

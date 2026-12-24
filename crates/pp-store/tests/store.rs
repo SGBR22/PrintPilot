@@ -310,7 +310,7 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
         .lines()
         .filter_map(|line| line.strip_prefix("--   "))
         .collect();
-    assert_eq!(steps.len(), 5);
+    assert_eq!(steps.len(), 6);
     for sql in steps {
         sqlx::query(sql).execute(&pool).await.expect(sql);
     }

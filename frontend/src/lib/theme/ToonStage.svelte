@@ -20,6 +20,8 @@
     { x: 118, y: 92 },
   ] as const;
 
+  let { motion, cursor, scene, extras }: { motion: boolean; cursor: boolean; scene: boolean; extras: boolean } = $props();
+
   let hero: HTMLElement | null = $state(null);
   let asleep = $state(false);
   let jumping = $state(false);
@@ -45,6 +47,7 @@
 
     function onMove(event: PointerEvent): void {
       active();
+      if (!cursor) return;
       const box = hero?.getBoundingClientRect();
       if (!box?.width) return;
       const dx = event.clientX - (box.left + box.width / 2);
@@ -58,7 +61,7 @@
       active();
       root.style.setProperty('--ix', `${event.clientX}px`);
       root.style.setProperty('--iy', `${event.clientY}px`);
-      if (prefersReducedMotion()) return;
+      if (!cursor || prefersReducedMotion()) return;
       nextBurst += 1;
       bursts = [...bursts.slice(-3), { id: nextBurst, x: event.clientX, y: event.clientY }];
       const box = hero?.getBoundingClientRect();
@@ -107,10 +110,13 @@
   <path class="thin" d="M-4-2L-3 5M2-3L2 5M7-1L6 5" />
 {/snippet}
 
-<div class="stage" aria-hidden="true">
-  <div class="rays"></div>
-</div>
+{#if scene}
+  <div class="stage" class:is-still={!motion} aria-hidden="true">
+    <div class="rays"></div>
+  </div>
+{/if}
 
+{#if extras}
 <div
   class="hero"
   class:is-collapsed={settingsState.values.sidebar_collapsed}
@@ -185,6 +191,8 @@
   </svg>
 </div>
 
+{/if}
+
 {#each bursts as burst (burst.id)}
   <svg
     class="burst"
@@ -198,7 +206,7 @@
   </svg>
 {/each}
 
-<div class="film" aria-hidden="true"><i class="scratch"></i><i class="dust"></i></div>
+{#if scene && motion}<div class="film" aria-hidden="true"><i class="scratch"></i><i class="dust"></i></div>{/if}
 
 <style>
   .stage {
@@ -212,13 +220,19 @@
   /* Поворот на один луч зациклен незаметно; шесть кадров в секунду, как рисованный фон. */
   .rays {
     position: absolute;
-    inset: 0;
+    right: -150vmax;
+    bottom: -150vmax;
+    width: 300vmax;
+    height: 300vmax;
     background: repeating-conic-gradient(
-      from var(--toon-turn) at 100% 100%,
       var(--pp-toon-ray) 0deg 7.5deg,
       transparent 7.5deg 15deg
     );
-    animation: turn 8s steps(48) infinite;
+    animation: turn calc(8s / var(--pp-speed, 1)) steps(48) infinite;
+  }
+
+  .is-still .rays {
+    animation: none;
   }
 
   .hero {
@@ -455,7 +469,7 @@
 
   @keyframes turn {
     to {
-      --toon-turn: 15deg;
+      transform: rotate(15deg);
     }
   }
 

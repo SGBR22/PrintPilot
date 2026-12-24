@@ -80,7 +80,7 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-    background: var(--pp-surface);
+    background: var(--pp-card, var(--pp-surface));
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
     backdrop-filter: var(--pp-glass-blur);

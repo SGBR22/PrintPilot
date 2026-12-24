@@ -126,6 +126,7 @@
             max="100"
             step="5"
             value={percent}
+            style:--fill="{percent}%"
             disabled={locked}
             aria-label={t('printers.level', { name: tile.label })}
             onchange={(event) => request(tile, Number(event.currentTarget.value))}
@@ -183,6 +184,8 @@
     gap: var(--pp-space-2);
     height: 100%;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--pp-line-strong) transparent;
   }
 
   .lights li {

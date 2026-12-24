@@ -31,9 +31,11 @@ pub const KEY_PALETTE: &str = "palette";
 pub const KEY_WHATS_NEW_SEEN: &str = "whats_new_seen";
 /// Ключ пользовательских пресетов прогрева.
 pub const KEY_HEAT_PRESETS: &str = "heat_presets";
+/// Ключ тонкой настройки тем: отличия от стандартного вида по каждой палитре.
+pub const KEY_THEME_EFFECTS: &str = "theme_effects";
 
 /// Все известные ключи настроек в стабильном порядке.
-pub const ALL_KEYS: [&str; 9] = [
+pub const ALL_KEYS: [&str; 10] = [
     KEY_THEME,
     KEY_PALETTE,
     KEY_LOCALE,
@@ -43,6 +45,7 @@ pub const ALL_KEYS: [&str; 9] = [
     KEY_AUTO_UPDATE_CHECK,
     KEY_WHATS_NEW_SEEN,
     KEY_HEAT_PRESETS,
+    KEY_THEME_EFFECTS,
 ];
 
 /// Пресет прогрева: материал и температуры, °C.
@@ -141,7 +144,7 @@ impl Theme {
 
 /// Палитра оформления: набор цветов, шрифтов подписей и скруглений.
 /// Не зависит от светлого/тёмного режима (`Theme`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Palette {
     /// Палитра «Атлас» (по умолчанию).
@@ -225,6 +228,81 @@ impl Palette {
             "caliber" => Some(Self::Caliber),
             _ => None,
         }
+    }
+}
+
+/// Качество живых сцен.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EffectQuality {
+    /// Программа сама упрощает сцену, если окно теряет плавность.
+    Auto,
+    /// Всегда облегчённый вид.
+    Eco,
+    /// Полное качество без автоматического упрощения.
+    Max,
+}
+
+/// Отличия темы от её стандартного вида; отсутствующее поле — «как задумано».
+/// Проценты: яркость сцены, непрозрачность карточек, скорость движения.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeEffects {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cards: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transitions: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extras: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frost: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<EffectQuality>,
+}
+
+/// Настройки всех тем: палитра → отличия.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    try_from = "BTreeMap<Palette, ThemeEffects>",
+    into = "BTreeMap<Palette, ThemeEffects>"
+)]
+pub struct ThemeEffectsMap(BTreeMap<Palette, ThemeEffects>);
+
+impl TryFrom<BTreeMap<Palette, ThemeEffects>> for ThemeEffectsMap {
+    type Error = String;
+
+    fn try_from(mut map: BTreeMap<Palette, ThemeEffects>) -> Result<Self, Self::Error> {
+        for effects in map.values() {
+            for (name, value, min, max) in [
+                ("brightness", effects.brightness, 20, 100),
+                ("panel", effects.panel, 40, 100),
+                ("speed", effects.speed, 25, 200),
+            ] {
+                if value.is_some_and(|value| !(min..=max).contains(&value)) {
+                    return Err(format!("{name}: от {min} до {max}"));
+                }
+            }
+        }
+        map.retain(|_, effects| *effects != ThemeEffects::default());
+        Ok(Self(map))
+    }
+}
+
+impl From<ThemeEffectsMap> for BTreeMap<Palette, ThemeEffects> {
+    fn from(map: ThemeEffectsMap) -> Self {
+        map.0
     }
 }
 
@@ -322,6 +400,8 @@ pub struct Settings {
     pub whats_new_seen: SeenVersion,
     /// Пресеты прогрева; пустой список — стандартные.
     pub heat_presets: HeatPresets,
+    /// Тонкая настройка тем; пусто — все темы как задуманы.
+    pub theme_effects: ThemeEffectsMap,
 }
 
 impl Default for Settings {
@@ -336,6 +416,7 @@ impl Default for Settings {
             auto_update_check: true,
             whats_new_seen: SeenVersion::default(),
             heat_presets: HeatPresets::default(),
+            theme_effects: ThemeEffectsMap::default(),
         }
     }
 }
@@ -371,6 +452,10 @@ impl Settings {
         entries.insert(
             KEY_HEAT_PRESETS.to_owned(),
             serde_json::to_value(&self.heat_presets).unwrap_or(Value::Array(Vec::new())),
+        );
+        entries.insert(
+            KEY_THEME_EFFECTS.to_owned(),
+            serde_json::to_value(&self.theme_effects).unwrap_or_default(),
         );
         entries
     }
@@ -420,6 +505,11 @@ impl Settings {
                     settings.heat_presets = serde_json::from_value(value.clone())
                         .map_err(|error| invalid(key, error.to_string()))?;
                 }
+                KEY_THEME_EFFECTS => {
+                    // Украшения не должны лишать пользователя остальных настроек.
+                    settings.theme_effects =
+                        serde_json::from_value(value.clone()).unwrap_or_default();
+                }
                 other => {
                     return Err(DomainError::UnknownSetting {
                         key: other.to_owned(),
@@ -459,6 +549,9 @@ impl Settings {
         if let Some(heat_presets) = &patch.heat_presets {
             self.heat_presets = heat_presets.clone();
         }
+        if let Some(theme_effects) = &patch.theme_effects {
+            self.theme_effects = theme_effects.clone();
+        }
     }
 }
 
@@ -487,6 +580,8 @@ pub struct SettingsPatch {
     pub auto_update_check: Option<bool>,
     /// Новые пресеты прогрева (пустой список — вернуть стандартные).
     pub heat_presets: Option<HeatPresets>,
+    /// Новая настройка тем целиком (пустой набор — вернуть стандартный вид).
+    pub theme_effects: Option<ThemeEffectsMap>,
 }
 
 impl SettingsPatch {
@@ -502,6 +597,7 @@ impl SettingsPatch {
             && self.telemetry_enabled.is_none()
             && self.auto_update_check.is_none()
             && self.heat_presets.is_none()
+            && self.theme_effects.is_none()
     }
 }
 
@@ -535,6 +631,42 @@ mod tests {
             serde_json::from_str(r#"{"heat_presets":[{"material":"PLA","nozzle":215,"bed":60}]}"#)
                 .expect("heat presets patch");
         assert!(!patch.is_empty());
+    }
+
+    #[test]
+    fn theme_effects_are_strict_in_patches_and_lenient_in_storage() {
+        let patch: SettingsPatch = serde_json::from_str(
+            r#"{"theme_effects":{"abyss":{"brightness":60,"quality":"eco"},"rain":{}}}"#,
+        )
+        .expect("valid effects");
+        assert!(!patch.is_empty());
+        let mut settings = Settings::default();
+        settings.apply_patch(&patch);
+        assert_eq!(
+            settings.entries()[KEY_THEME_EFFECTS],
+            serde_json::json!({"abyss": {"brightness": 60, "quality": "eco"}}),
+            "тема без отличий не хранится"
+        );
+
+        for bad in [
+            r#"{"theme_effects":{"neon":{}}}"#,
+            r#"{"theme_effects":{"rain":{"sparkle":true}}}"#,
+            r#"{"theme_effects":{"rain":{"panel":5}}}"#,
+            r#"{"theme_effects":{"rain":{"speed":201}}}"#,
+        ] {
+            assert!(serde_json::from_str::<SettingsPatch>(bad).is_err(), "{bad}");
+        }
+
+        let entries = BTreeMap::from([
+            (KEY_THEME.to_owned(), Value::from("dark")),
+            (
+                KEY_THEME_EFFECTS.to_owned(),
+                serde_json::json!({"neon": {"sparkle": 1}}),
+            ),
+        ]);
+        let stored = Settings::from_entries(&entries).expect("damaged effects are ignored");
+        assert_eq!(stored.theme, Theme::Dark);
+        assert_eq!(stored.theme_effects, ThemeEffectsMap::default());
     }
 
     #[test]
@@ -605,6 +737,8 @@ mod tests {
             auto_update_check: false,
             whats_new_seen: SeenVersion::try_from("0.5.0".to_owned()).expect("valid version"),
             heat_presets: HeatPresets::default(),
+            theme_effects: serde_json::from_str(r#"{"rain":{"motion":false,"speed":50}}"#)
+                .expect("valid effects"),
         };
         let restored = Settings::from_entries(&settings.entries()).expect("valid entries");
         assert_eq!(restored, settings);

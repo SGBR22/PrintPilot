@@ -123,7 +123,7 @@
     flex-direction: column;
     gap: var(--pp-space-3);
     padding: var(--pp-space-4);
-    background: var(--pp-surface);
+    background: var(--pp-card, var(--pp-surface));
     border: var(--pp-card-border);
     box-shadow: var(--pp-shadow);
     backdrop-filter: var(--pp-glass-blur);

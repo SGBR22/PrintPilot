@@ -9,6 +9,7 @@
 --   DROP TABLE print_jobs;
 --   DROP TABLE ams_slots;
 --   DELETE FROM dashboard_widgets WHERE kind = 'print_history';
+--   DELETE FROM app_settings WHERE key = 'theme_effects';
 --   DELETE FROM _sqlx_migrations WHERE version IN (11, 12);
 -- Остальные данные от этих таблиц не зависят.
 

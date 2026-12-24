@@ -5,12 +5,12 @@
  * Интерфейс важнее сцены: если окно теряет плавность, разрешение сцены
  * снижается, а на минимуме она замирает до следующего фокуса.
  */
+import type { EffectQuality } from '$lib/api/types';
+import { isSlow } from '$lib/theme/lite.svelte';
 import { prefersReducedMotion } from '$lib/ui/motion';
 
-const FPS = 30;
+const FPS = { auto: 30, eco: 20, max: 60 } as const;
 const MIN_SCALE = 0.3;
-/** Кадр окна дольше этого (мс) заметен глазу; дольше 400 — система придержала окно. */
-const SLOW_FRAME = 24;
 const WIPE_W = 240;
 const WIPE_H = 150;
 
@@ -40,6 +40,10 @@ export interface Scene {
 export interface Inputs {
   dark: () => boolean;
   busy: () => boolean;
+  motion: () => boolean;
+  cursor: () => boolean;
+  speed: () => number;
+  quality: () => EffectQuality;
 }
 
 /** Запускает сцену и возвращает функцию остановки. */
@@ -73,7 +77,10 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
   const u = { T: at('T'), R: at('R'), M: at('M'), dark: at('dark'), busy: at('busy') };
 
   let stopped = false;
-  let scale = scene.scale;
+  const quality = inputs.quality();
+  let scale = scene.scale * (quality === 'eco' ? 0.6 : 1);
+  let usual = 16;
+  let best = Infinity;
   let raf = 0;
   let last = 0;
   let previous = 0;
@@ -165,16 +172,21 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     raf = requestAnimationFrame(tick);
     const frame = now - previous;
     previous = now;
-    slow = frame > SLOW_FRAME && frame < 400 ? slow + 1 : Math.max(0, slow - 0.25);
-    if (slow > 12) {
+    // Кадр дольше 400 мс — система придержала окно, это не нагрузка.
+    if (frame < 400) {
+      usual += (frame - usual) * 0.1;
+      best = Math.min(best, usual);
+      slow = isSlow(frame, best) ? slow + 1 : Math.max(0, slow - 0.25);
+    }
+    if (slow > 12 && quality !== 'max') {
       slow = 0;
       if (scale <= MIN_SCALE) return pause();
       scale = Math.max(MIN_SCALE, scale * 0.75);
     }
     const dt = now - last;
-    if (dt < 1000 / FPS - 3) return;
+    if (dt < 1000 / FPS[quality] - 3) return;
     last = now;
-    time += Math.min(dt, 100) / 1000;
+    time += (Math.min(dt, 100) / 1000) * inputs.speed();
     pointer.x += (target.x - pointer.x) * 0.07;
     pointer.y += (target.y - pointer.y) * 0.07;
     busy += ((inputs.busy() ? 1 : 0) - busy) * 0.03;
@@ -195,12 +207,13 @@ export function runScene(canvas: HTMLCanvasElement, scene: Scene, inputs: Inputs
     pause();
     slow = 0;
     previous = performance.now();
-    if (prefersReducedMotion() || !document.hasFocus()) return draw();
+    if (!inputs.motion() || prefersReducedMotion() || !document.hasFocus()) return draw();
     for (const video of videos) void video.play().catch(() => {});
     raf = requestAnimationFrame(tick);
   }
 
   function onMove(event: PointerEvent): void {
+    if (!inputs.cursor()) return;
     target.x = event.clientX / window.innerWidth;
     target.y = event.clientY / window.innerHeight;
     if (!wipe || !raf) return;

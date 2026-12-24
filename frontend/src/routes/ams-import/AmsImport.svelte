@@ -177,16 +177,16 @@
   }
 </script>
 
-<section class="screen" aria-busy={loading}>
+<section class="pp-page screen" aria-busy={loading}>
   <header class="head">
     <div>
-      <h1>{t('amsImport.title')}</h1>
-      <p class="subtitle">
+      <h1 class="pp-page__title">{t('amsImport.title')}</h1>
+      <p class="pp-page__subtitle">
         {t('amsImport.subtitle').replace('{printer}', printerName)}
       </p>
     </div>
     {#if printerId}
-      <a class="back" href="#/printers/{encodeURIComponent(printerId)}">
+      <a class="btn back" href="#/printers/{encodeURIComponent(printerId)}">
         {t('amsImport.back')}
       </a>
     {/if}
@@ -235,7 +235,9 @@
                 {tray.slot + 1}
               </span>
               <span class="tray__material">
-                {tray.material_raw ?? '—'} ({materialLabel(tray.material)})
+                {tray.material_raw && tray.material_raw !== materialLabel(tray.material)
+                  ? `${tray.material_raw} (${materialLabel(tray.material)})`
+                  : materialLabel(tray.material)}
               </span>
               <span class="tray__remain">
                 {t('amsImport.remaining')}:
@@ -381,7 +383,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-4);
-    padding: var(--pp-space-6);
     max-width: 960px;
   }
 
@@ -392,31 +393,27 @@
     gap: var(--pp-space-4);
   }
 
-  h1 {
-    font-size: 1.25rem;
-    margin: 0;
-  }
-
-  .subtitle {
-    color: var(--pp-ink-muted);
-    margin: var(--pp-space-1) 0 0;
-  }
-
   .back {
+    flex: none;
+    padding: 8px 14px;
+    border: 1px solid var(--pp-line-strong);
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-card, var(--pp-surface));
     color: var(--pp-ink);
-    font-family: var(--pp-label-font);
-    font-size: 0.8rem;
-    text-transform: var(--pp-label-transform);
+    font-size: 13px;
     text-decoration: none;
-    border-bottom: 1px solid var(--pp-line-strong);
-    padding-bottom: 2px;
   }
 
   .state {
     color: var(--pp-ink-muted);
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--pp-space-3);
+    padding: var(--pp-space-5);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    background: var(--pp-card, var(--pp-surface));
   }
 
   .linked__title {
@@ -434,6 +431,10 @@
   }
 
   .linked__row {
+    padding: var(--pp-space-3) var(--pp-space-4);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    background: var(--pp-card, var(--pp-surface));
     display: flex;
     align-items: center;
     gap: var(--pp-space-3);
@@ -461,8 +462,11 @@
   }
 
   .tray {
-    border: 1px solid var(--pp-line);
-    padding: var(--pp-space-3);
+    border: var(--pp-card-border);
+    border-radius: var(--pp-radius);
+    box-shadow: var(--pp-shadow);
+    background: var(--pp-card, var(--pp-surface));
+    padding: var(--pp-space-4);
     display: flex;
     flex-direction: column;
     gap: var(--pp-space-3);

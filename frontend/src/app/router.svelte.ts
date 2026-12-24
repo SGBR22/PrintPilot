@@ -52,6 +52,7 @@ export function navigate(route: RouteId, printerId?: string): void {
 export function withViewTransition(update: () => void, doc: Document = document): void {
   const reduced =
     doc.documentElement.dataset.motion === 'reduced' ||
+    doc.documentElement.dataset.off?.split(' ').includes('transitions') ||
     (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   if (reduced || typeof doc.startViewTransition !== 'function') {
     update();

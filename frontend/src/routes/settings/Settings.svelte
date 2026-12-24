@@ -16,7 +16,6 @@
   import Button from '$lib/ui/Button.svelte';
   import LocaleToggle from '$lib/ui/LocaleToggle.svelte';
   import PalettePicker from '$lib/ui/PalettePicker.svelte';
-  import ThemeToggle from '$lib/ui/ThemeToggle.svelte';
 
   import Diagnostics from './Diagnostics.svelte';
 
@@ -102,10 +101,6 @@
     void updateSetting('sidebar_collapsed', !settingsState.values.sidebar_collapsed);
   }
 
-  function toggleMotion(): void {
-    void updateSetting('reduce_motion', !settingsState.values.reduce_motion);
-  }
-
   function toggleTelemetry(): void {
     void updateSetting('telemetry_enabled', !settingsState.values.telemetry_enabled);
   }
@@ -152,27 +147,7 @@
     <h2 class="panel__title">{t('settings.appearance')}</h2>
 
     <div class="field field--stack">
-      <div class="field__text">
-        <span class="field__label">{t('palette.label')}</span>
-        <span class="field__hint">{t('settings.palette.hint')}</span>
-      </div>
       <PalettePicker />
-    </div>
-
-    <div class="field">
-      <div class="field__text">
-        <span class="field__label">{t('theme.label')}</span>
-        <span class="field__hint">{t('settings.theme.hint')}</span>
-      </div>
-      <ThemeToggle />
-    </div>
-
-    <div class="field">
-      <div class="field__text">
-        <span class="field__label">{t('locale.label')}</span>
-        <span class="field__hint">{t('settings.language.hint')}</span>
-      </div>
-      <LocaleToggle />
     </div>
   </section>
   {/if}
@@ -194,18 +169,13 @@
       />
     </label>
 
-    <label class="field field--toggle">
-      <span class="field__text">
-        <span class="field__label">{t('settings.reduceMotion')}</span>
-        <span class="field__hint">{t('settings.reduceMotion.hint')}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settingsState.values.reduce_motion}
-        onchange={toggleMotion}
-      />
-    </label>
+    <div class="field">
+      <div class="field__text">
+        <span class="field__label">{t('locale.label')}</span>
+        <span class="field__hint">{t('settings.language.hint')}</span>
+      </div>
+      <LocaleToggle />
+    </div>
   </section>
   {/if}
 
@@ -409,7 +379,7 @@
     box-shadow: var(--pp-shadow);
     backdrop-filter: var(--pp-glass-blur);
     border-radius: var(--pp-radius);
-    background: var(--pp-surface);
+    background: var(--pp-card, var(--pp-surface));
   }
 
   .panel__title {
@@ -455,41 +425,6 @@
   .field__hint {
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
-  }
-
-  input[type='checkbox'] {
-    appearance: none;
-    flex: none;
-    width: 42px;
-    height: 24px;
-    border: 1px solid var(--pp-line-strong);
-    border-radius: 999px;
-    background: var(--pp-surface-2);
-    position: relative;
-    cursor: pointer;
-    transition: background var(--pp-transition), border-color var(--pp-transition);
-  }
-
-  input[type='checkbox']::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--pp-ink);
-    transition: transform var(--pp-motion-base) var(--pp-ease-enter);
-  }
-
-  input[type='checkbox']:checked {
-    background: var(--pp-toggle-on, var(--pp-ink));
-    border-color: var(--pp-toggle-on, var(--pp-ink));
-  }
-
-  input[type='checkbox']:checked::after {
-    transform: translateX(18px);
-    background: var(--pp-toggle-knob-on, var(--pp-ink-inverse));
   }
 
   .meta {

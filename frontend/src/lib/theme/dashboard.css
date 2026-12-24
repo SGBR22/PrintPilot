@@ -198,7 +198,7 @@
   box-shadow: var(--pp-shadow);
   backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
-  background: var(--pp-surface);
+  background: var(--pp-card, var(--pp-surface));
   overflow: hidden;
   transition:
     border-color var(--pp-motion-base) var(--pp-ease),
@@ -677,7 +677,7 @@
   box-shadow: var(--pp-shadow);
   backdrop-filter: var(--pp-glass-blur);
   border-radius: var(--pp-radius);
-  background: var(--pp-surface);
+  background: var(--pp-card, var(--pp-surface));
   animation: pp-enter var(--pp-motion-enter) var(--pp-ease-enter) both;
   animation-delay: calc(var(--enter, 0) * var(--pp-stagger));
   transition: border-color var(--pp-motion-fast) var(--pp-ease);

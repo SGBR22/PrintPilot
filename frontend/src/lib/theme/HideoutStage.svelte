@@ -22,7 +22,16 @@
   const MAX_EXITS = 3;
   const DUST = Array.from({ length: 16 }, (_, i) => i);
 
+  let { mode, motion, cursor, scene, extras }: {
+    mode: 'light' | 'dark';
+    motion: boolean;
+    cursor: boolean;
+    scene: boolean;
+    extras: boolean;
+  } = $props();
+
   let beam: HTMLElement | null = $state(null);
+  let lit: HTMLElement | null = $state(null);
   let glow: HTMLElement | null = $state(null);
 
   const ORDER = { printing: 0, error: 1, ready: 2, offline: 3 } as const;
@@ -51,13 +60,15 @@
       const k = prefersReducedMotion() ? 1 : 0.16;
       at.x += (to.x - at.x) * k;
       at.y += (to.y - at.y) * k;
-      beam?.style.setProperty('--x', `${at.x}px`);
-      beam?.style.setProperty('--y', `${at.y}px`);
+      // Окно луча едет за рукой, а кадр внутри — навстречу: сдвигает видеокарта.
+      if (beam) beam.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      if (lit) lit.style.transform = `translate(${-at.x}px, ${-at.y}px)`;
       if (glow) glow.style.transform = `translate(${at.x}px, ${at.y}px)`;
       frame = Math.hypot(to.x - at.x, to.y - at.y) > 0.4 ? requestAnimationFrame(draw) : 0;
     }
 
     function onMove(event: PointerEvent): void {
+      if (!cursor) return;
       to.x = event.clientX;
       to.y = event.clientY;
       frame ||= requestAnimationFrame(draw);
@@ -84,16 +95,24 @@
   });
 </script>
 
-<div class="stage" aria-hidden="true">
-  <img class="lamp" src={lamp} alt="" />
-  <div class="beam" bind:this={beam}>
-    <img src={torch} alt="" />
-    {#each DUST as i (i)}<i style:--n={i}></i>{/each}
+{#if scene}
+  <div class="stage" class:is-still={!motion} aria-hidden="true">
+    {#if mode === 'light'}
+      <img class="full" src={torch} alt="" />
+    {:else}
+      <img class="lamp" src={lamp} alt="" />
+      <div class="beam" bind:this={beam}>
+        <div class="lit" bind:this={lit}>
+          <img src={torch} alt="" />
+          {#each DUST as i (i)}<i style:--n={i}></i>{/each}
+        </div>
+      </div>
+    {/if}
   </div>
-</div>
-<div class="glow" bind:this={glow} aria-hidden="true"></div>
+  {#if cursor && mode === 'dark'}<div class="glow" bind:this={glow} aria-hidden="true"></div>{/if}
+{/if}
 
-{#if exits.length > 0 && !settingsState.values.sidebar_collapsed}
+{#if extras && exits.length > 0 && !settingsState.values.sidebar_collapsed}
   <div class="exits" aria-hidden="true">
     <p>{t('hideout.exits')}</p>
     {#each exits as exit (exit.snapshot.printer.id)}
@@ -114,7 +133,6 @@
     background: #060707;
   }
 
-  .beam,
   img {
     position: absolute;
     inset: 0;
@@ -126,13 +144,20 @@
 
   /* Лампа питается от генератора: изредка проседает. */
   .lamp {
-    animation: brownout 11s linear infinite;
+    animation: brownout calc(11s / var(--pp-speed, 1)) linear infinite;
   }
 
   .beam {
     --reach: clamp(230px, 25vmax, 460px);
+    position: absolute;
+    left: calc(-1 * var(--reach));
+    top: calc(-1 * var(--reach));
+    width: calc(2 * var(--reach));
+    height: calc(2 * var(--reach));
+    overflow: hidden;
+    will-change: transform;
     mask-image: radial-gradient(
-      circle var(--reach) at var(--x, 68%) var(--y, 55%),
+      closest-side,
       #000 0 30%,
       rgb(0 0 0 / 0.82) 48%,
       rgb(0 0 0 / 0.3) 72%,
@@ -140,12 +165,18 @@
     );
   }
 
-  /* В светлом режиме генератор работает и освещён весь подвал. */
-  :global([data-theme='light']) .beam {
-    mask-image: none;
+  /* Кадр во всё окно; начало координат совпадает с окном. */
+  .lit {
+    position: absolute;
+    left: var(--reach);
+    top: var(--reach);
+    width: 100vw;
+    height: 100vh;
+    will-change: transform;
   }
 
-  :global([data-theme='light']) .beam > img {
+  /* В светлом режиме генератор работает и освещён весь подвал. */
+  .full {
     filter: brightness(1.45) contrast(0.92);
   }
 
@@ -161,7 +192,7 @@
     background: linear-gradient(rgb(195 192 176 / 0.95) 210px, rgb(195 192 176 / 0.45) 420px);
   }
 
-  .beam > i {
+  .lit > i {
     position: absolute;
     left: calc(mod(var(--n) * 37, 100) * 1%);
     top: calc(mod(var(--n) * 61, 100) * 1%);
@@ -250,8 +281,12 @@
     }
   }
 
-  :global([data-hideout='paused']) :is(.lamp, .beam > i, .exit) {
+  :global([data-hideout='paused']) :is(.lamp, .lit > i, .exit) {
     animation-play-state: paused !important;
+  }
+
+  .is-still :is(.lamp, .lit > i) {
+    animation: none;
   }
 
   @keyframes brownout {
