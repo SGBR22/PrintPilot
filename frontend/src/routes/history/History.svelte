@@ -1,7 +1,8 @@
 <script lang="ts">
   /** «История»: журнал с обложками моделей, активность и итоги за период. */
-  import type { JobResult, PrintHistory, PrintJob } from '$lib/api/client';
-  import { getHistory } from '$lib/api/client';
+  import { labHref } from '$app/router';
+  import type { JobResult, PrintHistory, PrintInbox, PrintJob } from '$lib/api/client';
+  import { getHistory, getPrintInbox } from '$lib/api/client';
   import type { LocaleCode } from '$lib/api/types';
   import { formatDate, formatNumber, formatPercent } from '$lib/format';
   import { failureShare, gramsText, jobGrams, jobTime } from '$lib/history/format';
@@ -31,6 +32,7 @@
   let failed = $state(false);
   let attempt = $state(0);
   let openId = $state<string | null>(null);
+  let projects = $state<PrintInbox['projects']>({});
 
   const items = $derived(history?.items ?? []);
   const running = $derived(items.filter((job) => job.result === 'running'));
@@ -71,6 +73,14 @@
     };
   });
 
+  // Проекты — дополнение: без них журнал показывается как обычно.
+  $effect(() => {
+    void [revision('history'), revision('lab')];
+    let current = true;
+    getPrintInbox().then((inbox) => current && (projects = inbox.projects), () => {});
+    return () => (current = false);
+  });
+
   function dayTitle(day: Day): string {
     const ago = daysAgo(day.date, new Date());
     if (ago === 0) return t('history.today');
@@ -105,6 +115,11 @@
     return rest > 0 ? t('history.left', { time: jobTime(rest) }) : null;
   }
 </script>
+
+{#snippet projectLink(job: PrintJob)}
+  {@const project = projects[job.id]}
+  {#if project}<a class="lab-link project" href={labHref(project.id)}>{project.name}</a>{/if}
+{/snippet}
 
 {#snippet strip(job: PrintJob)}
   <!-- Лента пластика: длина куска — доля филамента в печати. -->
@@ -191,6 +206,7 @@
           {/if}
         </span>
       </button>
+      {@render projectLink(job)}
     {/each}
 
     {#if items.length === 0}
@@ -214,6 +230,7 @@
                   <span class="job__numbers"><b>{jobTime(job.duration_s)}</b><b>{grams(job)}</b></span>
                 </span>
               </button>
+              {@render projectLink(job)}
             </li>
           {/each}
         </ul>
@@ -507,6 +524,16 @@
     display: grid;
     grid-template-rows: 164px 5px auto;
     width: 100%;
+  }
+
+  /* Подложка: ссылка лежит вне карточки, на фоне темы. */
+  .project {
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-surface-opaque, var(--pp-surface));
   }
 
   .job__cover {

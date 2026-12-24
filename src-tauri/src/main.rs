@@ -82,6 +82,43 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
     Some(folder.path().display().to_string())
 }
 
+/// Открывает ссылку из проекта в браузере, а не в окне программы.
+#[tauri::command]
+fn open_link(url: &str) -> Result<(), String> {
+    if !is_web_link(url) {
+        return Err("открываются только ссылки http и https".into());
+    }
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let mut command =
+            std::process::Command::new(std::path::Path::new(&windows).join("explorer.exe"));
+        // Запятую вне кавычек проводник считает разделителем.
+        command.raw_arg(format!("\"{url}\""));
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Кавычка или пробел дали бы проводнику лишний аргумент.
+fn is_web_link(url: &str) -> bool {
+    let start = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (start.starts_with("https://") || start.starts_with("http://"))
+        && !url
+            .chars()
+            .any(|sign| sign == '"' || sign.is_whitespace() || sign.is_control())
+}
+
 fn main() -> ExitCode {
     let config = CoreConfig::from_env().desktop(true);
 
@@ -104,7 +141,11 @@ fn main() -> ExitCode {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![bootstrap_info, pick_folder])
+        .invoke_handler(tauri::generate_handler![
+            bootstrap_info,
+            pick_folder,
+            open_link
+        ])
         .build(tauri::generate_context!());
 
     let app = match app {
@@ -357,6 +398,21 @@ mod tests {
                 (ui_zoom(width, height) - zoom).abs() < 1e-9,
                 "{width}x{height}"
             );
+        }
+    }
+
+    #[test]
+    fn only_web_links_reach_the_system() {
+        for good in ["https://shop.ru/винт?a=1,2", "HTTP://shop"] {
+            assert!(super::is_web_link(good), "{good}");
+        }
+        for bad in [
+            "file:///C:/x.exe",
+            "C:\\x.exe",
+            "https://a\" /select,C:\\",
+            "",
+        ] {
+            assert!(!super::is_web_link(bad), "{bad}");
         }
     }
 }

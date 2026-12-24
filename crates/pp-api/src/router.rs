@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
@@ -33,7 +33,9 @@ const ALLOWED_ORIGINS: [&str; 5] = [
 ];
 
 /// Максимальный размер тела запроса.
-const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 512 * 1024;
+/// То же до сопряжения телефона.
+const MAX_OPEN_BODY_BYTES: usize = 64 * 1024;
 
 /// Таймаут обработки запроса.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -67,7 +69,7 @@ pub fn phone_router(state: ApiState) -> Router {
     let patient = Router::new()
         .route("/history/{id}/file", get(routes::history::file))
         .route_layer(guard)
-        .merge(lan::open_routes().layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES)));
+        .merge(lan::open_routes().layer(RequestBodyLimitLayer::new(MAX_OPEN_BODY_BYTES)));
     common(Router::new().nest(API_PREFIX, api.merge(patient)))
         .layer(middleware::from_fn(lan::require_home))
         .with_state(state)
@@ -216,6 +218,15 @@ fn fast_routes() -> Router<ApiState> {
         .route("/lab/projects/{id}/files", get(routes::lab::files))
         .route("/lab/projects/{id}/image", get(routes::lab::image))
         .route("/lab/projects/{id}/open", post(routes::lab::open))
+        .route("/lab/projects/{id}/plates", get(routes::lab::plates))
+        .route(
+            "/lab/projects/{id}/prints",
+            get(routes::lab::project_prints),
+        )
+        .route("/lab/projects/{id}/copy", post(routes::lab::copy_project))
+        .route("/lab/prints", get(routes::lab::prints))
+        .route("/lab/prints/{job_id}", put(routes::lab::set_print))
+        .route("/lab/shopping", get(routes::lab::shopping))
         .route(
             "/lab/notes",
             get(routes::lab::notes).post(routes::lab::create_note),

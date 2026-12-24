@@ -2,6 +2,8 @@
 
 import type { LabNote, LabProject, NoteInput, ProjectDetails, ProjectFile, ProjectInput } from '$lib/api/client';
 
+import { cleanPart, cleanPlan } from './plan';
+
 export function emptyDetails(folder = ''): ProjectDetails {
   return { folder, cover: '', assembly_file: '', wiring_file: '', steps: [], wires: [], parts: [] };
 }
@@ -9,6 +11,7 @@ export function emptyDetails(folder = ''): ProjectDetails {
 /** То, что уходит в ядро: без вычисленных полей, очищенное число не ломает запись. */
 export function toInput(project: LabProject): ProjectInput {
   const { name, status, description, due_date, tags, files, spool_ids, details } = project;
+  const plan = cleanPlan(project.plan);
   return {
     name,
     status,
@@ -19,11 +22,9 @@ export function toInput(project: LabProject): ProjectInput {
     spool_ids,
     details: {
       ...details,
-      parts: details.parts.map((part) => ({
-        ...part,
-        qty: Math.min(9_999, Math.max(1, Math.round(Number(part.qty)) || 1)),
-      })),
+      parts: details.parts.map((part) => cleanPart(part, plan.sets)),
     },
+    plan,
   };
 }
 

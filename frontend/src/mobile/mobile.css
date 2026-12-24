@@ -343,8 +343,19 @@
   min-width: 44px;
 }
 
-:root[data-mobile] .back {
+:root[data-mobile] :is(.back, .lab-link, .lab-check, .plate summary) {
   min-height: 44px;
+}
+
+:root[data-mobile] :is(.lab-link, .lab-check, .part > .lab-check) {
+  min-width: 44px;
+}
+
+/* Кружок шага остаётся 32 точки, а нажимается с запасом вокруг. */
+:root[data-mobile] .step .number input {
+  inset: -6px;
+  width: 44px;
+  height: 44px;
 }
 
 /* Название проекта — заголовок, а не поле формы. */

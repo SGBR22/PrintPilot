@@ -16,13 +16,16 @@
   import NoteCard from '$lib/lab/NoteCard.svelte';
   import NoteDialog from '$lib/lab/NoteDialog.svelte';
   import { spoolName } from '$lib/lab/labels';
+  import PrintInbox from '$lib/lab/PrintInbox.svelte';
+  import Shopping from '$lib/lab/Shopping.svelte';
+  import { mainProblem, printed } from '$lib/lab/plan';
   import { blankNote, compare, emptyDetails, errorText, guessRoles, quickNote, savesDone, toInput } from '$lib/lab/model';
   import { printersState, startPrinterStream } from '$lib/printers/store.svelte';
   import { revision } from '$lib/stores/changes.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
 
-  const TABS = ['projects', 'notes', 'experiments'] as const;
+  const TABS = ['projects', 'shopping', 'notes', 'experiments'] as const;
   const STATUSES: ProjectStatus[] = ['idea', 'active', 'done', 'archived'];
 
   const locale = $derived(settingsState.values.locale as LocaleCode);
@@ -51,6 +54,7 @@
           project.description,
           ...project.tags,
           ...project.details.parts.map((part) => part.name),
+          ...project.plan.items.map((item) => item.name),
           ...project.details.steps.map((step) => step.text),
         ),
     ),
@@ -152,7 +156,7 @@
   onMount(startPrinterStream);
 
   $effect(() => {
-    void [revision('lab'), revision('spools')];
+    void [revision('lab'), revision('spools'), revision('history')];
     void run(async () => {
       await savesDone();
       [projects, notes, spools] = await Promise.all([getProjects(), getNotes(), getSpools().then((page) => page.items)]);
@@ -174,7 +178,9 @@
         <button type="button" role="tab" aria-selected={tab === item} onclick={() => (tab = item)}>{t(`lab.tab.${item}`)}</button>
       {/each}
     </div>
-    <input class="lab-input search" type="search" bind:value={query} placeholder={t('lab.search')} aria-label={t('lab.search')} />
+    {#if tab !== 'shopping'}
+      <input class="lab-input search" type="search" bind:value={query} placeholder={t('lab.search')} aria-label={t('lab.search')} />
+    {/if}
     {#if tab === 'projects'}
       <select class="lab-input status" bind:value={status} aria-label={t('lab.field.status')}>
         <option value="all">{t('lab.status.all')}</option>
@@ -188,16 +194,29 @@
 
   {#if error}<p class="lab-error" role="alert">{error}</p>{/if}
 
-  {#if tab === 'projects'}
+  {#if loaded && tab === 'projects'}<PrintInbox {projects} />{/if}
+
+  {#if tab === 'shopping'}
+    <Shopping />
+  {:else if tab === 'projects'}
     {#if shownProjects.length > 0}
       <div class="gallery">
         {#each shownProjects as project (project.id)}
+          {@const { done, need } = printed(project.progress)}
+          {@const problem = mainProblem(project, locale)}
           <article class="project">
             <div class="cover"><LabImage projectId={project.id} path={project.details.cover} seed={project.name} /></div>
             <div class="body">
               <span class="lab-status" data-status={project.status}>{t(`lab.status.${project.status}`)}</span>
               <h2><a href={labHref(project.id)}>{project.name}</a></h2>
               {#if project.description}<p class="about">{project.description}</p>{/if}
+              {#if need > 0}
+                <div class="printed">
+                  <span class="lab-hint">{t('lab.print.done', { done, total: need })}</span>
+                  <span class="lab-bar" aria-hidden="true"><i style:--share={done / need}></i></span>
+                </div>
+              {/if}
+              {#if problem}<p class="lab-warn problem">{problem}</p>{/if}
               <footer>
                 <span class="lab-hint">{progress(project) || t('lab.updated', { date: formatDate(project.updated_at, locale) })}</span>
                 {#if project.details.folder && !device.phone}
@@ -425,6 +444,16 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
+  }
+
+  .printed {
+    display: grid;
+    gap: 6px;
+  }
+
+  .problem {
+    font-size: 13px;
+    overflow-wrap: anywhere;
   }
 
   .project footer {

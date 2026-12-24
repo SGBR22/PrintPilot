@@ -306,6 +306,7 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
     // Старая версия новую базу не открывает, а после отката — открывает.
     assert!(old.run(&pool).await.is_err());
     let script = concat!(
+        include_str!("../../../migrations/0015_lab_plan.sql"),
         include_str!("../../../migrations/0014_mobile_devices.sql"),
         include_str!("../../../migrations/0013_lab_details.sql"),
         include_str!("../../../migrations/0012_print_history.sql")
@@ -314,7 +315,7 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
         .lines()
         .filter_map(|line| line.strip_prefix("--   "))
         .collect();
-    assert_eq!(steps.len(), 10);
+    assert_eq!(steps.len(), 14);
     for sql in steps {
         sqlx::query(sql).execute(&pool).await.expect(sql);
     }
@@ -322,6 +323,52 @@ async fn upgrade_from_0_7_2_keeps_user_data_and_can_be_rolled_back() {
     assert_eq!(
         count("SELECT COUNT(*) FROM dashboard_widgets").await,
         widgets
+    );
+}
+
+/// Откат 0015: 0.9.0 не знает новых полей деталей и строго проверяет JSON.
+#[tokio::test]
+async fn lab_plan_rollback_leaves_details_readable_by_0_9() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let pool = pp_store::connect(&dir.path().join("studio.sqlite3"))
+        .await
+        .expect("connect");
+    pp_store::migrate(&pool).await.expect("migrate");
+    for (id, parts) in [
+        (
+            "a",
+            r#"[{"name":"Винт","qty":10,"note":"","have":false,"have_qty":6,"url":"https://x"}]"#,
+        ),
+        ("b", "[]"),
+    ] {
+        sqlx::query(
+            "INSERT INTO lab_projects (id, name, status, description, tags, files, created_at, \
+                 updated_at, details) \
+             VALUES (?1, 'Лампа', 'active', '', '[]', '[]', '2026', '2026', \
+                 json_object('folder', 'D:/x', 'parts', json(?2)))",
+        )
+        .bind(id)
+        .bind(parts)
+        .execute(&pool)
+        .await
+        .expect("project");
+    }
+    for sql in include_str!("../../../migrations/0015_lab_plan.sql")
+        .lines()
+        .filter_map(|line| line.strip_prefix("--   "))
+    {
+        sqlx::query(sql).execute(&pool).await.expect(sql);
+    }
+    let details: Vec<String> = sqlx::query_scalar("SELECT details FROM lab_projects ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .expect("details");
+    assert_eq!(
+        details,
+        [
+            r#"{"folder":"D:/x","parts":[{"name":"Винт","qty":10,"note":"","have":false}]}"#,
+            r#"{"folder":"D:/x","parts":[]}"#,
+        ]
     );
 }
 

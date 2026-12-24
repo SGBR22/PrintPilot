@@ -2,8 +2,9 @@
   /** Проект лаборатории. Правится на месте и сохраняется сам. */
   import { onDestroy, onMount, untrack } from 'svelte';
 
-  import type { FolderView, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus } from '$lib/api/client';
-  import { getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
+  import { labHref } from '$app/router';
+  import type { FolderView, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus, Usage } from '$lib/api/client';
+  import { copyProject, getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
   import { errorMessage, isApiError } from '$lib/api/errors';
   import type { Spool } from '$lib/api/types';
   import { formatMoney, formatNumber } from '$lib/format';
@@ -15,9 +16,14 @@
   import LabImage from '$lib/lab/LabImage.svelte';
   import NoteCard from '$lib/lab/NoteCard.svelte';
   import NoteDialog from '$lib/lab/NoteDialog.svelte';
+  import PrintInbox from '$lib/lab/PrintInbox.svelte';
+  import PrintPlan from '$lib/lab/PrintPlan.svelte';
+  import ProjectPrints from '$lib/lab/ProjectPrints.svelte';
   import Scheme from '$lib/lab/Scheme.svelte';
+  import ShopLink from '$lib/lab/ShopLink.svelte';
   import { spoolName } from '$lib/lab/labels';
   import { blankNote, errorText, fileName, guessRoles, isImage, savesDone, toInput, trackSave } from '$lib/lab/model';
+  import { allPrinted, lacking, MAX_OWNED, needed, owned, shopUrl, timeText, weightText, whole } from '$lib/lab/plan';
   import { list } from '$lib/lab/text';
   import { startPrinterStream } from '$lib/printers/store.svelte';
   import { revision } from '$lib/stores/changes.svelte';
@@ -44,6 +50,9 @@
   let removing = $state(false);
   let removed = false;
   let changingFolder = $state(false);
+  /** Папка, которую ядро уже прочитало. */
+  let folder = $state('');
+  let copying = $state(false);
 
   let stored = $state('');
   /** Версия, от которой идёт правка: сдвигается с каждой своей записью. */
@@ -56,7 +65,15 @@
   const images = $derived(files.filter((file) => file.kind === 'image'));
   const steps = $derived(project?.details.steps ?? []);
   const parts = $derived(project?.details.parts ?? []);
+  const sets = $derived(whole(project?.plan.sets, 1));
   const text = $derived(project ? JSON.stringify(toInput(project)) : '');
+  const printing = $derived(project?.progress.plates.some((plate) => plate.running !== null) ?? false);
+  const finished = $derived(
+    project !== null &&
+      (project.status === 'active' || project.status === 'idea') &&
+      allPrinted(project.progress) &&
+      steps.every((step) => step.done),
+  );
 
   async function run(work: () => Promise<unknown>): Promise<void> {
     error = null;
@@ -81,14 +98,17 @@
   async function write(): Promise<void> {
     while (project && !removed && !conflict) {
       const sent = JSON.stringify(toInput(project));
-      if (sent === stored) return;
+      if (sent === stored) {
+        saveError = null;
+        return;
+      }
       saving = true;
       try {
         const saved = await saveProject(JSON.parse(sent) as ProjectInput, id, base);
         base = saved.updated_at;
         stored = sent;
         saveError = null;
-        project.totals = saved.totals;
+        updateComputed(saved);
       } catch (cause) {
         // Повтор — по кнопке или со следующей правкой, а не бесконечно.
         conflict = isApiError(cause) && cause.code === 'conflict';
@@ -98,6 +118,18 @@
         saving = false;
       }
     }
+  }
+
+  /** Готовность и итоги считает ядро; набранное на экране при этом не меняется. */
+  function updateComputed({ totals, progress, materials, missing }: LabProject): void {
+    if (project) Object.assign(project, { totals, progress, materials, missing });
+  }
+
+  /** `true` — ядро знает всё, что набрано на экране. */
+  async function settled(): Promise<boolean> {
+    keepName();
+    await flush();
+    return saveError === null;
   }
 
   /** Без названия проект не записать, и вместе с ним застряли бы остальные правки. */
@@ -133,23 +165,66 @@
     project = found;
   }
 
-  // Правка с другого устройства видна сразу, если здесь нечего терять.
+  let asked = 0;
+
+  /**
+   * Правка с другого устройства видна сразу, если здесь нечего терять.
+   * Привязка печати время правки не меняет, поэтому расчёты берутся всегда.
+   */
+  async function refresh(): Promise<void> {
+    if (!project || saving) return;
+    const [mine, before] = [++asked, base];
+    const all = await getProjects().catch(() => null);
+    const found = all?.find((item) => item.id === id);
+    // Пока ждали, проект записали: этот ответ старше экрана.
+    if (!found || mine !== asked || saving || base !== before) return;
+    if (found.updated_at !== base && text === stored) show(found);
+    else updateComputed(found);
+  }
+
   $effect(() => {
-    if (revision('lab') === 0) return;
-    untrack(() => {
-      void loadNotes();
-      if (!project || saving) return;
-      void getProjects().then((all) => {
-        const found = all.find((item) => item.id === id);
-        if (found && found.updated_at !== base && !saving && text === stored) show(found);
-      }, () => {});
-    });
+    if (revision('lab') + revision('history') > 0) untrack(() => void refresh());
+  });
+
+  $effect(() => {
+    if (revision('lab') > 0) untrack(() => void loadNotes());
+  });
+
+  // Проценты идущей печати отдельным изменением не приходят.
+  $effect(() => {
+    if (!printing) return;
+    const timer = setInterval(() => void refresh(), 30_000);
+    return () => clearInterval(timer);
   });
 
   const loadFiles = () =>
     run(async () => {
       view = await getProjectFiles(id);
+      folder = project?.details.folder ?? '';
     });
+
+  async function copy(): Promise<void> {
+    if (copying) return;
+    copying = true;
+    await run(async () => {
+      if (!(await settled()) || !project) return;
+      const { id: next } = await copyProject(id, t('lab.copy.name', { name: project.name }).slice(0, 120));
+      window.location.hash = labHref(next);
+    });
+    copying = false;
+  }
+
+  function usage({ used_g, seconds, spent }: Usage, partial: boolean): string {
+    return [
+      used_g > 0 || !partial ? weightText(used_g, locale) : t('lab.print.weight.unknown'),
+      timeText(seconds),
+      spent.length > 0
+        ? spent.map((money) => formatMoney(money.amount_minor, money.currency, locale)).join(' + ')
+        : partial && t('lab.results.noPrice'),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
 
   const loadNotes = () =>
     run(async () => {
@@ -177,7 +252,7 @@
     const { steps, wires, parts } = project.details;
     if (section === 'steps') steps.push({ text: '', done: false, image: '' });
     else if (section === 'wires') wires.push({ from: '', to: '', color: '#d92d20', note: '' });
-    else parts.push({ name: '', qty: 1, note: '', have: false });
+    else parts.push({ name: '', qty: 1, note: '', have: false, have_qty: 0, url: '' });
     const panel = (event.currentTarget as HTMLElement).closest('.lab-panel');
     requestAnimationFrame(() => panel?.querySelector<HTMLElement>('.rows > :last-child [data-first]')?.focus());
   }
@@ -296,6 +371,16 @@
       </div>
     </header>
 
+    {#if finished}
+      <div class="lab-panel lab-row" role="status">
+        <span class="grow">{t(steps.length > 0 ? 'lab.finished' : 'lab.finished.noSteps')}</span>
+        <Button onclick={() => project && (project.status = 'done')}>{t('lab.finished.accept')}</Button>
+      </div>
+    {/if}
+
+    <PrintInbox projects={[project]} projectId={id} />
+    <PrintPlan projectId={id} {folder} bind:plan={project.plan} computed={project} {spools} flush={settled} />
+
     <div class="layout">
       <div class="main">
       <section class="lab-panel" aria-labelledby="lab-assembly">
@@ -389,18 +474,58 @@
           <div class="lab-panel__head">
             <h2 id="lab-parts">{t('lab.parts')}</h2>
             {#if parts.length > 0}
-              <span class="lab-hint">{t('lab.done', { done: parts.filter((part) => part.have).length, total: parts.length })}</span>
+              <span class="lab-hint">{t('lab.done', { done: parts.filter((part) => lacking(part, sets) === 0).length, total: parts.length })}</span>
             {/if}
           </div>
           {#if parts.length === 0}<p class="lab-hint">{t('lab.parts.empty')}</p>{/if}
           <div class="rows">
             {#each project.details.parts as part, index (index)}
-              <div class="part" class:done={part.have}>
-                <input type="checkbox" bind:checked={part.have} title={t('lab.parts.have')} aria-label={`${t('lab.parts.have')}: ${part.name}`} />
+              {@const complete = lacking(part, sets) === 0}
+              <div class="part" class:done={complete}>
+                <label class="lab-check" title={t('lab.parts.have')}>
+                  <input
+                    type="checkbox"
+                    checked={complete}
+                    aria-label={`${t('lab.parts.have')}: ${part.name}`}
+                    onchange={(event) => (part.have_qty = event.currentTarget.checked ? needed(part, sets) : 0)}
+                  />
+                </label>
                 <input class="lab-input lab-input--quiet" data-first bind:value={part.name} maxlength="200" placeholder={t('lab.parts.name')} aria-label={t('lab.parts.name')} />
-                <input class="lab-input lab-input--quiet qty" type="number" min="1" max="9999" bind:value={part.qty} aria-label={t('lab.parts.qty')} />
-                <input class="lab-input lab-input--quiet soft" bind:value={part.note} maxlength="300" placeholder={t('lab.parts.note')} aria-label={t('lab.parts.note')} />
-                <button type="button" class="lab-icon" aria-label={t('lab.remove')} onclick={() => project?.details.parts.splice(index, 1)}><Icon name="close" size={15} /></button>
+                <button type="button" class="lab-icon" aria-label={`${t('lab.remove')}: ${part.name}`} onclick={() => project?.details.parts.splice(index, 1)}><Icon name="close" size={15} /></button>
+                <div class="part__more">
+                  <label class="lab-count"
+                    >{t('lab.parts.owned')}<input
+                      class="lab-input"
+                      type="number"
+                      min="0"
+                      inputmode="numeric"
+                      value={owned(part, sets)}
+                      onchange={(event) => {
+                        part.have_qty = whole(event.currentTarget.value, 0, MAX_OWNED);
+                        event.currentTarget.value = String(part.have_qty);
+                      }}
+                    /></label
+                  >
+                  <label class="lab-count"
+                    >{t('lab.parts.of')}<input class="lab-input" type="number" min="1" max="9999" inputmode="numeric" bind:value={part.qty} aria-label={t('lab.parts.qty')} />{sets > 1
+                      ? `× ${sets} = ${needed(part, sets)}`
+                      : ''}</label
+                  >
+                  <input class="lab-input lab-input--quiet soft" bind:value={part.note} maxlength="300" placeholder={t('lab.parts.note')} aria-label={t('lab.parts.note')} />
+                  <input
+                    class="lab-input lab-input--quiet soft"
+                    type="url"
+                    value={part.url}
+                    maxlength="490"
+                    placeholder={t('lab.parts.url')}
+                    aria-label={t('lab.parts.url')}
+                    onchange={(event) => {
+                      part.url = shopUrl(event.currentTarget.value);
+                      event.currentTarget.value = part.url;
+                    }}
+                  />
+                  {#if part.url}<ShopLink url={part.url} />{/if}
+                </div>
               </div>
             {/each}
           </div>
@@ -410,6 +535,8 @@
       </div>
 
       <aside class="column side">
+        <ProjectPrints projectId={id} plan={project.plan} flush={settled} />
+
         <section class="lab-panel" aria-labelledby="lab-files">
           <div class="lab-panel__head">
             <h2 id="lab-files">{t('lab.files')}</h2>
@@ -463,9 +590,7 @@
             </div>
           {/each}
           {#if project.spool_ids.length > 0}
-            <p class="lab-hint" title={t('lab.totals.hint')}>
-              {t('lab.totals', { used: formatNumber(project.totals.used_g, locale), remaining: formatNumber(project.totals.remaining_g, locale) })}{#each project.totals.spent as money (money.currency)}{` · ${formatMoney(money.amount_minor, money.currency, locale)}`}{/each}
-            </p>
+            <p class="lab-hint">{t('lab.materials.left', { weight: weightText(project.totals.remaining_g, locale) })}</p>
           {:else}
             <p class="lab-hint">{t('lab.materials.empty')}</p>
           {/if}
@@ -484,7 +609,27 @@
           </select>
         </section>
 
-        <div><Button onclick={() => (removing = true)}>{t('lab.remove')}</Button></div>
+        <section class="lab-panel" aria-labelledby="lab-results">
+          <div class="lab-panel__head"><h2 id="lab-results">{t('lab.results')}</h2></div>
+          {#if project.totals.prints === 0}
+            <p class="lab-hint">{t('lab.results.empty')}</p>
+          {:else}
+            <dl>
+              <div><dt>{t('lab.results.prints')}</dt><dd>{formatNumber(project.totals.prints, locale)}</dd></div>
+              <div><dt>{t('lab.results.total')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals, project.totals.partial)}</dd></div>
+              {#if project.totals.waste.used_g > 0 || project.totals.waste.seconds > 0}
+                <div><dt>{t('lab.results.waste')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals.waste, project.totals.partial)}</dd></div>
+              {/if}
+            </dl>
+            {#if project.totals.partial}<p class="lab-hint">{t('lab.results.partial')}</p>{/if}
+            {#if project.totals.estimated}<p class="lab-hint">{t('lab.results.estimated')}</p>{/if}
+          {/if}
+        </section>
+
+        <div class="lab-row">
+          <Button disabled={copying} title={t('lab.copy.hint')} onclick={() => void copy()}>{t('lab.copy')}</Button>
+          <Button onclick={() => (removing = true)}>{t('lab.remove')}</Button>
+        </div>
       </aside>
     </div>
   {/if}
@@ -776,19 +921,14 @@
     padding: 5px 0 7px;
   }
 
-  /* Крестик, галочка и количество — по центру всей записи, а не первой строки. */
-  .wire > .lab-icon,
-  .part > :is(.lab-icon, [type='checkbox'], .qty) {
+  /* Крестик — по центру всей записи, а не первой строки. */
+  .wire > .lab-icon {
     grid-row: 1 / 3;
-  }
-
-  .wire > .lab-icon,
-  .part > .lab-icon {
     grid-column: 4;
   }
 
   .wire :not(.soft).lab-input,
-  .part :not(.soft).lab-input {
+  .part > .lab-input {
     padding-block: 4px;
   }
 
@@ -804,18 +944,49 @@
   }
 
   .part {
-    grid-template-columns: auto minmax(0, 1fr) 68px auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .part .soft {
-    grid-row: 2;
-    grid-column: 2;
-    padding-block: 3px;
+  .part > .lab-check {
+    justify-content: center;
+    min-width: 30px;
+  }
+
+  .part__more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    grid-column: 2 / 4;
+    gap: 4px 12px;
+    padding-left: 10px;
+  }
+
+  .part__more .soft {
+    flex: 1 1 140px;
+    width: auto;
+    padding: 3px 0;
     font-size: 13px;
   }
 
-  .qty {
-    text-align: right;
+  .grow {
+    flex: 1 1 220px;
+    font-size: 15px;
+  }
+
+  dl {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 var(--pp-space-3);
+    font-size: 14px;
+  }
+
+  dt {
+    color: var(--pp-ink-muted);
+    font-size: 13px;
+  }
+
+  dd {
+    margin: 0;
     font-variant-numeric: tabular-nums;
   }
 

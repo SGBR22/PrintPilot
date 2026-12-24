@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LabProject, ProjectFile } from '$lib/api/client';
 
 import { compare, contours, emptyDetails, guessRoles, quickNote, toInput } from './model';
+import { emptyPlan } from './plan';
 
 const image = (path: string): ProjectFile => ({ path, kind: 'image', size: 1 });
 
@@ -41,12 +42,26 @@ describe('lab model', () => {
       totals: {},
       name: 'Лампа',
       due_date: '',
-      details: { ...emptyDetails(), parts: [{ name: 'Винт', qty: null, note: '', have: false }] },
+      plan: { sets: null, items: [], plates: [] },
+      details: { ...emptyDetails(), parts: [{ name: 'Винт', qty: null, note: '', have: false, have_qty: 0, url: '' }] },
     } as unknown as LabProject;
     const input = toInput(project);
     expect(input).not.toHaveProperty('id');
     expect(input.due_date).toBeNull();
     expect(input.details?.parts[0]?.qty).toBe(1);
+    expect(input.plan?.sets).toBe(1);
+    // Повторная очистка ничего не меняет: иначе проект сохранялся бы по кругу.
+    expect(toInput({ ...project, ...input } as LabProject)).toEqual(input);
+  });
+
+  it('keeps the owned quantity when more is needed', () => {
+    const part = { name: 'Винт', qty: 5, note: '', have: true, have_qty: 5, url: '' };
+    const parts = (sets: number, qty = 5) =>
+      toInput({ plan: { ...emptyPlan(), sets }, details: { ...emptyDetails(), parts: [{ ...part, qty }] } } as unknown as LabProject)
+        .details?.parts[0];
+    expect(parts(1)).toMatchObject({ have: true, have_qty: 5 });
+    expect(parts(2)).toMatchObject({ have: false, have_qty: 5 });
+    expect(parts(1, 3)).toMatchObject({ have: true, have_qty: 5 });
   });
 
   it('draws a different cover for every project', () => {

@@ -215,8 +215,71 @@ textarea.lab-input {
 }
 
 .lab-error {
-  color: var(--pp-danger-ink);
+  color: var(--pp-danger);
   font-size: 14px;
+}
+
+.lab-warn {
+  color: var(--pp-warning);
+}
+
+.lab-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--pp-accent);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+/* Галочка нажимается вместе с подписью. */
+.lab-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.lab-check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Короткое число с подписью рядом. */
+.lab-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pp-ink-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lab-count .lab-input {
+  width: 72px;
+  padding-block: 4px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--pp-line);
+}
+
+.lab-bar i {
+  display: block;
+  height: 100%;
+  background: var(--pp-accent);
+  transform: scaleX(var(--share));
+  transform-origin: left;
+  transition: transform 600ms var(--pp-ease);
 }
 
 .lab-swatch {

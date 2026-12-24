@@ -215,6 +215,42 @@ pub(crate) fn passive_port(text: &str) -> Option<u16> {
 /// План, время и картинка пластины из файла задания.
 pub(crate) fn details(file: impl Read + Seek, plate: Option<u32>) -> Option<SliceDetails> {
     let mut archive = zip::ZipArchive::new(file).ok()?;
+    let (found, seconds, plan) = parse_slice_info(&slice_info(&mut archive)?, plate)?;
+    let preview = plate_png(&mut archive, found.or(plate).unwrap_or(1));
+    Some(SliceDetails {
+        plan,
+        seconds,
+        preview,
+    })
+}
+
+/// Все пластины нарезанного файла; у ненарезанного список пуст.
+pub(crate) fn plates(file: impl Read + Seek) -> Option<Vec<Plate>> {
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let mut plates = slice_info(&mut archive)
+        .and_then(|config| parse_plates(&config))
+        .unwrap_or_default();
+    plates.retain(|(.., filaments)| !filaments.is_empty());
+    Some(plates)
+}
+
+/// Картинка пластины из файла задания.
+pub(crate) fn plate_preview(file: impl Read + Seek, plate: u32) -> Option<Vec<u8>> {
+    plate_png(&mut zip::ZipArchive::new(file).ok()?, plate)
+}
+
+fn plate_png<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, plate: u32) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    archive
+        .by_name(&format!("Metadata/plate_{plate}.png"))
+        .ok()?
+        .take(MAX_PREVIEW_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    is_preview(&bytes).then_some(bytes)
+}
+
+fn slice_info<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Option<String> {
     let mut text = String::new();
     archive
         .by_name("Metadata/slice_info.config")
@@ -222,21 +258,7 @@ pub(crate) fn details(file: impl Read + Seek, plate: Option<u32>) -> Option<Slic
         .take(MAX_CONFIG_BYTES)
         .read_to_string(&mut text)
         .ok()?;
-    let (found, seconds, plan) = parse_slice_info(&text, plate)?;
-    let name = format!("Metadata/plate_{}.png", found.or(plate).unwrap_or(1));
-    let preview = archive.by_name(&name).ok().and_then(|entry| {
-        let mut bytes = Vec::new();
-        entry
-            .take(MAX_PREVIEW_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        is_preview(&bytes).then_some(bytes)
-    });
-    Some(SliceDetails {
-        plan,
-        seconds,
-        preview,
-    })
+    Some(text)
 }
 
 /// PNG разумного размера: файл пришёл извне, а показывать его будет интерфейс.
@@ -253,11 +275,23 @@ pub(crate) fn is_preview(bytes: &[u8]) -> bool {
 }
 
 /// Пластина: номер, время печати в секундах, филаменты.
-type Plate = (Option<u32>, Option<i64>, Vec<PlanFilament>);
+pub(crate) type Plate = (Option<u32>, Option<i64>, Vec<PlanFilament>);
 
 /// Нужная пластина. Если пластин несколько, а номер неизвестен,
 /// ответа нет: чужой расход хуже отсутствующего.
 fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Plate> {
+    let mut plates = parse_plates(config)?;
+    let found = match plate {
+        Some(plate) if plates.len() > 1 => {
+            plates.into_iter().find(|(index, ..)| *index == Some(plate))
+        }
+        _ if plates.len() == 1 => plates.pop(),
+        _ => None,
+    };
+    found.filter(|(.., filaments)| !filaments.is_empty())
+}
+
+fn parse_plates(config: &str) -> Option<Vec<Plate>> {
     use quick_xml::events::{BytesStart, Event};
 
     let attribute = |tag: &BytesStart<'_>, name: &str| -> Option<String> {
@@ -313,14 +347,7 @@ fn parse_slice_info(config: &str, plate: Option<u32>) -> Option<Plate> {
             _ => {}
         }
     }
-    let found = match plate {
-        Some(plate) if plates.len() > 1 => {
-            plates.into_iter().find(|(index, ..)| *index == Some(plate))
-        }
-        _ if plates.len() == 1 => plates.pop(),
-        _ => None,
-    };
-    found.filter(|(.., filaments)| !filaments.is_empty())
+    Some(plates)
 }
 
 #[cfg(test)]

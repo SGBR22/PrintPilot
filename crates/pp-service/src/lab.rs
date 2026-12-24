@@ -1,13 +1,12 @@
 //! Сценарии лаборатории: проекты, заметки, эксперименты и поиск по ним.
 //!
-//! Итоги проекта считаются по привязанным катушкам склада: сколько пластика
-//! с них ушло и сколько это стоило. Часы печати появятся вместе с историей
-//! печати (#67).
+//! Готовность и итоги проекта считает [`crate::lab_prints`] по его печатям.
 
 use std::collections::BTreeMap;
 
+use pp_domain::DomainError;
 use pp_domain::lab::{Note, NoteInput, NoteKind, Project, ProjectInput};
-use pp_domain::{Currency, DomainError, Money, Spool};
+use pp_domain::lab_plan::{MaterialCheck, MissingPart, Progress, ProjectTotals};
 use pp_store::{lab, printers, spools};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -15,25 +14,20 @@ use sqlx::SqlitePool;
 use crate::error::ServiceError;
 use crate::lab_files::{self, FolderView};
 
-/// Итоги проекта по привязанным катушкам.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct ProjectTotals {
-    /// Сколько пластика ушло с катушек проекта, г.
-    pub used_g: i64,
-    /// Сколько осталось на них, г.
-    pub remaining_g: i64,
-    /// Стоимость ушедшего пластика по валютам.
-    pub spent: Vec<Money>,
-}
-
-/// Проект с итогами.
+/// Проект с готовностью и итогами.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectView {
     /// Поля проекта как есть.
     #[serde(flatten)]
     pub project: Project,
-    /// Итоги по катушкам.
+    /// Итоги по печатям проекта.
     pub totals: ProjectTotals,
+    /// Что напечатано и что осталось.
+    pub progress: Progress,
+    /// Хватает ли пластика.
+    pub materials: Vec<MaterialCheck>,
+    /// Чего докупить.
+    pub missing: Vec<MissingPart>,
 }
 
 /// Отбор заметок.
@@ -59,9 +53,9 @@ pub struct LabFound {
 /// Сервис лаборатории.
 #[derive(Debug, Clone)]
 pub struct LabService {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
     /// Правки идут по одной: иначе две проверки версии прошли бы одновременно.
-    writing: std::sync::Arc<tokio::sync::Mutex<()>>,
+    pub(crate) writing: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Ограничения правки проекта.
@@ -73,7 +67,7 @@ pub struct EditGuard<'a> {
     pub keep_folder: bool,
 }
 
-fn same_version(base: Option<&str>, current: &str) -> Result<(), DomainError> {
+pub(crate) fn same_version(base: Option<&str>, current: &str) -> Result<(), DomainError> {
     if base.is_some_and(|base| base != current) {
         return Err(DomainError::Conflict);
     }
@@ -88,16 +82,6 @@ impl LabService {
             pool,
             writing: std::sync::Arc::default(),
         }
-    }
-
-    /// Все проекты с итогами.
-    pub async fn projects(&self) -> Result<Vec<ProjectView>, ServiceError> {
-        let stock = spools::list(&self.pool).await?;
-        Ok(lab::projects(&self.pool)
-            .await?
-            .into_iter()
-            .map(|project| view(project, &stock))
-            .collect())
     }
 
     /// Новый проект.
@@ -147,6 +131,8 @@ impl LabService {
             .into());
         }
         lab::save_project(&self.pool, &current.replace(input)?).await?;
+        // Проект могли перевести «В работу»: его печати уже ждут.
+        crate::lab_prints::link_soft(&self.pool).await;
         self.project(id).await
     }
 
@@ -182,7 +168,7 @@ impl LabService {
     }
 
     /// Работа с диском — вне асинхронных потоков: сетевая папка может отвечать долго.
-    async fn on_disk<T: Send + 'static>(
+    pub(crate) async fn on_disk<T: Send + 'static>(
         &self,
         id: &str,
         work: impl FnOnce(String) -> Result<T, ServiceError> + Send + 'static,
@@ -197,7 +183,7 @@ impl LabService {
             .map_err(|error| ServiceError::Export(std::io::Error::other(error)))?
     }
 
-    async fn project(&self, id: &str) -> Result<ProjectView, ServiceError> {
+    pub(crate) async fn project(&self, id: &str) -> Result<ProjectView, ServiceError> {
         self.projects()
             .await?
             .into_iter()
@@ -316,7 +302,7 @@ impl LabService {
     }
 }
 
-fn not_found(id: &str) -> DomainError {
+pub(crate) fn not_found(id: &str) -> DomainError {
     DomainError::LabNotFound { id: id.to_owned() }
 }
 
@@ -412,35 +398,6 @@ fn rank<T>(items: Vec<T>, words: &[String], text: impl Fn(&T) -> String) -> Vec<
         .collect();
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     scored.into_iter().map(|(_, item)| item).collect()
-}
-
-fn view(project: Project, stock: &[Spool]) -> ProjectView {
-    let mut totals = ProjectTotals::default();
-    let mut spent: BTreeMap<&'static str, (Currency, i64)> = BTreeMap::new();
-    for spool in stock
-        .iter()
-        .filter(|spool| project.spool_ids.contains(&spool.id))
-    {
-        let used = (spool.nominal_weight_g - spool.remaining_weight_g).max(0);
-        totals.used_g += used;
-        totals.remaining_g += spool.remaining_weight_g;
-        if let Some(cost) = spool.purchase_cost
-            && spool.nominal_weight_g > 0
-        {
-            let entry = spent
-                .entry(cost.currency.as_str())
-                .or_insert((cost.currency, 0));
-            entry.1 += cost.amount_minor * used / spool.nominal_weight_g;
-        }
-    }
-    totals.spent = spent
-        .into_values()
-        .map(|(currency, amount_minor)| Money {
-            amount_minor,
-            currency,
-        })
-        .collect();
-    ProjectView { project, totals }
 }
 
 #[cfg(test)]

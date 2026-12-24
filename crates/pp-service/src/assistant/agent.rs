@@ -186,6 +186,11 @@ fn read_tools() -> Value {
             }}
         }},
         {"type": "function", "function": {
+            "name": "get_shopping_list",
+            "description": "Что докупить для проектов «В работе»: деталь, сколько не хватает и для каких проектов.",
+            "parameters": {"type": "object", "properties": {}}
+        }},
+        {"type": "function", "function": {
             "name": "remember",
             "description": "Запомнить надолго короткий факт о пользователе или мастерской: предпочтение, название, исправление. Одна мысль, до 300 символов.",
             "parameters": {"type": "object", "properties": {
@@ -679,7 +684,13 @@ async fn run_tool(
                         "due_date": project.due_date,
                         "description": clip(&project.description, 300),
                         "tags": project.tags,
-                        "used_g": view.totals.used_g,
+                        "used_g": view.totals.all.used_g,
+                        "spent": view.totals.all.spent,
+                        "wasted_g": view.totals.waste.used_g,
+                        "prints_left": view.progress.prints_left,
+                        "seconds_left": view.progress.seconds_left,
+                        "filament_needed": view.materials,
+                        "to_buy": view.missing,
                     })
                 })
                 .collect();
@@ -699,6 +710,10 @@ async fn run_tool(
                 })
                 .collect();
             Ok(json!({"projects": projects, "notes": notes}))
+        }
+        "get_shopping_list" => {
+            let items = context.lab.shopping().await.map_err(failed)?;
+            Ok(json!({"items": items}))
         }
         "remember" => {
             let text = super::memory::normalize(args["text"].as_str().unwrap_or_default())
