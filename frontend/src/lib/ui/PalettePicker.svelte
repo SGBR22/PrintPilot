@@ -134,7 +134,9 @@
   }
 
   function hint(toggle: EffectToggle): string {
-    return t((toggle === 'cursor' ? `effects.cursor.${current}` : `effects.${toggle}.hint`) as TranslationKey);
+    // У спокойных тем движение и рука — это подпись темы, у каждой она своя.
+    const own = toggle === 'cursor' || (toggle === 'motion' && STILL_PALETTES.includes(current));
+    return t((own ? `effects.${toggle}.${current}` : `effects.${toggle}.hint`) as TranslationKey);
   }
 </script>
 

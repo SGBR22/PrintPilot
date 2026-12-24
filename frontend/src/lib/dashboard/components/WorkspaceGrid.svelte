@@ -26,6 +26,7 @@
   } from '$lib/dashboard/grid';
   import type { KindLimitsMap } from '$lib/dashboard/layout';
   import { definitionFor } from '$lib/dashboard/registry';
+  import { isSearched, markSearched } from '$lib/dashboard/search';
   import { t } from '$lib/i18n';
 
   import WidgetFrame from './WidgetFrame.svelte';
@@ -61,6 +62,7 @@
     ghost: GridRect;
   }
 
+  const searched = isSearched();
   let board = $state<HTMLElement | null>(null);
   let metrics = $state({ cell: CELL_WIDTH, row: ROW_HEIGHT, gap: 12 });
   let columns = $state(12);
@@ -101,6 +103,7 @@
     return () => {
       observer.disconnect();
       stopListening();
+      if (document.documentElement.dataset.palette === 'hideout') markSearched();
     };
   });
 
@@ -250,7 +253,7 @@
   <p class="pp-board__hint" role="status">{t('dashboard.editNarrow')}</p>
 {/if}
 
-<div class="pp-board" class:is-editing={editing && !narrow} bind:this={board} style={boardStyle}>
+<div class="pp-board" class:is-editing={editing && !narrow} class:is-searched={searched} bind:this={board} style={boardStyle}>
   {#if editing && !narrow}
     <div class="pp-board__guide" aria-hidden="true"></div>
   {/if}

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { PALETTES } from '$lib/api/types';
 
-import { TOGGLES, defaultEffects, resolveEffects, supports, withEffect } from './effects';
+import { t, type TranslationKey } from '$lib/i18n';
+
+import { STILL_PALETTES, TOGGLES, defaultEffects, resolveEffects, supports, withEffect } from './effects';
 import { isSlow } from './lite.svelte';
+import { SIGNATURES } from './signature';
 
 describe('эффекты темы', () => {
   it('хранит только отличия от задуманного', () => {
@@ -35,5 +38,17 @@ describe('просадка кадров', () => {
     expect(isSlow(8, 5.6)).toBe(false);
     expect(isSlow(16.7, 5.6)).toBe(true);
     expect(isSlow(33, 33)).toBe(true);
+  });
+});
+
+describe('подписи тем', () => {
+  it('у каждой спокойной темы своё поведение и свои описания', () => {
+    const shaders = STILL_PALETTES.map((palette) => SIGNATURES[palette]?.frag);
+    expect(shaders.every(Boolean)).toBe(true);
+    expect(new Set(shaders).size).toBe(STILL_PALETTES.length);
+    for (const kind of ['motion', 'cursor']) {
+      const hints = STILL_PALETTES.map((palette) => t(`effects.${kind}.${palette}` as TranslationKey));
+      expect(new Set(hints).size).toBe(STILL_PALETTES.length);
+    }
   });
 });

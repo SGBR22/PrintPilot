@@ -73,7 +73,7 @@
 {:else if CINEMA_PALETTES.includes(palette)}
   <CinemaStage {palette} dark={themeState.resolved === 'dark'} {fx} lite={liteState.on} />
 {:else if fx.scene}
-  <SceneStage {palette} mode={themeState.resolved} {motion} cursor={fx.cursor && !liteState.on} />
+  <SceneStage {palette} mode={themeState.resolved} {fx} lite={liteState.on} />
 {/if}
 {#if fx.scene}<div class="pp-scene-dim" aria-hidden="true"></div>{/if}
 

@@ -89,7 +89,7 @@
   animation: none;
 }
 
-[data-palette='hideout'] .pp-board__cell:not(.is-dragging)::after {
+[data-palette='hideout'] .pp-board:not(.is-searched) .pp-board__cell:not(.is-dragging)::after {
   content: '';
   position: absolute;
   inset: 0;
