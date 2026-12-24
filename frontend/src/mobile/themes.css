@@ -1,0 +1,195 @@
+/*
+ * Темы телефона. Отдельный набор, на компьютере их нет: «Слои», «Смола» и
+ * «Титан». Контраст проверяет mobile.test.ts.
+ */
+[data-palette='layers'] {
+  color-scheme: light;
+  --pp-bg: #efe6da;
+  --pp-surface: #fffaf2;
+  --pp-surface-2: #e8dccb;
+  --pp-surface-inverse: #2a1c14;
+  --pp-ink: #2a1c14;
+  --pp-ink-soft: #513f33;
+  --pp-ink-muted: #665345;
+  --pp-ink-inverse: #efe6da;
+  --pp-line: rgb(42 28 20 / 0.12);
+  --pp-line-strong: rgb(42 28 20 / 0.26);
+  --pp-accent: #a8440f;
+  --pp-accent-soft: rgb(168 68 15 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a51f36;
+  --pp-danger-soft: rgb(165 31 54 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2c6a40;
+  --pp-warning: #80530a;
+  --pp-data-1: #a8440f;
+  --pp-data-2: #587327;
+  --pp-data-3: #2c5f93;
+  --pp-data-4: #a06a0c;
+  --pp-data-5: #8b3b45;
+  --pp-font-ui: 'Manrope Variable', system-ui, sans-serif;
+  --pp-font-display: 'Manrope Variable', system-ui, sans-serif;
+  --pp-kicker-style: normal;
+  --pp-title-weight: 640;
+  --pp-title-tracking: -0.035em;
+  --pp-radius: 16px;
+  --pp-radius-lg: 24px;
+}
+
+[data-palette='layers'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #130b07;
+  --pp-surface: #21150f;
+  --pp-surface-2: #33231a;
+  --pp-surface-inverse: #f8ebdf;
+  --pp-ink: #f8ebdf;
+  --pp-ink-soft: #dbc8b8;
+  --pp-ink-muted: #b39d8c;
+  --pp-ink-inverse: #130b07;
+  --pp-line: rgb(248 235 223 / 0.1);
+  --pp-line-strong: rgb(248 235 223 / 0.24);
+  --pp-accent: #ff9152;
+  --pp-accent-soft: rgb(255 145 82 / 0.18);
+  --pp-accent-ink: #200f05;
+  --pp-danger: #ff8d95;
+  --pp-danger-soft: rgb(255 141 149 / 0.14);
+  --pp-danger-ink: #26090c;
+  --pp-success: #90d39b;
+  --pp-warning: #f2c15f;
+  --pp-data-1: #ff9152;
+  --pp-data-2: #b0c96a;
+  --pp-data-3: #86b6e8;
+  --pp-data-4: #f2c15f;
+  --pp-data-5: #e8a0a0;
+}
+
+[data-palette='resin'] {
+  color-scheme: light;
+  --pp-bg: #dfeeea;
+  --pp-surface: #f9fefc;
+  --pp-surface-2: #cfe3de;
+  --pp-surface-inverse: #0c2624;
+  --pp-ink: #0c2624;
+  --pp-ink-soft: #2d4a47;
+  --pp-ink-muted: #48625e;
+  --pp-ink-inverse: #dfeeea;
+  --pp-line: rgb(12 38 36 / 0.12);
+  --pp-line-strong: rgb(12 38 36 / 0.28);
+  --pp-accent: #006b62;
+  --pp-accent-soft: rgb(0 107 98 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a8263b;
+  --pp-danger-soft: rgb(168 38 59 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #1d6b3a;
+  --pp-warning: #7c5600;
+  --pp-data-1: #006b62;
+  --pp-data-2: #3f7a1e;
+  --pp-data-3: #215f9c;
+  --pp-data-4: #956400;
+  --pp-data-5: #9a4030;
+  --pp-font-ui: 'Inter Variable', system-ui, sans-serif;
+  --pp-font-display: 'Raleway Variable', 'Inter Variable', system-ui, sans-serif;
+  --pp-kicker-style: normal;
+  --pp-title-weight: 380;
+  --pp-title-tracking: -0.02em;
+  --pp-radius: 22px;
+  --pp-radius-lg: 32px;
+}
+
+[data-palette='resin'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #020f10;
+  --pp-surface: #071d1e;
+  --pp-surface-2: #113132;
+  --pp-surface-inverse: #e2f7f2;
+  --pp-ink: #e2f7f2;
+  --pp-ink-soft: #b7d5cf;
+  --pp-ink-muted: #8bb0aa;
+  --pp-ink-inverse: #020f10;
+  --pp-line: rgb(226 247 242 / 0.1);
+  --pp-line-strong: rgb(226 247 242 / 0.24);
+  --pp-accent: #4fe0c8;
+  --pp-accent-soft: rgb(79 224 200 / 0.16);
+  --pp-accent-ink: #00201c;
+  --pp-danger: #ff919b;
+  --pp-danger-soft: rgb(255 145 155 / 0.14);
+  --pp-danger-ink: #26090c;
+  --pp-success: #8edc92;
+  --pp-warning: #f0c766;
+  --pp-data-1: #4fe0c8;
+  --pp-data-2: #b3dc6a;
+  --pp-data-3: #7fbdf5;
+  --pp-data-4: #f0c766;
+  --pp-data-5: #f5a58d;
+}
+
+[data-palette='titan'] {
+  color-scheme: light;
+  --pp-bg: #dfe2e5;
+  --pp-surface: #f8f9fa;
+  --pp-surface-2: #cfd4d9;
+  --pp-surface-inverse: #171b20;
+  --pp-ink: #171b20;
+  --pp-ink-soft: #39414a;
+  --pp-ink-muted: #4f5963;
+  --pp-ink-inverse: #dfe2e5;
+  --pp-line: rgb(23 27 32 / 0.14);
+  --pp-line-strong: rgb(23 27 32 / 0.32);
+  --pp-accent: #1b5a96;
+  --pp-accent-soft: rgb(27 90 150 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a4212b;
+  --pp-danger-soft: rgb(164 33 43 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #28683c;
+  --pp-warning: #7c5406;
+  --pp-data-1: #1b5a96;
+  --pp-data-2: #94620d;
+  --pp-data-3: #27737a;
+  --pp-data-4: #a04a22;
+  --pp-data-5: #5b6470;
+  --pp-font-ui: 'Inter Variable', system-ui, sans-serif;
+  --pp-font-display: 'Jura Variable', 'Inter Variable', system-ui, sans-serif;
+  --pp-kicker-style: normal;
+  --pp-title-weight: 500;
+  --pp-title-tracking: -0.01em;
+  --pp-radius-sm: 6px;
+  --pp-radius: 10px;
+  --pp-radius-lg: 14px;
+  --pp-radius-control: 10px;
+}
+
+[data-palette='titan'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #0b0d10;
+  --pp-surface: #16191d;
+  --pp-surface-2: #262b31;
+  --pp-surface-inverse: #eceff2;
+  --pp-ink: #eceff2;
+  --pp-ink-soft: #c6ccd3;
+  --pp-ink-muted: #9da6b0;
+  --pp-ink-inverse: #0b0d10;
+  --pp-line: rgb(236 239 242 / 0.11);
+  --pp-line-strong: rgb(236 239 242 / 0.26);
+  --pp-accent: #e6b45c;
+  --pp-accent-soft: rgb(230 180 92 / 0.16);
+  --pp-accent-ink: #1d1402;
+  --pp-danger: #ff8f8c;
+  --pp-danger-soft: rgb(255 143 140 / 0.14);
+  --pp-danger-ink: #270a09;
+  --pp-success: #8ccf9a;
+  --pp-warning: #f0c35c;
+  --pp-data-1: #e6b45c;
+  --pp-data-2: #6fb0ee;
+  --pp-data-3: #66c3c4;
+  --pp-data-4: #e78c60;
+  --pp-data-5: #aeb8c3;
+}
+
+:is([data-palette='layers'], [data-palette='resin'], [data-palette='titan']) {
+  --pp-success-soft: color-mix(in srgb, var(--pp-success) 14%, transparent);
+  --pp-warning-soft: color-mix(in srgb, var(--pp-warning) 14%, transparent);
+  --pp-shadow: 0 14px 34px -20px rgb(0 0 0 / 0.55);
+  --pp-card-border: 1px solid var(--pp-line);
+}
