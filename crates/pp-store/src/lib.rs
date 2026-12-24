@@ -21,11 +21,10 @@ pub mod ams_slots;
 
 pub use error::StoreError;
 pub use events::{AppEvent, SpoolUsage};
-pub use pool::{MigrationReport, applied_migrations, connect, journal_mode, migrate};
+pub use pool::{
+    MigrationReport, applied_migrations, backup_before_migrate, connect, journal_mode, migrate,
+};
 pub use spools::SpoolTotals;
-
-/// Каталог миграций, встроенный в бинарь на этапе компиляции.
-pub const MIGRATIONS_DIR: &str = "migrations";
 
 /// Репозиторий принтеров.
 pub mod printers;

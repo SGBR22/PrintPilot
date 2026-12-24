@@ -273,11 +273,6 @@ export const CELL_MAX_WIDTH = 200;
 /** Строка растёт вслед за колонкой, но слабее: иначе карточки пустеют по высоте. */
 const ROW_MAX_GROWTH = 1.15;
 
-/** Сколько колонок фиксированной ширины помещается в доступную ширину. */
-export function columnsForWidth(width: number, gap: number, maxColumns = GRID_COLUMNS): number {
-  return gridMetrics(width, gap, maxColumns).columns;
-}
-
 /** Колонки и ширина ячейки для доступной ширины. */
 export function gridMetrics(
   width: number,

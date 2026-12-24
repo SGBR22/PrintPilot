@@ -272,11 +272,6 @@ export function resetDashboardLayout(): Promise<DashboardView> {
   return request<DashboardView>('/dashboard/layout/reset', { method: 'POST' });
 }
 
-/** Корректное завершение ядра (dev/e2e). */
-export function shutdownCore(): Promise<{ status: string }> {
-  return request<{ status: string }>('/app/shutdown', { method: 'POST' });
-}
-
 export function checkPrinter(input: PrinterInput): Promise<void> {
   return request('/printers/check', { method: 'POST', body: input, timeoutMs: 14_000 });
 }
@@ -301,11 +296,6 @@ export function discoverPrinters(): Promise<DiscoveredPrinter[]> {
 
 export function loginPrinterCloud(input: CloudInput): Promise<CloudResult> {
   return request('/printers/cloud/login', { method: 'POST', body: input, timeoutMs: 14_000 });
-}
-
-/** Один принтер по идентификатору. */
-export function getPrinter(id: string): Promise<PrinterSnapshot> {
-  return request(`/printers/${encodeURIComponent(id)}`);
 }
 
 /** План импорта катушек из AMS принтера. */

@@ -48,8 +48,25 @@ async fn printer() -> Printer {
     }
 }
 
+/// Адрес принтера, который тест может сменить.
+fn fixed(target: Arc<Mutex<Target>>) -> Route {
+    Box::new(move || {
+        let target = target.lock().expect("target").clone();
+        Box::pin(async move { Ok(target) })
+    })
+}
+
 /// Мост на свободных портах и клиент, который верит только его сертификату.
 async fn bridge(printer: &Printer, dir: &Path) -> (Arc<Relay>, [u16; 2], TlsConnector) {
+    let target = Arc::new(Mutex::new((LOCAL, printer.connector.clone())));
+    bridge_to(target, printer, dir).await
+}
+
+async fn bridge_to(
+    target: Arc<Mutex<Target>>,
+    printer: &Printer,
+    dir: &Path,
+) -> (Arc<Relay>, [u16; 2], TlsConnector) {
     let alias = alias(SERIAL);
     let (authority, identity) = issue(&alias).expect("identity");
     let mut roots = rustls::RootCertStore::empty();
@@ -62,10 +79,9 @@ async fn bridge(printer: &Printer, dir: &Path) -> (Arc<Relay>, [u16; 2], TlsConn
         .with_no_client_auth();
     let relay = Arc::new(Relay {
         printer_id: "p1".into(),
-        address: LOCAL,
+        route: fixed(target),
         mqtt_port: printer.mqtt.local_addr().expect("port").port(),
         ftps_port: printer.ftps.local_addr().expect("port").port(),
-        connector: printer.connector.clone(),
         acceptor: identity.acceptor(rustls::ALL_VERSIONS).expect("tls"),
         ftps_acceptor: identity.acceptor(&[&rustls::version::TLS12]).expect("tls"),
         serial: SERIAL.into(),
@@ -334,4 +350,126 @@ fn broken_names_and_packets_are_harmless() {
     for packet in [&[0x30][..], &[0x32, 3, 0, 9, 1], &[0x32, 4, 0, 1, 65, 0]] {
         assert!(publish(packet).is_none(), "{packet:?}");
     }
+}
+
+#[tokio::test]
+async fn next_connection_follows_the_printer_to_a_new_address() {
+    let dir = tempfile::tempdir().expect("dir");
+    let old = printer().await;
+    let mut new = printer().await;
+    let moved = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+    let port = old.mqtt.local_addr().expect("port").port();
+    new.mqtt = TcpListener::bind((moved, port)).await.expect("address");
+    let target = Arc::new(Mutex::new((LOCAL, old.connector.clone())));
+    let (_relay, [mqtt, _], tls) = bridge_to(target.clone(), &old, dir.path()).await;
+
+    let hello = [0x10, 3, 1, 2, 3];
+    let reach = async |printer: &Printer| {
+        let studio = async {
+            let mut client = dial(mqtt, &tls, &alias(SERIAL)).await;
+            client.write_all(&hello).await.expect("send");
+            client
+        };
+        let machine = async {
+            let (socket, _) = printer.mqtt.accept().await.expect("accept");
+            let mut stream = printer.acceptor.accept(socket).await.expect("tls");
+            packet(&mut stream).await.expect("read").expect("packet")
+        };
+        let both = async { tokio::join!(studio, machine) };
+        let (_client, received) = tokio::time::timeout(HANDSHAKE, both)
+            .await
+            .expect("bridge reaches the printer");
+        assert_eq!(received, hello);
+    };
+    reach(&old).await;
+    *target.lock().expect("target") = (moved, new.connector.clone());
+    reach(&new).await;
+}
+
+/// Мост с одним принтером в базе; приём для него был включён в прошлый раз.
+async fn service(dir: &Path) -> (BridgeService, sqlx::SqlitePool) {
+    let pool = pp_store::connect(&dir.join("studio.sqlite3"))
+        .await
+        .expect("connect");
+    pp_store::migrate(&pool).await.expect("migrate");
+    // Klipper не требует хранилища ключей, а мосту он недоступен.
+    let registration = json!({
+        "id": "p1", "name": "P", "serial": "S1", "model": null,
+        "connection": {"type": "local", "address": "127.0.0.1", "protocol": "klipper", "port": 1}
+    });
+    sqlx::query("INSERT INTO printers (id, serial, registration) VALUES ('p1', 'S1', ?1)")
+        .bind(registration.to_string())
+        .execute(&pool)
+        .await
+        .expect("printer");
+    pp_store::meta::put(&pool, META_PRINTER, "p1")
+        .await
+        .expect("meta");
+    let stop = CancellationToken::new();
+    let printers = PrinterService::start(pool.clone(), "test".into(), stop.clone())
+        .await
+        .expect("printers");
+    let history = crate::HistoryService::new(pool.clone());
+    let bridge = BridgeService::new(printers, pool.clone(), &history, dir.join("bridge"), stop);
+    (bridge, pool)
+}
+
+async fn chosen(pool: &sqlx::SqlitePool) -> Option<String> {
+    pp_store::meta::get(pool, META_PRINTER).await.expect("meta")
+}
+
+/// Запускает мост, как при старте программы, и ждёт первой попытки.
+async fn started(bridge: &BridgeService) -> tokio::task::JoinHandle<()> {
+    let task = tokio::spawn({
+        let bridge = bridge.clone();
+        async move { bridge.resume().await }
+    });
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    task
+}
+
+#[tokio::test]
+async fn removed_printer_turns_the_bridge_off_and_frees_the_port() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (bridge, pool) = service(dir.path()).await;
+    let (relay, ..) = self::bridge(&printer().await, dir.path()).await;
+    let socket = TcpListener::bind((LOCAL, 0)).await.expect("port");
+    let port = socket.local_addr().expect("address");
+    let stop = CancellationToken::new();
+    tokio::spawn(serve(socket, Kind::Mqtt, relay, stop.clone()));
+    bridge.live().stop = Some(stop);
+
+    bridge.forget("other").await;
+    assert_eq!(chosen(&pool).await.as_deref(), Some("p1"));
+    bridge.forget("p1").await;
+    assert_eq!(chosen(&pool).await.as_deref(), Some(""));
+    TcpListener::bind(port).await.expect("port is free");
+}
+
+#[tokio::test]
+async fn bridge_does_not_start_for_a_printer_missing_from_the_database() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (bridge, pool) = service(dir.path()).await;
+    sqlx::query("DELETE FROM printers")
+        .execute(&pool)
+        .await
+        .expect("delete");
+    let task = started(&bridge).await;
+    assert_eq!(chosen(&pool).await.as_deref(), Some(""));
+    assert_eq!(bridge.view().await.printer_id, None);
+    bridge.stop.cancel();
+    task.await.expect("stopped");
+}
+
+#[tokio::test]
+async fn unavailable_printer_keeps_the_bridge_on() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (bridge, pool) = service(dir.path()).await;
+    let task = started(&bridge).await;
+    let view = bridge.view().await;
+    assert_eq!(view.printer_id.as_deref(), Some("p1"));
+    assert_eq!(view.error, Some("printer_unavailable"));
+    assert_eq!(chosen(&pool).await.as_deref(), Some("p1"));
+    bridge.stop.cancel();
+    task.await.expect("stopped");
 }

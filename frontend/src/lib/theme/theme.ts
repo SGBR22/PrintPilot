@@ -56,11 +56,6 @@ export function applyThemePreference(
   watchSystemTheme(root);
 }
 
-/** Текущая выбранная настройка. */
-export function currentThemePreference(): ThemePreference {
-  return activePreference;
-}
-
 /** Применяет режим уменьшенной анимации. */
 export function applyReduceMotion(
   reduce: boolean,

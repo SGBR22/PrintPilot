@@ -11,8 +11,8 @@ use std::sync::Arc;
 use pp_domain::printers::AmsState;
 use pp_domain::{
     AmsImportAction, AmsImportDecision, AmsLinkCandidate, AmsSlotState, AmsSpoolLink,
-    AmsTrayImport, DomainError, Spool, check_decision, linked_weight_updates, plan_ams_import,
-    replaced_links,
+    AmsTrayImport, DomainError, Spool, check_decision, grams_from_percent, linked_weight_updates,
+    plan_ams_import, replaced_links,
 };
 use pp_store::{ams_links, ams_slots, spools};
 use serde::Serialize;
@@ -22,6 +22,34 @@ use tracing::info;
 
 use crate::error::ServiceError;
 use crate::spool_service::SpoolView;
+
+/// Расход катушки с прошлого отчёта AMS, граммы.
+///
+/// Считается по падению процента, а не по карточке склада: разница с карточкой
+/// бывает и без печати — после привязки или правки остатка вручную.
+fn spent_grams(
+    spool_id: &str,
+    remaining: i64,
+    links: &[AmsSpoolLink],
+    known: &[AmsSlotState],
+    all_spools: &[Spool],
+) -> i64 {
+    let before = links
+        .iter()
+        .find(|link| link.spool_id == spool_id)
+        .and_then(|link| {
+            known
+                .iter()
+                .find(|state| state.ams_unit == link.ams_unit && state.slot == link.slot)
+        })
+        .and_then(|state| state.percent);
+    let spool = all_spools.iter().find(|spool| spool.id == spool_id);
+    let (Some(before), Some(spool)) = (before, spool) else {
+        return 0;
+    };
+    let dropped = grams_from_percent(spool.nominal_weight_g, before) - remaining;
+    dropped.clamp(0, (spool.remaining_weight_g - remaining).max(0))
+}
 
 /// План импорта из AMS для экрана подтверждения.
 #[derive(Debug, Clone, Serialize)]
@@ -147,13 +175,13 @@ impl AmsSyncService {
 
     /// Сверяет слоты с прошлым отчётом и возвращает привязки, чью катушку заменили.
     async fn track_slots(
-        &self,
         printer_id: &str,
         ams: &AmsState,
         links: &[AmsSpoolLink],
         all_spools: &[Spool],
+        known: &[AmsSlotState],
+        tx: &mut sqlx::SqliteConnection,
     ) -> Result<Vec<AmsSpoolLink>, ServiceError> {
-        let known = ams_slots::list(&self.pool, Some(printer_id)).await?;
         let find = |unit: u8, slot: u8| {
             known
                 .iter()
@@ -163,7 +191,7 @@ impl AmsSyncService {
             if let Some(state) = find(*unit, *slot).filter(|state| state.present) {
                 let mut state = state.clone();
                 state.present = false;
-                ams_slots::save(&self.pool, &state).await?;
+                ams_slots::save(&mut *tx, &state).await?;
             }
         }
         // Слот, которого ещё нет в таблице, сверяется с остатком на складе.
@@ -204,7 +232,7 @@ impl AmsSyncService {
                     now.previous_spool_id = before.previous_spool_id.clone();
                 }
                 if before != Some(&now) {
-                    ams_slots::save(&self.pool, &now).await?;
+                    ams_slots::save(&mut *tx, &now).await?;
                 }
             }
         }
@@ -234,60 +262,69 @@ impl AmsSyncService {
         let _gate = self.gate.lock().await;
         let links = ams_links::list_for_printer(&self.pool, printer_id).await?;
         let all_spools = spools::list(&self.pool).await?;
+        let known = ams_slots::list(&self.pool, Some(printer_id)).await?;
+        // Процент слота, остаток и расход пишутся вместе: расход считается от
+        // сохранённого процента, и записанный отдельно он терял бы граммы.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(pp_store::StoreError::from)?;
         // Заменённую в слоте катушку отвязываем, иначе её расход позже
         // спишется со старой записи склада.
-        let replaced = self
-            .track_slots(printer_id, ams, &links, &all_spools)
-            .await?;
+        let replaced =
+            Self::track_slots(printer_id, ams, &links, &all_spools, &known, &mut tx).await?;
+        let mut unlinked = Vec::new();
         for link in &replaced {
-            if ams_links::delete_by_slot(&self.pool, printer_id, link.ams_unit, link.slot).await? {
-                let payload = json!({
-                    "printer_id": printer_id,
-                    "spool_id": link.spool_id,
-                    "ams_unit": link.ams_unit,
-                    "slot": link.slot,
-                });
-                crate::record_soft(
-                    &self.pool,
-                    "ams_spool_replaced",
-                    "катушка в слоте AMS заменена: привязка снята, подтвердите импорт",
-                    &payload,
-                )
-                .await;
+            if ams_links::delete_by_slot(&mut *tx, printer_id, link.ams_unit, link.slot).await? {
+                unlinked.push(link);
             }
         }
-        let links: Vec<AmsSpoolLink> = links
-            .into_iter()
+        let kept: Vec<AmsSpoolLink> = links
+            .iter()
             .filter(|link| !replaced.contains(link))
+            .cloned()
             .collect();
-        let updates = linked_weight_updates(ams, &links, &all_spools);
         let mut applied = 0;
-        for (spool_id, remaining) in &updates {
+        for (spool_id, remaining) in &linked_weight_updates(ams, &kept, &all_spools) {
             // Пишет только тот, кто реально уменьшил остаток: повторный или
             // параллельный вызов с тем же снимком не удваивает списание.
-            if !ams_links::update_remaining(&self.pool, spool_id, *remaining, &now_rfc3339())
-                .await?
-            {
+            if !ams_links::update_remaining(&mut *tx, spool_id, *remaining, &now_rfc3339()).await? {
                 continue;
             }
             applied += 1;
-            let before = all_spools
-                .iter()
-                .find(|spool| &spool.id == spool_id)
-                .map_or(0, |spool| spool.remaining_weight_g);
+            let spent = spent_grams(spool_id, *remaining, &kept, &known, &all_spools);
+            if spent == 0 {
+                continue;
+            }
             let payload = json!({
                 "printer_id": printer_id,
                 "spool_id": spool_id,
                 "remaining_g": remaining,
-                "spent_g": before - remaining,
+                "spent_g": spent,
+            });
+            pp_store::events::record(
+                &mut *tx,
+                pp_domain::EventLevel::Info,
+                "ams_usage",
+                &format!("списано по AMS: {spent} г, осталось {remaining} г"),
+                Some(&payload),
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(pp_store::StoreError::from)?;
+
+        for link in unlinked {
+            let payload = json!({
+                "printer_id": printer_id,
+                "spool_id": link.spool_id,
+                "ams_unit": link.ams_unit,
+                "slot": link.slot,
             });
             crate::record_soft(
                 &self.pool,
-                "ams_usage",
-                &format!(
-                    "списано по AMS: {} г, осталось {remaining} г",
-                    before - remaining
-                ),
+                "ams_spool_replaced",
+                "катушка в слоте AMS заменена: привязка снята, подтвердите импорт",
                 &payload,
             )
             .await;
@@ -352,6 +389,15 @@ impl AmsSyncService {
                     .uuid
                     .or_else(|| before.and_then(|before| before.uuid.clone()));
                 state.skipped = decision.action == AmsImportAction::Skip;
+                // У привязанной катушки от этого процента считается расход:
+                // новый запишет только сверка вместе со списанием.
+                if let Some(before) = before.filter(|_| {
+                    links.iter().any(|link| {
+                        link.ams_unit == decision.ams_unit && link.slot == decision.slot
+                    })
+                }) {
+                    state.percent = before.percent.or(state.percent);
+                }
                 ams_slots::save(&mut *tx, &state).await?;
             }
             if decision.action == AmsImportAction::Skip {

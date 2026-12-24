@@ -6,7 +6,6 @@ import {
   describeReleaseNotes,
   downloadRatio,
   isMajorUpdate,
-  isNewerVersion,
 } from './logic';
 
 describe('describeReleaseNotes', () => {
@@ -93,25 +92,6 @@ describe('describeError', () => {
     expect(describeError('текст')).toBe('текст');
     expect(describeError({ message: 'из объекта' })).toBe('из объекта');
     expect(describeError(undefined)).toBe('');
-  });
-});
-
-describe('isNewerVersion', () => {
-  it('сравнивает номерные части', () => {
-    expect(isNewerVersion('0.3.0-alpha', '0.2.0-alpha')).toBe(true);
-    expect(isNewerVersion('0.2.1-alpha', '0.2.0-alpha')).toBe(true);
-    expect(isNewerVersion('0.2.0-alpha', '0.2.0-alpha')).toBe(false);
-    expect(isNewerVersion('0.1.9', '0.2.0')).toBe(false);
-  });
-
-  it('понимает префикс v и разное число частей', () => {
-    expect(isNewerVersion('v0.3.0', '0.2')).toBe(true);
-    expect(isNewerVersion('0.2', '0.2.0')).toBe(false);
-  });
-
-  it('стабильная версия новее предварительной', () => {
-    expect(isNewerVersion('0.2.0', '0.2.0-alpha')).toBe(true);
-    expect(isNewerVersion('0.2.0-alpha', '0.2.0')).toBe(false);
   });
 });
 

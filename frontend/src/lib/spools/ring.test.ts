@@ -5,9 +5,12 @@ import {
   arcPath,
   buildRingSegments,
   clampPercent,
-  filledSegmentCount,
   ringPoint,
 } from './ring';
+
+/** Сколько сегментов закрашено. */
+const filledCount = (segments: ReturnType<typeof buildRingSegments>): number =>
+  segments.filter((segment) => segment.filled).length;
 
 /** Достаёт числа из SVG-пути: `M x y A r r 0 flag 1 x2 y2`. */
 function pathNumbers(path: string): number[] {
@@ -81,20 +84,20 @@ describe('buildRingSegments', () => {
   });
 
   it('на нуле не закрашивает ни один сегмент', () => {
-    expect(filledSegmentCount(buildRingSegments(0))).toBe(0);
+    expect(filledCount(buildRingSegments(0))).toBe(0);
   });
 
   it('на 100% закрашивает все сегменты', () => {
-    expect(filledSegmentCount(buildRingSegments(100))).toBe(RING_DEFAULTS.segments);
+    expect(filledCount(buildRingSegments(100))).toBe(RING_DEFAULTS.segments);
   });
 
   it('на 50% закрашивает половину', () => {
-    expect(filledSegmentCount(buildRingSegments(50))).toBe(RING_DEFAULTS.segments / 2);
+    expect(filledCount(buildRingSegments(50))).toBe(RING_DEFAULTS.segments / 2);
   });
 
   it('видит даже минимальный остаток', () => {
-    expect(filledSegmentCount(buildRingSegments(0.5))).toBe(1);
-    expect(filledSegmentCount(buildRingSegments(1))).toBe(1);
+    expect(filledCount(buildRingSegments(0.5))).toBe(1);
+    expect(filledCount(buildRingSegments(1))).toBe(1);
   });
 
   it('обрезает сегмент на границе заполнения, а не дорисовывает его целиком', () => {
@@ -127,8 +130,8 @@ describe('buildRingSegments', () => {
   });
 
   it('ограничивает процент при выходе за диапазон', () => {
-    expect(filledSegmentCount(buildRingSegments(250))).toBe(RING_DEFAULTS.segments);
-    expect(filledSegmentCount(buildRingSegments(-10))).toBe(0);
+    expect(filledCount(buildRingSegments(250))).toBe(RING_DEFAULTS.segments);
+    expect(filledCount(buildRingSegments(-10))).toBe(0);
   });
 
   it('не создаёт пустых сегментов при слишком большом разрыве', () => {

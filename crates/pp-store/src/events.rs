@@ -31,7 +31,7 @@ RETURNING id";
 
 /// Записывает событие и возвращает его идентификатор.
 pub async fn record(
-    pool: &SqlitePool,
+    executor: impl sqlx::SqliteExecutor<'_>,
     level: EventLevel,
     kind: &str,
     message: &str,
@@ -54,7 +54,7 @@ pub async fn record(
         .bind(kind)
         .bind(message)
         .bind(encoded)
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await?;
     Ok(id)
 }

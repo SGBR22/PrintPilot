@@ -767,14 +767,6 @@ impl DashboardLayout {
         Ok(())
     }
 
-    /// Профиль, который сейчас показан пользователю.
-    #[must_use]
-    pub fn active_profile(&self) -> Option<&DashboardProfile> {
-        self.profiles
-            .iter()
-            .find(|profile| profile.id == self.active_profile_id)
-    }
-
     /// Раскладка по умолчанию: один профиль с виджетами из [`default_widgets`].
     ///
     /// На первом запуске сразу видны принтеры, текущие печати, то, что требует

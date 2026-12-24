@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_KIND_LIMITS } from '$lib/api/types';
 import type { WidgetInstance, WidgetKind } from '$lib/api/types';
 import {
-  columnsForWidth,
   fillGaps,
   gridMetrics,
   reflowForColumns,
@@ -266,12 +265,6 @@ describe('reflowForColumns', () => {
     const order = [...out].sort((p, q) => p.row - q.row || p.column - q.column).map((x) => x.id);
     expect(order[0]).toBe('a');
     expect(order.indexOf('a')).toBeLessThan(order.indexOf('b'));
-  });
-
-  it('computes columns from width with fixed cells', () => {
-    expect(columnsForWidth(12 * 96 + 11 * 12, 12)).toBe(12);
-    expect(columnsForWidth(5000, 12)).toBe(12);
-    expect(columnsForWidth(300, 12)).toBe(4);
   });
 
   it('keeps 12 columns in a laptop window with a breathing cell', () => {

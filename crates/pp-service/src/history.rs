@@ -546,8 +546,15 @@ impl HistoryService {
             let Some(mut job) = moonraker_job(printer, value) else {
                 continue;
             };
-            let known = store::get(&self.pool, &job.id).await?;
+            let mut known = store::get(&self.pool, &job.id).await?;
+            if known.is_none() {
+                // Принтер удалили и добавили снова: серийный номер в ключе уже другой.
+                let tail = job.id.split_once(':').map_or("", |(_, tail)| tail);
+                known = store::moved_moonraker_job(&self.pool, &printer.id, tail, &job).await?;
+            }
             if let Some(known) = &known {
+                job.id.clone_from(&known.id);
+                job.import_key.clone_from(&known.import_key);
                 // Имя принтера в истории — на момент печати.
                 job.printer_name.clone_from(&known.printer_name);
             }
@@ -821,7 +828,8 @@ fn moonraker_job(printer: &pp_domain::printers::Printer, value: &Value) -> Optio
         ))
     });
     // Номера заданий начинаются заново после сброса базы Moonraker, поэтому в
-    // ключе есть и время; серийный номер переживает повторное добавление принтера.
+    // ключе есть и время. Номер, выданный программой, повторное добавление не
+    // переживает: такие записи находит `moved_moonraker_job`.
     let key = format!("{}:{job_id}:{}", printer.serial, started_at.timestamp());
     Some(PrintJob {
         id: key.clone(),

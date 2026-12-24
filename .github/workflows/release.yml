@@ -19,9 +19,12 @@ permissions:
 
 env:
   # Тег релиза-канала: приложение всегда читает latest.json отсюда,
-  # поэтому предварительные версии не ломают автообновление.
+  # поэтому предварительные версии не ломают автообновление. Теги с дефисом
+  # (alpha, beta, rc) канал не обновляют: их ставят вручную.
   UPDATER_CHANNEL_TAG: latest
 
+# Чужие действия закреплены по SHA: метку версии можно переставить на другой
+# код, а рядом с ними лежит ключ подписи обновлений.
 jobs:
   verify:
     name: Проверка версии перед сборкой
@@ -58,12 +61,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           components: rustfmt, clippy
 
       - name: Кэш Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Форматирование и линтер
         run: |
@@ -117,10 +121,12 @@ jobs:
             frontend/package-lock.json
 
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Кэш Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.platform }}
 
@@ -130,7 +136,7 @@ jobs:
           npm ci --prefix frontend --no-fund --no-audit
 
       - name: Сборка, подпись и публикация
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Ключ подписи обновлений живёт только в секретах: в репозитории
@@ -229,6 +235,7 @@ jobs:
   channel:
     name: Обновить канал автообновления
     needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

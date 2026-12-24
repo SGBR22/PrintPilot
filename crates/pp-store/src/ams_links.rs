@@ -64,7 +64,7 @@ pub async fn insert(
 
 /// Снимает привязку слота. Возвращает `false`, если привязки не было.
 pub async fn delete_by_slot(
-    pool: &SqlitePool,
+    executor: impl sqlx::SqliteExecutor<'_>,
     printer_id: &str,
     ams_unit: u8,
     slot: u8,
@@ -73,7 +73,7 @@ pub async fn delete_by_slot(
         .bind(printer_id)
         .bind(ams_unit)
         .bind(slot)
-        .execute(pool)
+        .execute(executor)
         .await?;
     Ok(result.rows_affected() > 0)
 }

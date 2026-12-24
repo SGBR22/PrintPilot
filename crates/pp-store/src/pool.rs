@@ -1,10 +1,10 @@
 //! Подключение к SQLite, PRAGMA-настройки и миграции.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{Executor, SqlitePool};
 use tracing::info;
 
 use crate::error::StoreError;
@@ -50,6 +50,71 @@ pub async fn connect(db_path: &Path) -> Result<SqlitePool, StoreError> {
 
     info!(path = %db_path.display(), "sqlite pool ready");
     Ok(pool)
+}
+
+/// Копирует базу, если к ней сейчас применятся новые миграции.
+///
+/// Возвращает путь копии; `None` — база новая или уже обновлена. Хранится одна
+/// копия, `backups/studio-before-update.sqlite3` рядом с базой: прежнюю она
+/// заменяет, только когда записана целиком.
+pub async fn backup_before_migrate(
+    pool: &SqlitePool,
+    db_path: &Path,
+) -> Result<Option<PathBuf>, StoreError> {
+    if applied_migrations(pool).await? == 0 {
+        return Ok(None);
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
+        .fetch_all(pool)
+        .await?;
+    if MIGRATIONS
+        .iter()
+        .all(|migration| applied.contains(&migration.version))
+    {
+        return Ok(None);
+    }
+
+    let dir = db_path.with_file_name("backups");
+    let target = dir.join("studio-before-update.sqlite3");
+    let partial = target.with_extension("partial");
+    let written = write_copy(pool, &dir, &partial, &target).await;
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&partial);
+        return Err(StoreError::Backup {
+            path: target.display().to_string(),
+            reason: error.to_string(),
+        });
+    }
+    info!(path = %target.display(), "database backed up before migration");
+    Ok(Some(target))
+}
+
+async fn write_copy(
+    pool: &SqlitePool,
+    dir: &Path,
+    partial: &Path,
+    target: &Path,
+) -> Result<(), StoreError> {
+    std::fs::create_dir_all(dir)?;
+    // Остаток прерванной попытки: в непустой файл VACUUM INTO не пишет.
+    match std::fs::remove_file(partial) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    let path = partial
+        .to_str()
+        .ok_or_else(|| std::io::Error::other("path is not valid UTF-8"))?;
+    // В отличие от копирования файла, захватывает и данные из WAL.
+    sqlx::query("VACUUM INTO ?1")
+        .bind(path)
+        .execute(pool)
+        .await?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(partial)?
+        .sync_all()?;
+    std::fs::rename(partial, target)?;
+    Ok(())
 }
 
 /// Применяет миграции. Функция идемпотентна.
@@ -101,10 +166,4 @@ pub async fn busy_timeout_ms(pool: &SqlitePool) -> Result<i64, StoreError> {
         .fetch_one(pool)
         .await?;
     Ok(value)
-}
-
-/// Проверка жизнеспособности соединения.
-pub async fn ping(pool: &SqlitePool) -> Result<(), StoreError> {
-    pool.execute("SELECT 1").await?;
-    Ok(())
 }

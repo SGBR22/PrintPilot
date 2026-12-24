@@ -97,33 +97,6 @@ export function describeError(error: unknown): string {
   return String(error ?? '');
 }
 
-/** Сравнение версий вида `0.2.0-alpha`: возвращает `true`, если `next` новее. */
-export function isNewerVersion(next: string, current: string): boolean {
-  const parse = (value: string): { numbers: number[]; prerelease: string } => {
-    const [main = '', prerelease = ''] = value.trim().replace(/^v/, '').split('-');
-    return {
-      numbers: main.split('.').map((part) => Number.parseInt(part, 10) || 0),
-      prerelease,
-    };
-  };
-
-  const left = parse(next);
-  const right = parse(current);
-  const length = Math.max(left.numbers.length, right.numbers.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const a = left.numbers[index] ?? 0;
-    const b = right.numbers[index] ?? 0;
-    if (a !== b) return a > b;
-  }
-
-  // При равных числах версия без суффикса считается новее предварительной.
-  if (left.prerelease === right.prerelease) return false;
-  if (left.prerelease === '') return true;
-  if (right.prerelease === '') return false;
-  return left.prerelease > right.prerelease;
-}
-
 /**
  * Крупное обновление: сменилась первая или вторая цифра версии (0.6.x → 0.7.0, 0.x → 1.0).
  * О нём сообщаем даже при выключенной автопроверке.
