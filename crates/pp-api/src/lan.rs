@@ -51,7 +51,6 @@ pub const ALLOWED: &[&str] = &[
     "/assistant/install",
     "/assistant/stop",
     "/assistant/select",
-    "/assistant/search",
     "/assistant/models/{id}",
     "/assistant/experience",
     "/assistant/experience/{id}",
@@ -81,6 +80,8 @@ pub const DESKTOP_ONLY: &[&str] = &[
     // Действие происходит на экране или диске компьютера.
     "/history/{id}/export",
     "/lab/projects/{id}/open",
+    // Принимает путь к любой папке диска.
+    "/assistant/search",
     "/app/shutdown",
     // Телефон не выдаёт доступ другим телефонам.
     "/mobile",

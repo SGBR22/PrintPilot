@@ -272,6 +272,7 @@ async fn phone_works_with_a_real_core() {
         ("PUT", "/dashboard/layout"),
         ("POST", "/history/any/export"),
         ("POST", "/lab/projects/any/open"),
+        ("POST", "/assistant/search"),
     ] {
         assert_eq!(
             send(&phone, method, path, Some(json!({}))).await.0,
