@@ -471,7 +471,11 @@
     display: flex;
     align-items: baseline;
     gap: 12px;
+    width: fit-content;
     margin: 0 0 var(--pp-space-3);
+    padding: 5px 14px;
+    border-radius: var(--pp-radius-control);
+    background: var(--pp-surface-opaque, var(--pp-surface));
     font-family: var(--pp-font-display);
     font-size: 19px;
   }
@@ -512,7 +516,7 @@
   .strip {
     display: flex;
     gap: 2px;
-    background: var(--pp-line);
+    background: var(--pp-line-strong);
   }
 
   .strip i {

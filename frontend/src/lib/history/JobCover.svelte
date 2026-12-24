@@ -54,6 +54,7 @@
     <img {src} alt="" decoding="async" />
   {:else}
     <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="edge" cx="60" cy="60" r="32" />
       {#each [46, 39, 32, 25, 18] as radius, index (radius)}
         <circle
           cx="60"
@@ -100,6 +101,12 @@
   circle {
     fill: none;
     stroke-width: 5;
+  }
+
+  /* Подложка: белый пластик виден и на светлой теме. */
+  .edge {
+    stroke: var(--pp-line-strong);
+    stroke-width: 36;
   }
 
   .hub {

@@ -57,7 +57,7 @@
       compact = true;
       return tick().then(() => {
         if (!list || list.scrollHeight <= list.clientHeight + 1) return;
-        const row = list.querySelector('.fan')?.getBoundingClientRect().height ?? 30;
+        const row = list.querySelector<HTMLElement>('.fan')?.offsetHeight ?? 30;
         const gap = 6;
         // Строка «ещё K» ниже карточки, под неё оставляется место.
         visible = Math.max(1, Math.floor((list.clientHeight - 18 + gap) / (row + gap)));
