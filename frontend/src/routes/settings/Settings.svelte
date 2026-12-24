@@ -338,7 +338,7 @@
   }
 
   .tabs a {
-    padding: var(--pp-space-2) 2px var(--pp-space-2);
+    padding: 9px 2px 7px;
     margin-bottom: -1px;
     border-bottom: 2px solid transparent;
     font-family: var(--pp-label-font);

@@ -187,9 +187,17 @@
     color: var(--pp-ink-muted);
   }
 
-  .note,
+  .note {
+    margin: auto 0;
+    text-wrap: balance;
+  }
+
   .more {
     margin: 0;
+  }
+
+  .note,
+  .more {
     font-size: 13px;
     color: var(--pp-ink-muted);
   }

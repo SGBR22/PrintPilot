@@ -458,6 +458,7 @@
     display: grid;
     justify-content: stretch;
     gap: 8px;
+    padding-bottom: 16px;
     cursor: default;
   }
 

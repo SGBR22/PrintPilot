@@ -58,6 +58,7 @@
   .alerts {
     display: flex;
     flex-direction: column;
+    justify-content: safe center;
     gap: 4px;
     height: 100%;
     min-height: 0;
@@ -99,6 +100,11 @@
   }
 
   .calm {
+    display: grid;
+    grid-auto-flow: column;
+    place-content: center;
+    gap: 6px;
+    height: 100%;
     margin: 0;
     font-size: 13px;
     color: var(--pp-ink-muted);

@@ -476,6 +476,7 @@
     color: var(--pp-ink);
     font-family: var(--pp-font-data);
     font-size: 10px;
+    line-height: 1.1;
   }
 
   .pad__home {

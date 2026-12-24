@@ -668,6 +668,11 @@
   }
 
   .ams__empty {
+    display: grid;
+    place-content: center;
+    height: 100%;
+    margin: 0;
+    text-align: center;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
   }

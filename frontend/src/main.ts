@@ -13,10 +13,13 @@ import '@fontsource-variable/raleway';
 import '@fontsource-variable/tektur';
 
 import App from './App.svelte';
+import '$lib/theme/fonts.css';
 import './app.css';
 import { initEndpoint } from '$lib/api/endpoint';
+import { centerFonts } from '$lib/theme/fonts';
 import { initTheme } from '$lib/theme/theme';
 
+centerFonts();
 initTheme();
 
 // Адрес ядра нужен до первых запросов; ошибка не блокирует отрисовку —

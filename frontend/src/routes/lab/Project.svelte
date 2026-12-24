@@ -732,8 +732,24 @@
   .part {
     display: grid;
     align-items: center;
-    gap: 6px;
-    padding: 5px 0;
+    gap: 0 6px;
+    padding: 5px 0 7px;
+  }
+
+  /* Крестик, галочка и количество — по центру всей записи, а не первой строки. */
+  .wire > .lab-icon,
+  .part > :is(.lab-icon, [type='checkbox'], .qty) {
+    grid-row: 1 / 3;
+  }
+
+  .wire > .lab-icon,
+  .part > .lab-icon {
+    grid-column: 4;
+  }
+
+  .wire :not(.soft).lab-input,
+  .part :not(.soft).lab-input {
+    padding-block: 4px;
   }
 
   .wire {
@@ -743,7 +759,7 @@
   .wire .soft {
     grid-row: 2;
     grid-column: 1 / 4;
-    padding-top: 0;
+    padding-block: 3px;
     font-size: 13px;
   }
 
@@ -753,8 +769,8 @@
 
   .part .soft {
     grid-row: 2;
-    grid-column: 2 / 4;
-    padding-top: 0;
+    grid-column: 2;
+    padding-block: 3px;
     font-size: 13px;
   }
 
@@ -798,7 +814,15 @@
     height: 4px;
     border-radius: 2px;
     background: var(--wire);
-    box-shadow: 0 0 0 1px var(--pp-line);
+  }
+
+  /* Светлый контур: чёрный провод виден и на тёмной карточке. */
+  .cable::before {
+    filter: drop-shadow(0 0 0.5px var(--pp-ink-muted)) drop-shadow(0 0 0.5px var(--pp-ink-muted));
+  }
+
+  .cable::after {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pp-ink-muted) 60%, transparent);
   }
 
   .cable input {

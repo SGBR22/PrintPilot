@@ -39,7 +39,6 @@
 <style>
   .info {
     display: grid;
-    gap: 4px;
     margin: 0;
     height: 100%;
     align-content: start;
@@ -51,7 +50,8 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
     gap: var(--pp-space-2);
     border-bottom: 1px solid var(--pp-line);
-    padding-block-end: 3px;
+    align-items: center;
+    padding-block: 4px 3px;
   }
 
   dt {

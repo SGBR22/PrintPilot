@@ -380,7 +380,7 @@
     align-items: flex-start;
     gap: var(--pp-space-6);
     flex-wrap: wrap;
-    padding: var(--pp-space-4) var(--pp-space-5);
+    padding: 14px var(--pp-space-5) 18px;
     border: 1px solid var(--pp-line-strong);
     border-radius: var(--pp-radius);
     background:

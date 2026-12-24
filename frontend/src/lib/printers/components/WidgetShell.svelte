@@ -135,7 +135,7 @@
     display: flex;
     align-items: center;
     gap: var(--pp-space-2);
-    padding: var(--pp-space-2) var(--pp-space-3);
+    padding: 9px var(--pp-space-3) 8px;
     border-bottom: 1px solid var(--pp-line);
     background: var(--pp-surface-2);
     cursor: default;

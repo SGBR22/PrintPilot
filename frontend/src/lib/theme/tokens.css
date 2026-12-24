@@ -19,7 +19,7 @@
   --pp-space-7: 40px;
   --pp-space-8: 56px;
 
-  --pp-font-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --pp-font-mono: 'PP Cascadia', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 
   --pp-text-base: 15px;
   --pp-text-small: 13px;
@@ -217,7 +217,7 @@
   --pp-data-4: #3a3a38;
   --pp-data-5: #8d8d89;
 
-  --pp-font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pp-font-ui: 'PP Segoe', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --pp-font-display: var(--pp-font-ui);
   --pp-font-data: var(--pp-font-mono);
   --pp-num-features: normal;
@@ -903,7 +903,7 @@
 [data-palette='carbon'] {
   color-scheme: light;
 
-  --pp-font-cond: 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', 'Inter Variable', sans-serif;
+  --pp-font-cond: 'PP Bahnschrift', 'DIN Alternate', 'Arial Narrow', 'Inter Variable', sans-serif;
   --pp-font-ui: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
   --pp-font-display: var(--pp-font-cond);
   --pp-font-data: var(--pp-font-cond);
@@ -1037,8 +1037,8 @@
 [data-palette='clay'] {
   color-scheme: light;
 
-  --pp-font-ui: 'Segoe UI Variable Text', 'Inter Variable', system-ui, sans-serif;
-  --pp-font-display: 'Segoe UI Variable Display', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-ui: 'PP Segoe', 'Inter Variable', system-ui, sans-serif;
+  --pp-font-display: 'PP Segoe', 'Inter Variable', system-ui, sans-serif;
   --pp-font-data: var(--pp-font-display);
   --pp-num-features: 'tnum' 1;
 

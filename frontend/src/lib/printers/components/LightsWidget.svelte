@@ -216,7 +216,7 @@
     width: 100%;
     flex: 1 1 0;
     min-height: 0;
-    padding: 8px 10px;
+    padding: 10px 10px 6px;
     border: 1px solid var(--pp-line);
     border-radius: var(--pp-radius);
     background: var(--pp-surface-2);
@@ -348,6 +348,14 @@
   .tile:disabled {
     cursor: not-allowed;
     opacity: 0.55;
+  }
+
+  .empty {
+    display: grid;
+    place-content: center;
+    height: 100%;
+    margin: 0;
+    text-align: center;
   }
 
   .empty,

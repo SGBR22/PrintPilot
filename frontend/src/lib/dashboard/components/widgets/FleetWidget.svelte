@@ -67,6 +67,7 @@
   .card {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 4px;
     height: 100%;
     padding: 8px 10px;
@@ -114,7 +115,7 @@
 
     .is-roomy .card__state {
       font-size: 15px;
-      margin-bottom: auto;
+      margin-bottom: 6px;
     }
 
     .is-roomy .card__meta {

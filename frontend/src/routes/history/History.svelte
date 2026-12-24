@@ -479,7 +479,7 @@
     gap: 12px;
     width: fit-content;
     margin: 0 0 var(--pp-space-3);
-    padding: 5px 14px;
+    padding: 6px 14px 4px;
     border-radius: var(--pp-radius-control);
     background: var(--pp-surface-opaque, var(--pp-surface));
     font-family: var(--pp-font-display);

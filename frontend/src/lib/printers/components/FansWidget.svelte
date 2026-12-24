@@ -162,7 +162,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     grid-auto-rows: min-content;
-    align-content: start;
+    align-content: safe center;
     gap: var(--pp-space-2);
     height: 100%;
     min-height: 0;
@@ -174,7 +174,7 @@
     display: flex;
     flex-direction: column;
     gap: 7px;
-    padding: 9px 10px 10px;
+    padding: 12px 10px 8px;
     border-radius: 10px;
     background: var(--pp-surface-2);
     box-shadow: inset 0 0 0 1px var(--pp-line);
@@ -386,6 +386,11 @@
   }
 
   .empty {
+    display: grid;
+    place-content: center;
+    height: 100%;
+    margin: 0;
+    text-align: center;
     color: var(--pp-ink-muted);
     font-size: var(--pp-text-small);
   }
