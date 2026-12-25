@@ -43,6 +43,8 @@ pub struct ApiState {
     pub mobile: Option<pp_service::MobileService>,
     /// Номера версий разделов для живого обновления экранов.
     pub changes: pp_service::ChangeFeed,
+    /// Измеритель нагрузки программы на компьютер.
+    pub load: pp_service::LoadMeter,
     /// Сценарий авторизации Bambu Cloud.
     pub cloud_login: Option<Arc<pp_service::printer_cloud::CloudLogin>>,
 }
@@ -79,6 +81,7 @@ impl ApiState {
             assistant: None,
             mobile: None,
             changes: pp_service::ChangeFeed::default(),
+            load: pp_service::LoadMeter::default(),
             cloud_login: None,
         }
     }

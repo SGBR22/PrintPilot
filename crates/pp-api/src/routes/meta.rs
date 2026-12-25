@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use pp_service::{AppEvent, HealthReport, SpoolUsage, SystemReport};
+use pp_service::{AppEvent, HealthReport, LoadReport, SpoolUsage, SystemReport};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -17,6 +17,13 @@ pub async fn health(State(state): State<ApiState>) -> Result<Json<HealthReport>,
 /// Статическое описание запущенного ядра.
 pub async fn system(State(state): State<ApiState>) -> Json<SystemReport> {
     Json(state.system.report())
+}
+
+/// Нагрузка программы на компьютер.
+pub async fn load(State(state): State<ApiState>) -> Result<Json<LoadReport>, ApiError> {
+    let meter = state.load;
+    let report = tokio::task::spawn_blocking(move || meter.measure()).await;
+    Ok(Json(report.map_err(|error| ApiError::internal(&error))?))
 }
 
 /// Параметры выборки журнала событий.

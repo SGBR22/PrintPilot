@@ -152,23 +152,23 @@
       {:else if part === 'control'}
         <div class="m-card controls"><ControlsWidget {snapshot} settings={jog} onSettings={(value) => (jog = value)} /></div>
         {#if widgetAvailable('lights', snapshot)}
-          <h2>{t('printers.widget.lights.title')}</h2>
+          <h2 class="m-head">{t('printers.widget.lights.title')}</h2>
           <div class="m-card lights"><LightsWidget {snapshot} /></div>
         {/if}
         {#if widgetAvailable('fans', snapshot)}
-          <h2>{t('printers.widget.fans.title')}</h2>
+          <h2 class="m-head">{t('printers.widget.fans.title')}</h2>
           <div class="m-card fans"><FansWidget {snapshot} /></div>
         {/if}
-        <h2>{t('printers.widget.presets.title')}</h2>
+        <h2 class="m-head">{t('printers.widget.presets.title')}</h2>
         <div class="m-card presets"><PresetsWidget {snapshot} /></div>
         {#if widgetAvailable('macros', snapshot)}
-          <h2>{t('printers.widget.macros.title')}</h2>
+          <h2 class="m-head">{t('printers.widget.macros.title')}</h2>
           <div class="m-card macros"><MacrosWidget {snapshot} /></div>
         {/if}
       {:else}
-        <h2>{t('printers.widget.chart.title')}</h2>
+        <h2 class="m-head">{t('printers.widget.chart.title')}</h2>
         <div class="m-card chart"><ChartWidget points={historyFor(snapshot.printer.id)} {snapshot} settings={chart} onSettings={(value) => (chart = value)} /></div>
-        <h2>{t('printers.widget.info.title')}</h2>
+        <h2 class="m-head">{t('printers.widget.info.title')}</h2>
         <div class="m-card info"><InfoWidget {snapshot} /></div>
       {/if}
       {#if part !== 'data'}
@@ -223,12 +223,6 @@
     font: var(--pp-title-weight) 24px / 1.2 var(--pp-font-display);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  h2 {
-    margin: 8px 4px -4px;
-    color: var(--pp-ink-soft);
-    font-size: 15px;
   }
 
   .sub {

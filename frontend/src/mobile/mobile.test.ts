@@ -1,3 +1,4 @@
+import { still } from './stills';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -156,4 +157,18 @@ describe('темы телефона', () => {
       expect(contrast(c[`--pp-${fg}`]!, c[`--pp-${bg}`]!), `${fg} на ${bg}`).toBeGreaterThanOrEqual(min);
     }
   });
+});
+
+it('экран телефона не рисуется постоянно: ни шейдеров, ни замеров плавности', () => {
+  const sources = import.meta.glob<string>('./*.{svelte,ts}', { eager: true, query: '?raw', import: 'default' });
+  for (const [file, text] of Object.entries(sources)) {
+    if (file.endsWith('.test.ts')) continue;
+    expect(text, file).not.toMatch(/runScene|watchSmoothness/);
+  }
+});
+
+it('у каждой темы есть фоны и уменьшенные копии', () => {
+  for (const palette of PHONE_PALETTES)
+    for (const mode of ['dark', 'light'] as const)
+      for (const small of [false, true]) expect(still(palette, mode, small), `${palette}-${mode}`).toBeTruthy();
 });

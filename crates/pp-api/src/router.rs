@@ -123,6 +123,7 @@ fn fast_routes() -> Router<ApiState> {
         )
         .route("/meta/health", get(routes::meta::health))
         .route("/meta/system", get(routes::meta::system))
+        .route("/meta/load", get(routes::meta::load))
         .route("/meta/events", get(routes::meta::events))
         .route("/meta/ams-usage", get(routes::meta::ams_usage))
         .route(

@@ -7,18 +7,18 @@
   import { initRouter, routerState } from '$app/router.svelte';
   import { errorMessage } from '$lib/api/errors';
   import { t } from '$lib/i18n';
+  import { loadState, watchLoad } from '$lib/load/load.svelte';
+  import { brief } from '$lib/load/text';
   import { startPrinterStream } from '$lib/printers/store.svelte';
   import { changesState, revision, startChangeStream } from '$lib/stores/changes.svelte';
   import { loadSettings, settingsState } from '$lib/stores/settings.svelte';
   import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
-  import { resolveEffects } from '$lib/theme/effects';
-  import { watchSmoothness } from '$lib/theme/lite.svelte';
   import { themeState } from '$lib/theme/theme-state.svelte';
 
   import AmsChanges from '$routes/ams-import/AmsChanges.svelte';
   import PendingActions from '$routes/assistant/PendingActions.svelte';
 
-  import { call, haptic, type Host, onPhone, paintBars, toBackground, unlock } from './native';
+  import { call, haptic, type Host, onPhone, paintBars, readLoad, toBackground, unlock } from './native';
   import Overview from './Overview.svelte';
   import Pair from './Pair.svelte';
   import { prefs } from './prefs.svelte';
@@ -52,8 +52,6 @@
   let screens = $state.raw<Record<string, Screen>>({});
   const scrolls = new Map<string, number>();
 
-  const palette = $derived(settingsState.values.palette);
-  const fx = $derived(resolveEffects(palette, settingsState.values.theme_effects));
   const section = $derived(routeSection(routerState.route));
   const home = $derived(prefs.tabs[0] ?? 'dashboard');
   const tabs = $derived([
@@ -89,7 +87,6 @@
     scroller.scrollTop = scrolls.get(key) ?? 0;
   });
 
-  $effect(() => watchSmoothness(fx.quality));
   $effect(() => paintBars(themeState.resolved === 'light'));
 
   $effect(() => {
@@ -170,6 +167,8 @@
     // Как Esc на компьютере: окно с несохранёнными правками может отказаться.
     else if (top?.dispatchEvent(new Event('cancel', { cancelable: true })) && top instanceof HTMLDialogElement) top.close();
   }
+
+  $effect(() => (loadState.on ? watchLoad(readLoad) : undefined));
 
   onMount(() => {
     const stopRouter = initRouter();
@@ -260,8 +259,9 @@
       {#if routerState.route !== 'ams-import'}<AmsChanges />{/if}
       {#if routerState.route !== 'assistant'}<PendingActions />{/if}
     </div>
-    <nav aria-label={t('m.nav')} style:--at={at} style:--of={tabs.length}>
-      <span class="pill" aria-hidden="true"></span>
+    {#if loadState.on}<p class="load">{brief(loadState.sample)}</p>{/if}
+    <nav class="m-nav" aria-label={t('m.nav')} style:--at={at} style:--of={tabs.length}>
+      <span class="m-nav__pill" aria-hidden="true"></span>
       {#each tabs as tab, index (tab.route)}
         <a
           href={routeHref(tab.route)}
@@ -285,9 +285,13 @@
 <style>
   .m-app {
     display: grid;
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
     height: 100%;
     padding-bottom: var(--keyboard);
+  }
+
+  nav {
+    grid-row: 4;
   }
 
   main:not(.lock) {
@@ -313,79 +317,15 @@
     }
   }
 
-  nav {
-    position: relative;
-    grid-row: 3;
+  /* Плашка нагрузки занимает свою строку и ничего не накрывает. */
+  .load {
+    grid-area: 3 / 1 / auto / -1;
     display: grid;
-    grid-template-columns: repeat(var(--of), minmax(0, 1fr));
-    padding: 6px max(8px, var(--safe-right)) calc(6px + var(--safe-bottom)) max(8px, var(--safe-left));
-    border-top: 1px solid var(--pp-line);
-    background: var(--pp-surface);
-  }
-
-  nav a {
-    position: relative;
-    display: grid;
-    justify-items: center;
-    gap: 5px;
-    min-height: 54px;
-    padding-top: 5px;
-    color: var(--pp-ink-muted);
-    font-size: clamp(10.5px, 3.2vw, 12px);
-  }
-
-  nav a span {
-    overflow: hidden;
-    max-width: 100%;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  nav [aria-current] {
-    color: var(--pp-ink);
-    font-weight: 600;
-  }
-
-  nav svg {
-    width: 23px;
-    height: 23px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    transition: transform var(--pp-transition);
-  }
-
-  nav a:active svg {
-    transform: scale(0.88);
-  }
-
-  nav [aria-current] svg {
-    stroke: var(--pp-accent);
-  }
-
-  nav .dots {
-    stroke-width: 3.4;
-  }
-
-  .pill {
-    position: absolute;
-    top: 6px;
-    left: max(8px, var(--safe-left));
-    display: grid;
-    justify-items: center;
-    width: calc((100% - max(8px, var(--safe-left)) - max(8px, var(--safe-right))) / var(--of));
-    transform: translateX(calc(var(--at) * 100%));
-    transition: transform 320ms var(--pp-ease-out);
-  }
-
-  .pill::before {
-    content: '';
-    width: 56px;
-    height: 33px;
-    border-radius: 17px;
-    background: var(--pp-accent-soft);
+    place-content: center;
+    min-height: 26px;
+    background: var(--pp-surface-2);
+    color: var(--pp-ink-soft);
+    font: 12px/1.3 var(--pp-font-mono);
   }
 
   .offline {
@@ -458,11 +398,15 @@
   /* Планшет и раскрытый складной телефон: панель сбоку, под большим пальцем. */
   @media (min-width: 600px) {
     .m-app {
-      grid-template: auto minmax(0, 1fr) / 92px minmax(0, 1fr);
+      grid-template: auto minmax(0, 1fr) auto / 92px minmax(0, 1fr);
     }
 
     .offline {
       grid-column: 1 / -1;
+    }
+
+    .load {
+      padding-bottom: var(--safe-bottom);
     }
 
     main:not(.lock) {
@@ -476,21 +420,6 @@
 
     nav {
       grid-area: 2 / 1;
-      grid-template: repeat(var(--of), 68px) / 1fr;
-      align-content: center;
-      padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
-      border-top: 0;
-      border-right: 1px solid var(--pp-line);
-    }
-
-    .pill {
-      display: none;
-    }
-
-    nav [aria-current] svg {
-      border-radius: 17px;
-      box-shadow: 0 0 0 5px var(--pp-accent-soft);
-      background: var(--pp-accent-soft);
     }
   }
 </style>

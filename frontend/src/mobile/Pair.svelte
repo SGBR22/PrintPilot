@@ -186,7 +186,6 @@
     fill: none;
     stroke: var(--pp-accent);
     stroke-width: 3;
-    animation: spin 40s linear infinite;
   }
 
   h1 {

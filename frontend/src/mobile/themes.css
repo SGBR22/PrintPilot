@@ -1,7 +1,67 @@
 /*
- * Темы телефона. Отдельный набор, на компьютере их нет: «Слои», «Смола» и
- * «Титан». Контраст проверяет mobile.test.ts.
+ * Темы телефона: десять материалов, на компьютере их нет. Фоны — готовые картинки
+ * (`scripts/phone-stills.mjs`), поэтому тема ничего не рисует сама.
+ * Контраст проверяет mobile.test.ts.
+ *
+ * Форму темы задают только переменные `--m-*`: образец в настройках наследует
+ * их от своего `data-palette`, а правило с именем темы протекло бы в образцы.
  */
+[data-palette] {
+  --pp-font-ui: 'Inter Variable', system-ui, sans-serif;
+  --pp-font-display: var(--pp-font-ui);
+  --pp-kicker-style: normal;
+  --pp-kicker-font: var(--pp-font-ui);
+  /* Надзаголовок лежит прямо на картинке: чистый акцент там местами сливается. */
+  --pp-kicker-ink: color-mix(in srgb, var(--pp-accent) 45%, var(--pp-ink));
+  --pp-radius-sm: 10px;
+  --pp-radius: 16px;
+  --pp-radius-lg: 24px;
+  --pp-radius-control: 999px;
+  --pp-success-soft: color-mix(in srgb, var(--pp-success) 14%, transparent);
+  --pp-warning-soft: color-mix(in srgb, var(--pp-warning) 14%, transparent);
+  --pp-shadow: 0 14px 34px -20px rgb(0 0 0 / 0.55);
+  --pp-card-border: 1px solid var(--pp-line);
+
+  /* Заголовки разделов. */
+  --m-head-font: var(--pp-font-ui);
+  --m-head-size: 17px;
+  --m-head-weight: 600;
+  --m-head-case: none;
+  --m-head-space: 0;
+  --m-head-ink: var(--pp-ink);
+  /* Насколько плотнее обычного закрыть фон, чтобы текст на нём читался. */
+  --m-veil: 0%;
+  /* Слой поверх заливки карточки: блик, кант, полоса. */
+  --m-sheen: linear-gradient(transparent, transparent);
+  /* Главная кнопка. */
+  --m-main: var(--pp-accent);
+  --m-main-radius: var(--pp-radius);
+  /* Полоса прогресса; маска режет её на деления. */
+  --m-track: 6px;
+  --m-track-radius: 3px;
+  --m-track-fill: var(--pp-accent);
+  --m-track-mask: none;
+  /* Нижняя панель и отметка раздела. */
+  --m-nav-bg: var(--pp-surface);
+  --m-nav-line: 1px solid var(--pp-line);
+  --m-nav-ink: var(--pp-ink-muted);
+  --m-nav-on: var(--pp-ink);
+  --m-nav-icon: var(--pp-accent);
+  --m-nav-gap: 0px;
+  --m-nav-bottom: 0px;
+  --m-nav-inset: var(--safe-bottom, 0px);
+  --m-nav-radius: 0px;
+  --m-nav-shadow: none;
+  --m-nav-size: clamp(10px, 3.1vw, 12px);
+  --m-nav-font: var(--pp-font-ui);
+  --m-pill: var(--pp-accent-soft);
+  --m-pill-w: 56px;
+  --m-pill-h: 33px;
+  --m-pill-top: 0px;
+  --m-pill-radius: 17px;
+  --m-pill-line: none;
+}
+
 [data-palette='layers'] {
   color-scheme: light;
   --pp-bg: #efe6da;
@@ -95,6 +155,24 @@
   --pp-title-tracking: -0.02em;
   --pp-radius: 22px;
   --pp-radius-lg: 32px;
+  --pp-card-border: 1px solid color-mix(in srgb, var(--pp-ink) 9%, transparent);
+  --m-sheen: linear-gradient(rgb(255 255 255 / 0.1), transparent 46px);
+  --m-head-font: 'Raleway Variable', var(--pp-font-ui);
+  --m-head-size: 19px;
+  --m-head-weight: 450;
+  --m-main-radius: 999px;
+  --m-track: 12px;
+  --m-track-radius: 6px;
+  --m-nav-inset: 0px;
+  --m-nav-bottom: calc(var(--safe-bottom, 0px) + 6px);
+  --m-nav-gap: 12px;
+  --m-nav-size: clamp(9.5px, 2.75vw, 12px);
+  --m-nav-radius: 34px;
+  --m-nav-line: 1px solid var(--pp-line-strong);
+  --m-nav-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.5);
+  --m-pill-w: 60px;
+  --m-pill-h: 56px;
+  --m-pill-radius: 28px;
 }
 
 [data-palette='resin'][data-theme='dark'] {
@@ -158,9 +236,25 @@
   --pp-radius: 10px;
   --pp-radius-lg: 14px;
   --pp-radius-control: 10px;
+  --pp-card-border: 1px solid var(--pp-line-strong);
+  --m-sheen: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.07) 48%, transparent 62%);
+  --m-head-font: 'Jura Variable', var(--pp-font-ui);
+  --m-head-size: 14px;
+  --m-head-case: uppercase;
+  --m-head-space: 0.12em;
+  --m-track: 10px;
+  --m-track-radius: 0px;
+  --m-track-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 9px);
+  --m-nav-font: 'Jura Variable', var(--pp-font-ui);
+  --m-pill: var(--pp-accent);
+  --m-pill-w: 44px;
+  --m-pill-h: 3px;
+  --m-pill-top: -7px;
+  --m-pill-radius: 0px;
 }
 
 [data-palette='titan'][data-theme='dark'] {
+  --m-veil: 10%;
   color-scheme: dark;
   --pp-bg: #0b0d10;
   --pp-surface: #16191d;
@@ -187,9 +281,550 @@
   --pp-data-5: #aeb8c3;
 }
 
-:is([data-palette='layers'], [data-palette='resin'], [data-palette='titan']) {
-  --pp-success-soft: color-mix(in srgb, var(--pp-success) 14%, transparent);
-  --pp-warning-soft: color-mix(in srgb, var(--pp-warning) 14%, transparent);
-  --pp-shadow: 0 14px 34px -20px rgb(0 0 0 / 0.55);
-  --pp-card-border: 1px solid var(--pp-line);
+/* Затмение: чистый чёрный бережёт батарею на OLED, вместо карточек тонкие линии. */
+[data-palette='eclipse'] {
+  color-scheme: light;
+  --pp-bg: #eef0f3;
+  --pp-surface: #fbfbfc;
+  --pp-surface-2: #dfe2e7;
+  --pp-surface-inverse: #14161b;
+  --pp-ink: #14161b;
+  --pp-ink-soft: #3b404a;
+  --pp-ink-muted: #525863;
+  --pp-ink-inverse: #eef0f3;
+  --pp-line: rgb(20 22 27 / 0.13);
+  --pp-line-strong: rgb(20 22 27 / 0.3);
+  --pp-accent: #8a5a12;
+  --pp-accent-soft: rgb(138 90 18 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a3202f;
+  --pp-danger-soft: rgb(163 32 47 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #22663a;
+  --pp-warning: #7a5200;
+  --pp-data-1: #8a5a12;
+  --pp-data-2: #3c5a8f;
+  --pp-data-3: #2c7280;
+  --pp-data-4: #8a4a68;
+  --pp-data-5: #5d6470;
+  --pp-title-weight: 260;
+  --pp-title-tracking: -0.045em;
+  --pp-radius: 14px;
+  --pp-radius-lg: 20px;
+  --pp-shadow: none;
+  --m-head-size: 15px;
+  --m-head-weight: 400;
+  --m-head-ink: var(--pp-ink-soft);
+  --m-track: 2px;
+  --m-track-radius: 1px;
+  --m-nav-bg: var(--pp-bg);
+  --m-nav-line: 0 solid transparent;
+  --m-nav-icon: var(--pp-ink);
+  --m-pill: var(--pp-accent);
+  --m-pill-w: 5px;
+  --m-pill-h: 5px;
+  --m-pill-top: 52px;
+  --m-pill-radius: 50%;
+}
+
+[data-palette='eclipse'][data-theme='dark'] {
+  --m-veil: 6%;
+  color-scheme: dark;
+  --pp-bg: #000000;
+  --pp-surface: #08090b;
+  --pp-surface-2: #1a1c21;
+  --pp-surface-inverse: #f4f5f7;
+  --pp-ink: #f4f5f7;
+  --pp-ink-soft: #c9ccd3;
+  --pp-ink-muted: #989da8;
+  --pp-ink-inverse: #000000;
+  --pp-line: rgb(244 245 247 / 0.11);
+  --pp-line-strong: rgb(244 245 247 / 0.26);
+  --pp-accent: #ffc98a;
+  --pp-accent-soft: rgb(255 201 138 / 0.17);
+  --pp-accent-ink: #241300;
+  --pp-danger: #ff8b8b;
+  --pp-danger-soft: rgb(255 139 139 / 0.14);
+  --pp-danger-ink: #2a0707;
+  --pp-success: #86d49c;
+  --pp-warning: #f5c661;
+  --pp-data-1: #ffc98a;
+  --pp-data-2: #8fb4ff;
+  --pp-data-3: #7ed0d6;
+  --pp-data-4: #e79ac0;
+  --pp-data-5: #aab0bc;
+  --pp-card-border: 1px solid rgb(244 245 247 / 0.16);
+}
+
+/* Дюны: мягкая форма наплывом и книжная антиква. */
+[data-palette='dunes'] {
+  color-scheme: light;
+  --pp-bg: #f6e8d6;
+  --pp-surface: #fffaf1;
+  --pp-surface-2: #ecdac2;
+  --pp-surface-inverse: #33241a;
+  --pp-ink: #33241a;
+  --pp-ink-soft: #594436;
+  --pp-ink-muted: #69533f;
+  --pp-ink-inverse: #f6e8d6;
+  --pp-line: rgb(51 36 26 / 0.13);
+  --pp-line-strong: rgb(51 36 26 / 0.3);
+  --pp-accent: #9a4a1c;
+  --pp-accent-soft: rgb(154 74 28 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a52436;
+  --pp-danger-soft: rgb(165 36 54 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #3d6a2c;
+  --pp-warning: #7d5200;
+  --pp-data-1: #9a4a1c;
+  --pp-data-2: #6d6f1f;
+  --pp-data-3: #2f6680;
+  --pp-data-4: #a06a10;
+  --pp-data-5: #8a4256;
+  --pp-font-display: 'Literata Variable', Georgia, serif;
+  --pp-kicker-font: 'Literata Variable', Georgia, serif;
+  --pp-kicker-style: italic;
+  --pp-title-weight: 380;
+  --pp-title-tracking: -0.03em;
+  /* Два значения: в calc() и вместе с другими углами этот токен не годится. */
+  --pp-radius: 6px 20px;
+  --m-corner: 14px;
+  --pp-radius-lg: 8px 34px;
+  --pp-card-border: 0 solid transparent;
+  --m-head-font: 'Literata Variable', Georgia, serif;
+  --m-head-size: 20px;
+  --m-head-weight: 420;
+  --m-main-radius: 8px 26px;
+  --m-track: 8px;
+  --m-track-radius: 2px 8px;
+  --m-nav-radius: 34px 34px 0 0;
+  --m-nav-line: 0 solid transparent;
+  --m-nav-shadow: 0 -10px 30px -18px rgb(60 30 0 / 0.5);
+  --m-pill-w: 58px;
+  --m-pill-h: 34px;
+  --m-pill-radius: 8px 22px;
+}
+
+[data-palette='dunes'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #090d18;
+  --pp-surface: #141b2c;
+  --pp-surface-2: #232d44;
+  --pp-surface-inverse: #eef1fa;
+  --pp-ink: #eef1fa;
+  --pp-ink-soft: #c8d0e4;
+  --pp-ink-muted: #98a4c0;
+  --pp-ink-inverse: #090d18;
+  --pp-line: rgb(238 241 250 / 0.11);
+  --pp-line-strong: rgb(238 241 250 / 0.26);
+  --pp-accent: #f0bd85;
+  --pp-accent-soft: rgb(240 189 133 / 0.17);
+  --pp-accent-ink: #231300;
+  --pp-danger: #ff929b;
+  --pp-danger-soft: rgb(255 146 155 / 0.14);
+  --pp-danger-ink: #280a0d;
+  --pp-success: #93d3a0;
+  --pp-warning: #f0c668;
+  --pp-data-1: #f0bd85;
+  --pp-data-2: #8fb2f0;
+  --pp-data-3: #8fd0c4;
+  --pp-data-4: #e6a0a8;
+  --pp-data-5: #b9b3e6;
+}
+
+/* Малахит: резная рамка из латуни, панель из самого камня. */
+[data-palette='malachite'] {
+  color-scheme: light;
+  --pp-bg: #dcefe3;
+  --pp-surface: #f8fdf9;
+  --pp-surface-2: #c8e2d2;
+  --pp-surface-inverse: #0c2a1d;
+  --pp-ink: #0c2a1d;
+  --pp-ink-soft: #2a4a3a;
+  --pp-ink-muted: #3f5f4e;
+  --pp-ink-inverse: #dcefe3;
+  --pp-line: rgb(12 42 29 / 0.13);
+  --pp-line-strong: rgb(12 42 29 / 0.3);
+  --pp-accent: #0b6240;
+  --pp-accent-soft: rgb(11 98 64 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a5253a;
+  --pp-danger-soft: rgb(165 37 58 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #1f6a35;
+  --pp-warning: #775200;
+  --pp-data-1: #0b6240;
+  --pp-data-2: #8a6410;
+  --pp-data-3: #2a628c;
+  --pp-data-4: #9a4a2a;
+  --pp-data-5: #56704a;
+  --pp-font-display: 'Playfair Display Variable', Georgia, serif;
+  --pp-kicker-font: 'Playfair Display Variable', Georgia, serif;
+  --pp-title-weight: 620;
+  --pp-title-tracking: -0.01em;
+  --pp-radius: 4px;
+  --pp-radius-lg: 6px;
+  --pp-radius-sm: 3px;
+  --pp-radius-control: 4px;
+  --pp-card-border: 1px solid #a8843f;
+  --pp-shadow: inset 0 0 0 3px var(--pp-surface), inset 0 0 0 4px rgb(168 132 63 / 0.45);
+  --m-head-font: 'Playfair Display Variable', Georgia, serif;
+  --m-head-size: 20px;
+  --m-head-weight: 620;
+  --m-track: 8px;
+  --m-track-radius: 0px;
+  --m-track-fill: linear-gradient(90deg, #8a6410, #c9a14e);
+  --m-nav-bg: #0a4a32;
+  --m-nav-line: 2px solid #c9a14e;
+  --m-nav-ink: #b5d6c4;
+  --m-nav-on: #ffffff;
+  --m-nav-icon: #f0cd84;
+  --m-pill: rgb(240 205 132 / 0.16);
+  --m-pill-w: 62px;
+  --m-pill-h: 56px;
+  --m-pill-radius: 3px;
+}
+
+[data-palette='malachite'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #02140d;
+  --pp-surface: #07251a;
+  --pp-surface-2: #0f3b2a;
+  --pp-surface-inverse: #eaf8f0;
+  --pp-ink: #eaf8f0;
+  --pp-ink-soft: #bfdccd;
+  --pp-ink-muted: #8fb8a3;
+  --pp-ink-inverse: #02140d;
+  --pp-line: rgb(234 248 240 / 0.11);
+  --pp-line-strong: rgb(234 248 240 / 0.26);
+  --pp-accent: #e3bd6d;
+  --pp-accent-soft: rgb(227 189 109 / 0.17);
+  --pp-accent-ink: #211500;
+  --pp-danger: #ff9399;
+  --pp-danger-soft: rgb(255 147 153 / 0.14);
+  --pp-danger-ink: #280a0d;
+  --pp-success: #86dba0;
+  --pp-warning: #f2ca6a;
+  --pp-data-1: #e3bd6d;
+  --pp-data-2: #5fd3a0;
+  --pp-data-3: #84b9ec;
+  --pp-data-4: #eb9c78;
+  --pp-data-5: #b9cf8a;
+  --m-nav-bg: #052c1e;
+}
+
+/* Мрамор: журнальная вёрстка, прямые углы, золотая нить сверху. */
+[data-palette='marble'] {
+  color-scheme: light;
+  --pp-bg: #f1f0ee;
+  --pp-surface: #ffffff;
+  --pp-surface-2: #e2e0dc;
+  --pp-surface-inverse: #1a1a1c;
+  --pp-ink: #1a1a1c;
+  --pp-ink-soft: #424246;
+  --pp-ink-muted: #5a5a60;
+  --pp-ink-inverse: #f1f0ee;
+  --pp-line: rgb(26 26 28 / 0.13);
+  --pp-line-strong: rgb(26 26 28 / 0.3);
+  --pp-accent: #7d5a1c;
+  --pp-accent-soft: rgb(125 90 28 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #9f2233;
+  --pp-danger-soft: rgb(159 34 51 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2b663c;
+  --pp-warning: #785300;
+  --pp-data-1: #7d5a1c;
+  --pp-data-2: #44556e;
+  --pp-data-3: #7a4a50;
+  --pp-data-4: #4c6b5a;
+  --pp-data-5: #6b6b72;
+  --pp-font-display: 'Playfair Display Variable', Georgia, serif;
+  --pp-kicker-font: 'Playfair Display Variable', Georgia, serif;
+  --pp-kicker-style: italic;
+  --pp-title-weight: 400;
+  --pp-title-tracking: -0.02em;
+  --pp-radius: 0px;
+  --pp-radius-lg: 0px;
+  --pp-radius-sm: 0px;
+  --pp-radius-control: 0px;
+  --pp-shadow: 0 18px 40px -30px rgb(0 0 0 / 0.6);
+  --m-sheen: linear-gradient(90deg, #b98f45, #e6cb8c 45%, #a37a34) top / 100% 2px no-repeat;
+  --m-head-font: 'Playfair Display Variable', Georgia, serif;
+  --m-head-size: 22px;
+  --m-head-weight: 400;
+  --m-track: 3px;
+  --m-track-radius: 0px;
+  --m-track-fill: linear-gradient(90deg, #a37a34, #d9b566);
+  --m-nav-icon: var(--pp-ink);
+  --m-pill: linear-gradient(90deg, #b98f45, #e6cb8c 45%, #a37a34);
+  --m-pill-w: 36px;
+  --m-pill-h: 2px;
+  --m-pill-top: 49px;
+  --m-pill-radius: 0px;
+}
+
+[data-palette='marble'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #08080a;
+  --pp-surface: #131316;
+  --pp-surface-2: #26262b;
+  --pp-surface-inverse: #f5f4f1;
+  --pp-ink: #f5f4f1;
+  --pp-ink-soft: #d0cecb;
+  --pp-ink-muted: #a4a2a2;
+  --pp-ink-inverse: #08080a;
+  --pp-line: rgb(245 244 241 / 0.11);
+  --pp-line-strong: rgb(245 244 241 / 0.26);
+  --pp-accent: #e2c07c;
+  --pp-accent-soft: rgb(226 192 124 / 0.17);
+  --pp-accent-ink: #201500;
+  --pp-danger: #ff9094;
+  --pp-danger-soft: rgb(255 144 148 / 0.14);
+  --pp-danger-ink: #280a0b;
+  --pp-success: #92d1a2;
+  --pp-warning: #f0c86c;
+  --pp-data-1: #e2c07c;
+  --pp-data-2: #a9bbd6;
+  --pp-data-3: #d9a0a6;
+  --pp-data-4: #a3c7b2;
+  --pp-data-5: #b9b8bf;
+}
+
+/* Бархат: вечерний вид, карточки с мягким переливом, висячая панель. */
+[data-palette='velvet'] {
+  color-scheme: light;
+  --pp-bg: #f6e3e1;
+  --pp-surface: #fff8f6;
+  --pp-surface-2: #eccfcd;
+  --pp-surface-inverse: #3a1019;
+  --pp-ink: #3a1019;
+  --pp-ink-soft: #63323b;
+  --pp-ink-muted: #74434b;
+  --pp-ink-inverse: #f6e3e1;
+  --pp-line: rgb(58 16 25 / 0.13);
+  --pp-line-strong: rgb(58 16 25 / 0.3);
+  --pp-accent: #9a1f3d;
+  --pp-accent-soft: rgb(154 31 61 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a01c1c;
+  --pp-danger-soft: rgb(160 28 28 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #3a6638;
+  --pp-warning: #7a5000;
+  --pp-data-1: #9a1f3d;
+  --pp-data-2: #7a5a14;
+  --pp-data-3: #5a4a8a;
+  --pp-data-4: #2f6a72;
+  --pp-data-5: #a04a30;
+  --pp-font-display: 'Literata Variable', Georgia, serif;
+  --pp-title-weight: 300;
+  --pp-title-tracking: -0.04em;
+  --pp-kicker-font: 'Literata Variable', Georgia, serif;
+  --pp-kicker-style: italic;
+  --pp-radius: 20px;
+  --pp-radius-lg: 28px;
+  --m-sheen: linear-gradient(150deg, rgb(255 120 140 / 0.13), transparent 42%, rgb(0 0 0 / 0.06));
+  --m-head-font: 'Literata Variable', Georgia, serif;
+  --m-head-size: 18px;
+  --m-head-weight: 400;
+  --m-main-radius: 26px;
+  --m-track: 5px;
+  --m-nav-inset: 0px;
+  --m-nav-bottom: calc(var(--safe-bottom, 0px) + 6px);
+  --m-nav-gap: 14px;
+  --m-nav-size: clamp(9.5px, 2.75vw, 12px);
+  --m-nav-radius: 26px;
+  --m-nav-line: 1px solid color-mix(in srgb, var(--pp-accent) 35%, transparent);
+  --m-nav-shadow: 0 12px 30px -14px rgb(40 0 10 / 0.7);
+  --m-nav-icon: var(--pp-accent-ink);
+  --m-pill: var(--pp-accent);
+  --m-pill-w: 40px;
+  --m-pill-h: 33px;
+  --m-pill-radius: 13px;
+}
+
+[data-palette='velvet'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #12030a;
+  --pp-surface: #240912;
+  --pp-surface-2: #3b1420;
+  --pp-surface-inverse: #fdecee;
+  --pp-ink: #fdecee;
+  --pp-ink-soft: #e6c3c9;
+  --pp-ink-muted: #c4949d;
+  --pp-ink-inverse: #12030a;
+  --pp-line: rgb(253 236 238 / 0.11);
+  --pp-line-strong: rgb(253 236 238 / 0.26);
+  --pp-accent: #ff9fb0;
+  --pp-accent-soft: rgb(255 159 176 / 0.17);
+  --pp-accent-ink: #2e0410;
+  --pp-danger: #ffa08c;
+  --pp-danger-soft: rgb(255 160 140 / 0.14);
+  --pp-danger-ink: #2c0b04;
+  --pp-success: #a3d49a;
+  --pp-warning: #f3c56c;
+  --pp-data-1: #ff9fb0;
+  --pp-data-2: #ecc27a;
+  --pp-data-3: #b9a6f0;
+  --pp-data-4: #86cfd0;
+  --pp-data-5: #f0a07c;
+}
+
+/* Лава: рубленые углы, техничный шрифт, раскалённая кромка. */
+[data-palette='lava'] {
+  color-scheme: light;
+  --pp-bg: #e6e3e0;
+  --pp-surface: #fbfaf9;
+  --pp-surface-2: #d5d1cd;
+  --pp-surface-inverse: #1d1917;
+  --pp-ink: #1d1917;
+  --pp-ink-soft: #443d39;
+  --pp-ink-muted: #574f4a;
+  --pp-ink-inverse: #e6e3e0;
+  --pp-line: rgb(29 25 23 / 0.13);
+  --pp-line-strong: rgb(29 25 23 / 0.3);
+  --pp-accent: #b0330a;
+  --pp-accent-soft: rgb(176 51 10 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #9b1030;
+  --pp-danger-soft: rgb(155 16 48 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2c6636;
+  --pp-warning: #765000;
+  --pp-data-1: #b0330a;
+  --pp-data-2: #8a6400;
+  --pp-data-3: #3f5f7a;
+  --pp-data-4: #7a3a5a;
+  --pp-data-5: #5f5a56;
+  --pp-font-display: 'Tektur Variable', system-ui, sans-serif;
+  --pp-kicker-font: 'Tektur Variable', system-ui, sans-serif;
+  --pp-title-weight: 600;
+  --pp-title-tracking: 0;
+  --pp-radius: 2px;
+  --pp-radius-lg: 2px;
+  --pp-radius-sm: 2px;
+  --pp-radius-control: 2px;
+  --m-sheen: linear-gradient(#ffb03a, #f0420c 60%, #8c1a04) left / 3px 100% no-repeat;
+  --m-head-font: 'Tektur Variable', system-ui, sans-serif;
+  --m-head-size: 15px;
+  --m-head-weight: 600;
+  --m-head-case: uppercase;
+  --m-head-space: 0.05em;
+  --m-track: 10px;
+  --m-track-radius: 0px;
+  --m-track-fill: linear-gradient(90deg, #8c1a04, #f0420c 60%, #ffb03a);
+  --m-track-mask: repeating-linear-gradient(115deg, #000 0 11px, transparent 11px 14px);
+  --m-nav-font: 'Tektur Variable', system-ui, sans-serif;
+  --m-nav-on: var(--pp-accent-ink);
+  --m-nav-icon: var(--pp-accent-ink);
+  --m-pill: var(--pp-accent);
+  --m-pill-w: 100%;
+  --m-pill-h: 56px;
+  --m-pill-radius: 0px;
+}
+
+[data-palette='lava'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #0a0706;
+  --pp-surface: #171211;
+  --pp-surface-2: #2b2320;
+  --pp-surface-inverse: #f8efea;
+  --pp-ink: #f8efea;
+  --pp-ink-soft: #dac8c0;
+  --pp-ink-muted: #b09c93;
+  --pp-ink-inverse: #0a0706;
+  --pp-line: rgb(248 239 234 / 0.11);
+  --pp-line-strong: rgb(248 239 234 / 0.26);
+  --pp-accent: #ff7a3c;
+  --pp-accent-soft: rgb(255 122 60 / 0.17);
+  --pp-accent-ink: #240900;
+  --pp-danger: #ff8fa3;
+  --pp-danger-soft: rgb(255 143 163 / 0.14);
+  --pp-danger-ink: #2c0710;
+  --pp-success: #97cf92;
+  --pp-warning: #ffc44d;
+  --pp-data-1: #ff7a3c;
+  --pp-data-2: #ffc44d;
+  --pp-data-3: #8fb6d9;
+  --pp-data-4: #e08bb0;
+  --pp-data-5: #b8aaa3;
+}
+
+/* Винил: проигрыватель — тяжёлый гротеск и клавиши вместо вкладок. */
+[data-palette='vinyl'] {
+  color-scheme: light;
+  --pp-bg: #e5e4e1;
+  --pp-surface: #f9f8f6;
+  --pp-surface-2: #d6d4cf;
+  --pp-surface-inverse: #161615;
+  --pp-ink: #161615;
+  --pp-ink-soft: #3d3c3a;
+  --pp-ink-muted: #53524f;
+  --pp-ink-inverse: #e5e4e1;
+  --pp-line: rgb(22 22 21 / 0.13);
+  --pp-line-strong: rgb(22 22 21 / 0.3);
+  --pp-accent: #b23a12;
+  --pp-accent-soft: rgb(178 58 18 / 0.14);
+  --pp-accent-ink: #ffffff;
+  --pp-danger: #a11432;
+  --pp-danger-soft: rgb(161 20 50 / 0.1);
+  --pp-danger-ink: #ffffff;
+  --pp-success: #2a6538;
+  --pp-warning: #755000;
+  --pp-data-1: #b23a12;
+  --pp-data-2: #2f5d73;
+  --pp-data-3: #7a6a1a;
+  --pp-data-4: #5b4a7a;
+  --pp-data-5: #62615d;
+  --pp-title-weight: 820;
+  --pp-title-tracking: -0.055em;
+  --pp-kicker-font: 'JetBrains Mono Variable', monospace;
+  --pp-radius: 10px;
+  --pp-radius-lg: 14px;
+  --pp-radius-sm: 6px;
+  --pp-radius-control: 8px;
+  --pp-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset, 0 -2px 0 rgb(0 0 0 / 0.12) inset, 0 12px 24px -18px rgb(0 0 0 / 0.7);
+  --m-head-size: 19px;
+  --m-head-weight: 780;
+  --m-head-space: -0.03em;
+  --m-track: 14px;
+  --m-track-radius: 0px;
+  --m-track-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px);
+  --m-nav-bg: var(--pp-surface-2);
+  --m-nav-font: 'JetBrains Mono Variable', monospace;
+  --m-pill: var(--pp-surface);
+  --m-pill-w: calc(100% - 6px);
+  --m-pill-h: 56px;
+  --m-pill-radius: 8px;
+  --m-pill-line: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 3px 0 rgb(0 0 0 / 0.28);
+}
+
+[data-palette='vinyl'][data-theme='dark'] {
+  color-scheme: dark;
+  --pp-bg: #080808;
+  --pp-surface: #171716;
+  --pp-surface-2: #292826;
+  --pp-surface-inverse: #f6f3ee;
+  --pp-ink: #f6f3ee;
+  --pp-ink-soft: #d3cec6;
+  --pp-ink-muted: #a6a099;
+  --pp-ink-inverse: #080808;
+  --pp-line: rgb(246 243 238 / 0.11);
+  --pp-line-strong: rgb(246 243 238 / 0.26);
+  --pp-accent: #ff8350;
+  --pp-accent-soft: rgb(255 131 80 / 0.17);
+  --pp-accent-ink: #230b00;
+  --pp-danger: #ff8c9c;
+  --pp-danger-soft: rgb(255 140 156 / 0.14);
+  --pp-danger-ink: #2b080f;
+  --pp-success: #93d09c;
+  --pp-warning: #f2c35e;
+  --pp-data-1: #ff8350;
+  --pp-data-2: #7fbcd6;
+  --pp-data-3: #d9c662;
+  --pp-data-4: #b6a0e6;
+  --pp-data-5: #b3aea6;
+  --pp-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 -2px 0 rgb(0 0 0 / 0.4) inset, 0 12px 24px -18px #000;
 }

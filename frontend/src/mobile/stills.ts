@@ -1,15 +1,8 @@
-/** Кадры сцен: фон до запуска шейдера и миниатюры в настройках. */
+/** Фоны тем и их уменьшенные копии для выбора темы; рисует `scripts/phone-stills.mjs`. */
 import type { PhonePalette } from '$lib/api/types';
 
-import layersDark from './stills/layers-dark.webp';
-import layersLight from './stills/layers-light.webp';
-import resinDark from './stills/resin-dark.webp';
-import resinLight from './stills/resin-light.webp';
-import titanDark from './stills/titan-dark.webp';
-import titanLight from './stills/titan-light.webp';
+const FILES = import.meta.glob<string>('./stills/*.webp', { eager: true, query: '?url', import: 'default' });
 
-export const THEME_STILLS: Record<PhonePalette, Record<'dark' | 'light', string>> = {
-  layers: { dark: layersDark, light: layersLight },
-  resin: { dark: resinDark, light: resinLight },
-  titan: { dark: titanDark, light: titanLight },
-};
+export function still(palette: PhonePalette, mode: 'dark' | 'light', small = false): string {
+  return FILES[`./stills/${palette}-${mode}${small ? '-s' : ''}.webp`] ?? '';
+}

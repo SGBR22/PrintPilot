@@ -3,6 +3,7 @@
 
   import MainLayout from '$app/layout/MainLayout.svelte';
   import { initRouter, routerState } from '$app/router.svelte';
+  import { loadState, watchLoad } from '$lib/load/load.svelte';
   import { revision, startChangeStream } from '$lib/stores/changes.svelte';
   import { loadSpools, spoolsState } from '$lib/stores/spools.svelte';
   import { startSystemPolling } from '$lib/stores/system.svelte';
@@ -40,6 +41,8 @@
     void palette;
     return watchSmoothness(quality);
   });
+
+  $effect(() => (loadState.on ? watchLoad() : undefined));
 
   $effect(() => {
     if (revision('spools') > 0 && untrack(() => spoolsState.loaded)) untrack(() => void loadSpools());

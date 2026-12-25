@@ -6,6 +6,7 @@
  * модуля и не собирают URL вручную.
  */
 
+import type { LoadSample } from '$lib/load/load.svelte';
 import type {
   AmsImportDecision,
   AmsImportResultView,
@@ -98,6 +99,11 @@ function isAbortError(error: unknown): boolean {
 /** Проверка здоровья ядра. */
 export function getHealth(): Promise<HealthResponse> {
   return request<HealthResponse>('/meta/health');
+}
+
+/** Нагрузка программы на компьютер. */
+export function getLoad(): Promise<LoadSample> {
+  return request<LoadSample>('/meta/load');
 }
 
 /** Описание запущенного ядра. */

@@ -3,7 +3,7 @@
   import type { LocaleCode } from '$lib/api/types';
   import { fleetSummary, type FleetStatus } from '$lib/dashboard/overview';
   import { formatNumber } from '$lib/format';
-  import { t } from '$lib/i18n';
+  import { t, tn } from '$lib/i18n';
   import { printersState } from '$lib/printers/store.svelte';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { spoolsState } from '$lib/stores/spools.svelte';
@@ -19,12 +19,12 @@
     <li class="chip chip--{status}" class:is-zero={summary[status] === 0}>
       <i aria-hidden="true"></i>
       <span class="chip__value">{summary[status]}</span>
-      <span class="chip__label">{t(`overview.status.${status}`)}</span>
+      <span class="chip__label">{tn(`overview.status.${status}`, summary[status])}</span>
     </li>
   {/each}
   <li class="chip chip--stock">
     <span class="chip__value">{spoolsState.items.length}</span>
-    <span class="chip__label">{t('overview.spools', { grams: formatNumber(grams / 1000, locale) })}</span>
+    <span class="chip__label">{tn('overview.spools', spoolsState.items.length, { grams: formatNumber(grams / 1000, locale) })}</span>
   </li>
 </ul>
 

@@ -2661,6 +2661,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2911,6 +2920,16 @@ dependencies = [
  "block2",
  "libc",
  "objc2",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -3345,7 +3364,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "pp-api"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "axum",
  "chrono",
@@ -3370,7 +3389,7 @@ dependencies = [
 
 [[package]]
 name = "pp-app"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "axum",
  "chrono",
@@ -3398,7 +3417,7 @@ dependencies = [
 
 [[package]]
 name = "pp-domain"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
  "serde",
@@ -3409,7 +3428,7 @@ dependencies = [
 
 [[package]]
 name = "pp-service"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3431,6 +3450,7 @@ dependencies = [
  "sha2",
  "socket2",
  "sqlx",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3444,7 +3464,7 @@ dependencies = [
 
 [[package]]
 name = "pp-store"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
  "pp-domain",
@@ -3475,7 +3495,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "printpilot-mobile"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3499,7 +3519,7 @@ dependencies = [
 
 [[package]]
 name = "printpilot-studio"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "pp-app",
  "pp-domain",
@@ -4988,6 +5008,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sysinfo"
+version = "0.36.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "252800745060e7b9ffb7b2badbd8b31cfa4aa2e61af879d0a3bf2a317c20217d"
+dependencies = [
+ "libc",
+ "memchr",
+ "ntapi",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "windows",
 ]
 
 [[package]]

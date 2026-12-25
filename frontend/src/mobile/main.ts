@@ -3,8 +3,12 @@ import { mount } from 'svelte';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/jura';
+import '@fontsource-variable/literata';
+import '@fontsource-variable/literata/wght-italic.css';
 import '@fontsource-variable/manrope';
+import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/raleway';
+import '@fontsource-variable/tektur';
 
 import '../app.css';
 import './themes.css';

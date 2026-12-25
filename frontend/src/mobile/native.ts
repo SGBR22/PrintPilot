@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { ApiError, type ApiErrorCode } from '$lib/api/errors';
 
+import { type LoadSample, type PhoneCounters, phoneSample } from '$lib/load/load.svelte';
+
 import { prefs } from './prefs.svelte';
 
 export const onPhone = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -47,6 +49,16 @@ export function keepAwake(on: boolean): void {
 /** Цвет значков строки состояния под тему приложения. */
 export function paintBars(light: boolean): void {
   if (onPhone) void invoke('paint_bars', { light }).catch(() => {});
+}
+
+let counters: PhoneCounters | null = null;
+
+export async function readLoad(): Promise<LoadSample> {
+  const next = JSON.parse(await call<string>('load')) as PhoneCounters;
+  const moving = document.getAnimations().filter((item) => item.playState === 'running').length;
+  const sample = phoneSample(next, counters, moving);
+  counters = next;
+  return sample;
 }
 
 export function toBackground(): void {

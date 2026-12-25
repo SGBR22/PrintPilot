@@ -5,6 +5,8 @@
   import { routeSection } from '$app/router';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n';
+  import { loadState } from '$lib/load/load.svelte';
+  import { brief, percent } from '$lib/load/text';
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
   import { systemState } from '$lib/stores/system.svelte';
   import StatusDot from '$lib/ui/StatusDot.svelte';
@@ -54,6 +56,11 @@
   </nav>
 
   <div class="footer">
+    {#if loadState.on}
+      <a class="load" href={settingsHref('system')} title={brief(loadState.sample)}>
+        {collapsed ? percent(loadState.sample?.app_cpu) : brief(loadState.sample)}
+      </a>
+    {/if}
     <a
       class="status-link"
       href={settingsHref('system')}
@@ -93,6 +100,15 @@
   .sidebar.is-collapsed {
     width: var(--pp-sidebar-width-collapsed);
     padding-inline: var(--pp-space-2);
+  }
+
+  .load {
+    padding: 4px var(--pp-space-2);
+    overflow: hidden;
+    color: var(--pp-ink-soft);
+    font: 11px/1.4 var(--pp-font-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .brand {
