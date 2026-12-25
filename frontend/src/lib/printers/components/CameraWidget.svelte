@@ -12,9 +12,20 @@
 
   import { cameraMessage } from '../format';
 
-  let { snapshot }: { snapshot: PrinterSnapshot } = $props();
+  let { snapshot, showAge = false }: { snapshot: PrinterSnapshot; showAge?: boolean } = $props();
 
   let frame = $state<string | null>(null);
+  let takenAt = $state(0);
+  let now = $state(0);
+  const age = $derived(Math.floor((now - takenAt) / 1000));
+
+  // Связь пропала, а последний кадр остался: он не должен сойти за свежий.
+  $effect(() => {
+    if (!showAge) return;
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+
   let error = $state<string>('');
   let waiting = $state(true);
   let fingerprint = $state('');
@@ -56,6 +67,7 @@
         if (stopped) return;
         revoke();
         frame = URL.createObjectURL(blob);
+        takenAt = Date.now();
         error = '';
         waiting = false;
       } catch (cause) {
@@ -105,6 +117,7 @@
 <div class="camera" class:has-frame={Boolean(frame)}>
   {#if frame}
     <img src={frame} alt={t('printers.widget.camera.title')} />
+    {#if showAge && age >= 3}<span class="camera__age">{t('m.camera.age', { seconds: age })}</span>{/if}
   {:else if mode === 'rtsp'}
     <p class="camera__state">{t('printers.camera_rtsp')}</p>
   {:else if mode === 'none'}
@@ -166,6 +179,19 @@
     height: 100%;
     object-fit: contain;
     display: block;
+  }
+
+  .camera__age {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #ff8a80;
+    background: rgb(0 0 0 / 0.8);
+    color: #ffb4ab;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
 
   .camera__state {

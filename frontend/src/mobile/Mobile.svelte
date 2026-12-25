@@ -162,13 +162,13 @@
       if (!pairing.back()) toBackground();
       return;
     }
-    const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+    const dialogs = document.querySelectorAll<HTMLElement>('dialog[open], [data-back]');
     const top = dialogs[dialogs.length - 1];
     const step = backStep(window.location.hash, Boolean(top), home);
     if (step.kind === 'leave') toBackground();
     else if (step.kind === 'go') window.location.hash = step.hash;
     // Как Esc на компьютере: окно с несохранёнными правками может отказаться.
-    else if (top?.dispatchEvent(new Event('cancel', { cancelable: true }))) top.close();
+    else if (top?.dispatchEvent(new Event('cancel', { cancelable: true })) && top instanceof HTMLDialogElement) top.close();
   }
 
   onMount(() => {
@@ -331,7 +331,7 @@
     min-height: 54px;
     padding-top: 5px;
     color: var(--pp-ink-muted);
-    font-size: 12px;
+    font-size: clamp(10.5px, 3.2vw, 12px);
   }
 
   nav a span {

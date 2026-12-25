@@ -11,6 +11,8 @@ export interface Prefs {
   keep_awake: boolean;
   notify: boolean;
   lock: boolean;
+  /** Камера на экране принтера развёрнута. */
+  camera: boolean;
 }
 
 function read(): Prefs {
@@ -29,6 +31,7 @@ function read(): Prefs {
     keep_awake: flag('keep_awake', true),
     notify: flag('notify', true),
     lock: flag('lock', false),
+    camera: flag('camera', true),
   };
 }
 
