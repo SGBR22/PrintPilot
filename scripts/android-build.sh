@@ -33,7 +33,8 @@ if ! (cd mobile && ../node_modules/.bin/tauri android build "${flags[@]}"); then
 fi
 # Отладочная сборка кода не удаляет, поэтому такую поломку сканера видно только здесь.
 if [ "$profile" = release ]; then
-  usage=$android/app/build/outputs/mapping/${flavor,}Release/usage.txt
+  # tauri кладёт отчёт в universalRelease, запасной путь через Gradle — в папку архитектуры.
+  usage=$(ls -t "$android"/app/build/outputs/mapping/*Release/usage.txt 2>/dev/null | head -1 || true)
   [ -f "$usage" ] || { echo "нет отчёта R8: $usage" >&2; exit 1; }
   if lost=$(awk '/^[^ ].*:$/ { name = $0 } /void <init>\(\)$/ && name ~ /Registrar:$/ { print name }' "$usage") && [ -n "$lost" ]; then
     printf 'R8 удалил конструкторы, без них сканер закроет приложение:\n%s\n' "$lost" >&2
