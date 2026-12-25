@@ -405,6 +405,10 @@
       grid-column: 1 / -1;
     }
 
+    .load {
+      padding-bottom: var(--safe-bottom);
+    }
+
     main:not(.lock) {
       grid-area: 2 / 2;
       padding-left: 0;

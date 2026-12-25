@@ -49,6 +49,6 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(color-mix(in srgb, var(--pp-bg) 70%, transparent), color-mix(in srgb, var(--pp-bg) 42%, transparent) 45%, color-mix(in srgb, var(--pp-bg) 68%, transparent));
+    background: linear-gradient(color-mix(in srgb, var(--pp-bg) calc(70% + var(--m-veil)), transparent), color-mix(in srgb, var(--pp-bg) calc(42% + var(--m-veil)), transparent) 45%, color-mix(in srgb, var(--pp-bg) calc(68% + var(--m-veil)), transparent));
   }
 </style>

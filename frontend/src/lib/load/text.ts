@@ -23,19 +23,19 @@ const degrees = (value: Maybe): string => (value == null ? '—' : `${round(valu
 const watts = (value: Maybe): string => (value == null ? '—' : `${round(value, 1)} ${t('load.watt')}`);
 
 /** Строки подробного вида: название и значение. */
-export function rows(sample: LoadSample | null): [string, string][] {
+export function rows(sample: LoadSample | null, onPhone = false): [string, string][] {
   const phone = sample?.phone;
   const memory = sample?.system_memory == null ? '—' : t('load.of', { used: bytes(sample.system_memory), total: bytes(sample.total_memory) });
   const list: [string, string][] = [
     [t('load.app_cpu'), percent(sample?.app_cpu)],
     [t('load.app_memory'), bytes(sample?.app_memory)],
   ];
-  if (phone) {
+  if (onPhone) {
     list.push(
-      [t('load.power'), phone.plugged ? t('load.charging') : watts(phone.watts)],
-      [t('load.temperature'), degrees(phone.temperature)],
-      [t('load.thermal'), t(`load.thermal.${Math.min(4, Math.max(0, phone.thermal)) as 0}`)],
-      [t('load.moving'), String(phone.moving)],
+      [t('load.power'), phone?.plugged ? t('load.charging') : watts(phone?.watts)],
+      [t('load.temperature'), degrees(phone?.temperature)],
+      [t('load.thermal'), phone ? t(`load.thermal.${Math.min(4, Math.max(0, phone.thermal)) as 0}`) : '—'],
+      [t('load.moving'), phone ? String(phone.moving) : '—'],
     );
   } else list.push([t('load.system_cpu'), percent(sample?.system_cpu)]);
   list.push([t('load.system_memory'), memory]);

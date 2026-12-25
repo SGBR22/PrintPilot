@@ -290,7 +290,7 @@
   position: absolute;
   inset: 4px auto 4px 4px;
   width: calc((100% - 8px) / var(--of));
-  border-radius: calc(var(--pp-radius) - 4px);
+  border-radius: inherit;
   background: var(--pp-surface);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
   transform: translateX(calc(var(--at) * 100%));
@@ -546,7 +546,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   width: 100%;
-  border-radius: 26px;
+  border-radius: var(--pp-radius);
 }
 
 :root[data-mobile] .history .filters {
@@ -677,7 +677,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   justify-self: stretch;
   align-self: stretch;
-  border-radius: 26px;
+  border-radius: var(--pp-radius);
 }
 
 :root[data-mobile] .lab-tabs.sections button {
@@ -747,6 +747,10 @@
 /* Наведения на телефоне нет: то, что им открывалось, видно сразу. */
 :root[data-mobile] :is(.step .tools, .hero__cover select) {
   opacity: 1;
+}
+
+:root[data-mobile] main p.note {
+  color: var(--pp-ink-soft);
 }
 
 /*

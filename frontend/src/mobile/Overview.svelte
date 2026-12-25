@@ -273,7 +273,7 @@
     overflow: hidden;
     aspect-ratio: 16 / 10;
     margin-bottom: 8px;
-    border-radius: calc(var(--pp-radius) - 4px);
+    border-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
   }
 

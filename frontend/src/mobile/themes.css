@@ -11,7 +11,8 @@
   --pp-font-display: var(--pp-font-ui);
   --pp-kicker-style: normal;
   --pp-kicker-font: var(--pp-font-ui);
-  --pp-kicker-ink: var(--pp-accent);
+  /* Надзаголовок лежит прямо на картинке: чистый акцент там местами сливается. */
+  --pp-kicker-ink: color-mix(in srgb, var(--pp-accent) 45%, var(--pp-ink));
   --pp-radius-sm: 10px;
   --pp-radius: 16px;
   --pp-radius-lg: 24px;
@@ -28,6 +29,8 @@
   --m-head-case: none;
   --m-head-space: 0;
   --m-head-ink: var(--pp-ink);
+  /* Насколько плотнее обычного закрыть фон, чтобы текст на нём читался. */
+  --m-veil: 0%;
   /* Слой поверх заливки карточки: блик, кант, полоса. */
   --m-sheen: linear-gradient(transparent, transparent);
   /* Главная кнопка. */
@@ -251,6 +254,7 @@
 }
 
 [data-palette='titan'][data-theme='dark'] {
+  --m-veil: 10%;
   color-scheme: dark;
   --pp-bg: #0b0d10;
   --pp-surface: #16191d;
@@ -324,6 +328,7 @@
 }
 
 [data-palette='eclipse'][data-theme='dark'] {
+  --m-veil: 6%;
   color-scheme: dark;
   --pp-bg: #000000;
   --pp-surface: #08090b;
@@ -382,7 +387,9 @@
   --pp-kicker-style: italic;
   --pp-title-weight: 380;
   --pp-title-tracking: -0.03em;
+  /* Два значения: в calc() и вместе с другими углами этот токен не годится. */
   --pp-radius: 6px 20px;
+  --m-corner: 14px;
   --pp-radius-lg: 8px 34px;
   --pp-card-border: 0 solid transparent;
   --m-head-font: 'Literata Variable', Georgia, serif;

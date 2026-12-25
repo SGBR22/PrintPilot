@@ -195,7 +195,7 @@
       </div>
       {#if loadState.on}
         <dl class="m-card">
-          {#each rows(loadState.sample) as [name, value] (name)}<div><dt>{name}</dt><dd>{value}</dd></div>{/each}
+          {#each rows(loadState.sample, true) as [name, value] (name)}<div><dt>{name}</dt><dd>{value}</dd></div>{/each}
         </dl>
       {/if}
       <p class="muted">{t('load.hint.phone')}</p>
@@ -251,6 +251,13 @@
 
   small {
     display: block;
+  }
+
+  /* Лежат прямо на фоне, без карточки: приглушённый цвет там не читается. */
+  .muted,
+  .about,
+  .themes small {
+    color: var(--pp-ink-soft);
   }
 
   .about {
@@ -323,7 +330,7 @@
   }
 
   .themes [aria-checked='true'] strong {
-    color: var(--pp-accent);
+    color: var(--pp-kicker-ink);
   }
 
   .themes strong,

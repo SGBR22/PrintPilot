@@ -396,7 +396,7 @@
     flex-direction: column;
     border: 1px solid var(--pp-line-strong);
     border-top-width: 3px;
-    border-radius: var(--pp-radius) 6px 2px 2px;
+    border-radius: var(--m-corner, var(--pp-radius)) 6px 2px 2px;
     padding: 8px 10px 0;
   }
 
