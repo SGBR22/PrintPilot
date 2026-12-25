@@ -2,10 +2,12 @@
 
 import type {
   FoundPlate,
+  HiddenFile,
   ItemCount,
   LabProject,
   LinkedPrint,
   MaterialCheck,
+  PlanItem,
   PlanPlate,
   PlanProgress,
   PrintPlan,
@@ -42,16 +44,25 @@ const copyFilaments = (filaments: PlanPlate['filaments']): PlanPlate['filaments'
   filaments.map(({ material, color_hex, grams }) => ({ material, color_hex, grams }));
 
 export function shortName(file: string): string {
-  return file.slice(file.lastIndexOf('/') + 1).replace(/\.(gcode\.3mf|3mf|gcode)$/i, '');
+  return file.slice(file.lastIndexOf('/') + 1).replace(/\.(gcode\.3mf|3mf|gcode|stl)$/i, '');
 }
 
 export function plateName({ file, plate }: Pick<PlanPlate, 'file' | 'plate'>): string {
   return plate === null ? shortName(file) : `${shortName(file)} · ${t('history.plate', { plate })}`;
 }
 
-/** Найденные пластины, которых в плане ещё нет и которые в него поместятся. */
-export function newPlates(plan: PrintPlan, found: FoundPlate[]): FoundPlate[] {
-  const known = new Set(plan.plates.map(plateKey));
+/** «11 x 11.stl» и «11_x_11.gcode.3mf» — одна и та же деталь. */
+export function stem(file: string): string {
+  return shortName(file).toLowerCase().replace(/[\s_-]+/g, ' ').trim();
+}
+
+export function isHidden(hidden: HiddenFile[], file: Pick<PlanPlate, 'file' | 'plate'>): boolean {
+  return hidden.some((entry) => plateKey(entry) === plateKey(file));
+}
+
+/** Найденные пластины, которых в плане ещё нет, которые не убраны и поместятся в план. */
+export function newPlates(plan: PrintPlan, found: FoundPlate[], hidden: HiddenFile[] = []): FoundPlate[] {
+  const known = new Set([...plan.plates, ...hidden].map(plateKey));
   const room = Math.max(0, MAX_ROWS - Math.max(plan.items.length, plan.plates.length));
   return found
     .filter((plate) => {
@@ -61,19 +72,91 @@ export function newPlates(plan: PrintPlan, found: FoundPlate[]): FoundPlate[] {
     .slice(0, room);
 }
 
-/** Каждая новая пластина сразу становится одной деталью «1 штука за печать». */
+/** STL, которых в плане нет; `printable` — такая же деталь уже есть в файле печати. */
+export function newModels(
+  plan: PrintPlan,
+  files: string[],
+  found: FoundPlate[],
+  hidden: HiddenFile[] = [],
+): { file: string; printable: boolean }[] {
+  const used = new Set(plan.items.map((item) => item.model));
+  const printable = new Set(found.flatMap((plate) => [stem(plate.file), ...(plate.name ? [stem(plate.name)] : [])]));
+  return files
+    .filter((file) => /\.stl$/i.test(file) && !used.has(file) && !isHidden(hidden, { file, plate: null }))
+    .map((file) => ({ file, printable: printable.has(stem(file)) }));
+}
+
+export function addModels(plan: PrintPlan, files: string[]): PrintPlan {
+  const items = files
+    .filter((file) => !plan.items.some((item) => item.model === file))
+    .map((file) => ({ id: crypto.randomUUID(), name: shortName(file).slice(0, 200), qty: 1, have: 0, model: file }));
+  return { ...plan, items: [...plan.items, ...items].slice(0, MAX_ROWS) };
+}
+
+export const platesOf = (plan: PrintPlan, item: string): PlanPlate[] =>
+  plan.plates.filter((plate) => plate.items.some((entry) => entry.item === item));
+
+export type ItemFile = 'sliced' | 'project' | 'model' | 'none';
+
+/** Насколько деталь готова к печати: нарезана, есть в 3MF, есть только модель. */
+export function itemFile(plan: PrintPlan, item: PlanItem): ItemFile {
+  const plates = platesOf(plan, item.id);
+  if (plates.some((plate) => /\.gcode(\.3mf)?$/i.test(plate.file) || plate.seconds !== null || plate.filaments.length > 0)) return 'sliced';
+  if (plates.length > 0) return 'project';
+  return item.model ? 'model' : 'none';
+}
+
+/** Откуда брать картинку детали. */
+export function itemImage(plan: PrintPlan, item: PlanItem): { path: string; plate?: number | null } {
+  const plate = platesOf(plan, item.id).find(({ file }) => /\.3mf$/i.test(file));
+  return plate ? { path: plate.file, plate: plate.plate } : { path: item.model ?? '' };
+}
+
+/** Откуда брать 3D: своя модель точнее, чем пластина целиком. */
+export function itemMesh(plan: PrintPlan, item: PlanItem): { path: string; plate: number | null } | null {
+  if (item.model) return { path: item.model, plate: null };
+  const plate = platesOf(plan, item.id).find(({ file }) => /\.3mf$/i.test(file));
+  // Разные детали одной пластины файл не разделяет: её показывает первая.
+  return plate && plate.items[0]?.item === item.id ? { path: plate.file, plate: plate.plate } : null;
+}
+
+/** Убирает деталь вместе с опустевшими пластинами; их файлы больше не предлагаются. */
+export function dropItem(plan: PrintPlan, id: string): { plan: PrintPlan; hidden: HiddenFile[] } {
+  const model = plan.items.find((item) => item.id === id)?.model;
+  const hidden: HiddenFile[] = model ? [{ file: model, plate: null }] : [];
+  const plates = plan.plates.flatMap((plate) => {
+    const items = plate.items.filter((entry) => entry.item !== id);
+    if (items.length > 0 || plate.items.length === 0) return [{ ...plate, items }];
+    hidden.push({ file: plate.file, plate: plate.plate });
+    return [];
+  });
+  return { plan: { ...plan, items: plan.items.filter((item) => item.id !== id), plates }, hidden };
+}
+
+/** Печать привязали, а её детали уже отмечены как напечатанные раньше: дважды не считаем. */
+export function uncount(plan: PrintPlan, made: ItemCount[]): PrintPlan {
+  return { ...plan, items: plan.items.map((item) => ({ ...item, have: Math.max(0, item.have - countOf(made, item.id)) })) };
+}
+
+/** Каждая новая пластина становится деталью; деталь с тем же именем без файла печати получает его. */
 export function addPlates(plan: PrintPlan, found: FoundPlate[]): PrintPlan {
   const items = [...plan.items];
   const plates = [...plan.plates];
-  for (const { file, plate, seconds, filaments } of newPlates(plan, found)) {
-    const item = crypto.randomUUID();
-    const name = shortName(file);
-    items.push({ id: item, name: (plate !== null && plate > 1 ? `${name} ${plate}` : name).slice(0, 200), qty: 1, have: 0 });
+  for (const { file, plate, seconds, filaments, name: title, copies = 1 } of newPlates(plan, found)) {
+    const name = title || (plate !== null && plate > 1 ? `${shortName(file)} ${plate}` : shortName(file));
+    const same = items.find(
+      (item) =>
+        [item.name, item.model ?? ''].some((known) => known !== '' && stem(known) === stem(name)) &&
+        !plates.some((other) => other.items.some((entry) => entry.item === item.id)),
+    );
+    const item = same?.id ?? crypto.randomUUID();
+    const qty = whole(copies, 1);
+    if (!same) items.push({ id: item, name: name.slice(0, 200), qty, have: 0 });
     plates.push({
       id: crypto.randomUUID(),
       file,
       plate,
-      items: [{ item, qty: 1 }],
+      items: [{ item, qty }],
       spool_id: null,
       seconds,
       filaments: copyFilaments(filaments),
@@ -104,7 +187,7 @@ export function refreshPlates(plan: PrintPlan, found: FoundPlate[]): PrintPlan {
 export function cleanPlan(plan: PrintPlan): PrintPlan {
   return {
     sets: whole(plan.sets, 1),
-    items: plan.items.map(({ id, name, qty, have }) => ({ id, name, qty: whole(qty, 1), have: whole(have, 0) })),
+    items: plan.items.map(({ id, name, qty, have, model }) => ({ id, name, qty: whole(qty, 1), have: whole(have, 0), model })),
     plates: plan.plates.map((plate) => ({
       id: plate.id,
       file: plate.file,

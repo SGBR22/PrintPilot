@@ -88,6 +88,12 @@ export async function pickFolder(): Promise<string | null> {
   return invoke<string | null>('pick_folder');
 }
 
+/** Системное окно выбора файлов проекта: пути от его папки, `null` — файл лежит вне её. */
+export async function pickFiles(folder: string): Promise<(string | null)[]> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<(string | null)[]>('pick_files', { folder });
+}
+
 /** Открывает ссылку в системном браузере; вне оболочки хватает обычной ссылки. */
 export async function openLink(url: string): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core');

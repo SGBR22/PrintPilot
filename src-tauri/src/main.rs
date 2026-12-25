@@ -82,6 +82,36 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
     Some(folder.path().display().to_string())
 }
 
+/// Окно выбора файлов проекта. Пути отдаются от папки проекта; `None` — файл
+/// лежит вне её, и ядро его не прочитает.
+#[tauri::command]
+async fn pick_files(window: tauri::WebviewWindow, folder: String) -> Vec<Option<String>> {
+    let files = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_directory(&folder)
+        .add_filter("3MF, STL, G-code", &["3mf", "stl", "gcode"])
+        .pick_files()
+        .await
+        .unwrap_or_default();
+    files
+        .iter()
+        .map(|file| relative(std::path::Path::new(&folder), file.path()))
+        .collect()
+}
+
+/// Путь через `/`: таким его знает ядро.
+fn relative(folder: &std::path::Path, file: &std::path::Path) -> Option<String> {
+    // Регистр букв и ссылки в пути, набранном руками, могут отличаться.
+    let (folder, file) = (folder.canonicalize().ok()?, file.canonicalize().ok()?);
+    let parts: Vec<_> = file
+        .strip_prefix(folder)
+        .ok()?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect();
+    Some(parts.join("/"))
+}
+
 /// Открывает ссылку из проекта в браузере, а не в окне программы.
 #[tauri::command]
 fn open_link(url: &str) -> Result<(), String> {
@@ -144,6 +174,7 @@ fn main() -> ExitCode {
         .invoke_handler(tauri::generate_handler![
             bootstrap_info,
             pick_folder,
+            pick_files,
             open_link
         ])
         .build(tauri::generate_context!());
@@ -383,7 +414,20 @@ fn shutdown_core(app_handle: &tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::ui_zoom;
+    use super::{relative, ui_zoom};
+
+    #[test]
+    fn picked_files_stay_inside_the_project_folder() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            relative(folder, &folder.join("src").join("main.rs")).as_deref(),
+            Some("src/main.rs")
+        );
+        assert_eq!(
+            relative(&folder.join("src"), &folder.join("Cargo.toml")),
+            None
+        );
+    }
 
     #[test]
     fn zoom_grows_only_on_large_windows() {

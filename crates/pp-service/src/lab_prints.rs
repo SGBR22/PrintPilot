@@ -135,6 +135,10 @@ pub struct FoundPlate {
     pub seconds: Option<i64>,
     /// Пластик.
     pub filaments: Vec<PlateFilament>,
+    /// Название пластины или единственной модели на ней.
+    pub name: Option<String>,
+    /// Сколько одинаковых моделей на пластине; у разных — 1.
+    pub copies: u32,
 }
 
 /// Строка списка покупок.
@@ -527,6 +531,7 @@ impl LabService {
         path: String,
         plate: u32,
     ) -> Result<Vec<u8>, ServiceError> {
+        let _turn = lab_files::turn(&path).await;
         self.on_disk(id, move |folder| {
             lab_files::plate_image(&folder, &path, plate)
         })

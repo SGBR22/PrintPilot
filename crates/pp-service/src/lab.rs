@@ -157,7 +157,20 @@ impl LabService {
         id: &str,
         path: String,
     ) -> Result<(&'static str, Vec<u8>), ServiceError> {
+        let _turn = lab_files::turn(&path).await;
         self.on_disk(id, move |folder| lab_files::image(&folder, &path))
+            .await
+    }
+
+    /// Модель для 3D: треугольники по девять чисел `f32`, младший байт первым.
+    pub async fn mesh(
+        &self,
+        id: &str,
+        path: String,
+        plate: Option<u32>,
+    ) -> Result<Vec<u8>, ServiceError> {
+        let _turn = lab_files::turn(&path).await;
+        self.on_disk(id, move |folder| lab_files::mesh(&folder, &path, plate))
             .await
     }
 

@@ -121,6 +121,16 @@ pub async fn image(
     Ok((headers, bytes).into_response())
 }
 
+/// Модель для 3D-просмотра: `f32` по девять на треугольник.
+pub async fn mesh(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(file): Query<ImageQuery>,
+) -> Result<Response, ApiError> {
+    let bytes = state.lab.mesh(&id, file.path, file.plate).await?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
 /// Файлы печати в папке проекта по пластинам.
 pub async fn plates(
     State(state): State<ApiState>,

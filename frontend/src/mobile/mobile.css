@@ -343,7 +343,7 @@
   min-width: 44px;
 }
 
-:root[data-mobile] :is(.back, .lab-link, .lab-check, .plate summary) {
+:root[data-mobile] :is(.back, .lab-link, .lab-check, dialog summary) {
   min-height: 44px;
 }
 
@@ -356,6 +356,18 @@
   inset: -6px;
   width: 44px;
   height: 44px;
+}
+
+/* Плюс и минус деталей. */
+:root[data-mobile] .stepper button {
+  width: 48px;
+  height: 44px;
+}
+
+/* Полоса проекта — от края до края и здесь. */
+:root[data-mobile] .pp-page > .top {
+  margin: -20px calc(var(--m-gutter) * -1) 0;
+  padding-inline: var(--m-gutter);
 }
 
 /* Название проекта — заголовок, а не поле формы. */

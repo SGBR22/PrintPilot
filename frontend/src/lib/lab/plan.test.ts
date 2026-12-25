@@ -4,23 +4,29 @@ import type { FoundPlate, LabProject, LinkedPrint, MaterialCheck, PlanPlate, Pla
 
 import { emptyDetails } from './model';
 import {
+  addModels,
   addPlates,
   buyParts,
   cleanPart,
   cleanPlan,
   countOf,
+  dropItem,
   emptyPlan,
   goodItems,
+  itemFile,
+  itemMesh,
   lacking,
   mainProblem,
   materialVerdicts,
   needed,
+  newModels,
   newPlates,
   owned,
   planSummary,
   refreshPlates,
   shoppingText,
   shopUrl,
+  uncount,
 } from './plan';
 
 const found = (file: string, plate: number | null, seconds: number | null = 600): FoundPlate => ({
@@ -148,5 +154,64 @@ describe('print plan', () => {
     expect(countOf(goodItems(print))).toBe(4);
     expect(countOf(goodItems({ ...print, link: { ...print.link, good: [{ item: 'a', qty: 3 }] } }))).toBe(3);
     expect(goodItems({ ...print, job: { ...print.job, result: 'failed' } })).toEqual([]);
+  });
+});
+
+describe('файлы деталей', () => {
+  it('убранный файл больше не предлагается, пока его не вернут', () => {
+    const files = [found('a.3mf', null), found('b.3mf', 1), found('b.3mf', 2)];
+    const plan = addPlates(emptyPlan(), files);
+    const second = plan.items[2]!;
+    const dropped = dropItem(plan, second.id);
+    expect(dropped.hidden).toEqual([{ file: 'b.3mf', plate: 2 }]);
+    expect(dropped.plan.plates).toHaveLength(2);
+    expect(newPlates(dropped.plan, files, dropped.hidden)).toEqual([]);
+    expect(newPlates(dropped.plan, files, [])).toHaveLength(1);
+  });
+
+  it('пластина с другими деталями остаётся в плане', () => {
+    const plan = addPlates(emptyPlan(), [found('a.3mf', null)]);
+    plan.items.push({ id: 'x', name: 'x', qty: 1, have: 0 });
+    plan.plates[0]!.items.push({ item: 'x', qty: 2 });
+    const { plan: left, hidden } = dropItem(plan, plan.items[0]!.id);
+    expect(left.plates[0]?.items).toEqual([{ item: 'x', qty: 2 }]);
+    expect(hidden).toEqual([]);
+  });
+
+  it('3MF с именем модели достаётся её детали', () => {
+    const plan = addModels(emptyPlan(), ['stl/11 x 11.stl', 'клипса.stl']);
+    expect(plan.items.map((item) => itemFile(plan, item))).toEqual(['model', 'model']);
+    const printed = addPlates(plan, [found('11_x_11.3mf', null, null)]);
+    expect(printed.items).toHaveLength(2);
+    expect(itemFile(printed, printed.items[0]!)).toBe('project');
+    expect(itemMesh(printed, printed.items[0]!)).toEqual({ path: 'stl/11 x 11.stl', plate: null });
+  });
+
+  it('название и число копий берутся из пластины', () => {
+    const plan = addPlates(emptyPlan(), [{ ...found('all.3mf', 3, null), name: 'Клипсы', copies: 14 }]);
+    expect(plan.items[0]).toMatchObject({ name: 'Клипсы', qty: 14 });
+    expect(plan.plates[0]?.items[0]?.qty).toBe(14);
+  });
+
+  it('STL, который уже есть в файле печати, помечен', () => {
+    const plates = [{ ...found('4_Columns.3mf', 4, null), name: '4 x 5' }];
+    expect(newModels(emptyPlan(), ['4 x 5.stl', 'ручка.STL', 'a.png'], plates)).toEqual([
+      { file: '4 x 5.stl', printable: true },
+      { file: 'ручка.STL', printable: false },
+    ]);
+    expect(newModels(emptyPlan(), ['ручка.STL'], [], [{ file: 'ручка.STL', plate: null }])).toEqual([]);
+  });
+
+  it('привязанная печать не считается второй раз', () => {
+    const plan = addPlates(emptyPlan(), [found('a.3mf', null)]);
+    const [item] = plan.items;
+    item!.have = 3;
+    expect(uncount(plan, [{ item: item!.id, qty: 2 }]).items[0]?.have).toBe(1);
+    expect(uncount(plan, [{ item: item!.id, qty: 9 }]).items[0]?.have).toBe(0);
+  });
+
+  it('ядру 0.10.0 поле model не уходит', () => {
+    const plan = addPlates(emptyPlan(), [found('a.3mf', null)]);
+    expect(JSON.stringify(cleanPlan(plan))).not.toContain('model');
   });
 });

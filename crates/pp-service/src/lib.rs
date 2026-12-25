@@ -12,6 +12,7 @@ pub mod error;
 pub mod history;
 pub mod lab;
 pub mod lab_files;
+mod lab_mesh;
 pub mod lab_prints;
 pub mod mobile;
 pub mod settings_service;

@@ -12,8 +12,10 @@ use std::time::Duration;
 use pp_domain::DomainError;
 use pp_domain::lab_plan::{PlateFilament, job_key};
 use serde::Serialize;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::error::ServiceError;
+use crate::lab_mesh;
 use crate::lab_prints::FoundPlate;
 use crate::printer_files;
 
@@ -173,8 +175,8 @@ pub fn list(folder: &str) -> FolderView {
 
 /// Файлы печати в папке проекта, разложенные по пластинам.
 ///
-/// Из ненарезанного `.3mf` вес и время не узнать: он показывается одной
-/// строкой и только если рядом нет нарезанного с тем же именем.
+/// Из ненарезанного `.3mf` вес и время не узнать: он показывается, только
+/// если рядом нет нарезанного с тем же именем.
 #[must_use]
 pub fn print_plates(folder: &str) -> Vec<FoundPlate> {
     let (mut found, mut plain) = (Vec::new(), Vec::new());
@@ -183,27 +185,45 @@ pub fn print_plates(folder: &str) -> Vec<FoundPlate> {
         if kind != "3mf" && kind != "gcode" {
             continue;
         }
-        let plates = (kind == "3mf")
-            .then(|| inside(folder, &file.path).ok())
-            .flatten()
-            .and_then(|path| std::fs::File::open(path).ok())
-            .and_then(|file| printer_files::plates(io::BufReader::new(file)))
-            .unwrap_or_default();
+        let open = || {
+            let path = (kind == "3mf").then(|| inside(folder, &file.path).ok())??;
+            std::fs::File::open(path).ok().map(io::BufReader::new)
+        };
+        let plates = open().and_then(printer_files::plates).unwrap_or_default();
+        let layouts = open().map(lab_mesh::plates).unwrap_or_default();
+        let describe = |plate: Option<u32>| {
+            layouts
+                .iter()
+                .find(|layout| layout.index == plate.unwrap_or(1))
+                .map_or((None, 1), |layout| (layout.name.clone(), layout.copies))
+        };
         if plates.is_empty() {
-            plain.push(FoundPlate {
-                file: file.path.clone(),
-                plate: None,
-                sliced: false,
-                seconds: None,
-                filaments: Vec::new(),
-            });
+            let numbers: Vec<_> = match layouts.len() {
+                0 | 1 => vec![None],
+                _ => layouts.iter().map(|layout| Some(layout.index)).collect(),
+            };
+            plain.extend(numbers.into_iter().map(|plate| {
+                let (name, copies) = describe(plate);
+                FoundPlate {
+                    file: file.path.clone(),
+                    plate,
+                    sliced: false,
+                    seconds: None,
+                    filaments: Vec::new(),
+                    name,
+                    copies,
+                }
+            }));
         }
         found.extend(plates.into_iter().map(|(plate, seconds, plan)| {
+            let (name, copies) = describe(plate);
             FoundPlate {
                 file: file.path.clone(),
                 plate,
                 sliced: true,
                 seconds,
+                name,
+                copies,
                 filaments: plan
                     .into_iter()
                     .map(|filament| PlateFilament {
@@ -225,13 +245,45 @@ pub fn print_plates(folder: &str) -> Vec<FoundPlate> {
     found
 }
 
-/// Картинка пластины из файла печати.
+/// Очередь к моделям: разбор большой сетки занимает сотни мегабайт, а
+/// страница просит десятки картинок сразу. Обычным картинкам ждать незачем.
+pub(crate) async fn turn(path: &str) -> Option<SemaphorePermit<'static>> {
+    static MODELS: Semaphore = Semaphore::const_new(2);
+    if !matches!(extension(path).as_str(), "stl" | "3mf") {
+        return None;
+    }
+    MODELS.acquire().await.ok()
+}
+
+/// Картинка пластины из файла печати; нет готовой — рисуется по модели.
 pub fn plate_image(folder: &str, relative: &str, plate: u32) -> Result<Vec<u8>, ServiceError> {
     let path = inside(folder, relative)?;
     std::fs::File::open(path)
         .ok()
         .and_then(|file| printer_files::plate_preview(io::BufReader::new(file), plate))
+        .or_else(|| lab_mesh::picture(&triangles(folder, relative, Some(plate)).ok()?))
         .ok_or_else(|| invalid("path", "в файле нет картинки пластины"))
+}
+
+fn triangles(
+    folder: &str,
+    relative: &str,
+    plate: Option<u32>,
+) -> Result<Vec<lab_mesh::Triangle>, ServiceError> {
+    let path = inside(folder, relative)?;
+    let file = std::fs::File::open(path).map_err(|_| invalid("path", "файл не читается"))?;
+    let file = io::BufReader::new(file);
+    match extension(relative).as_str() {
+        "stl" => lab_mesh::stl(file),
+        "3mf" => lab_mesh::threemf(file, plate),
+        _ => None,
+    }
+    .ok_or_else(|| invalid("path", "в файле нет 3D-модели, которую можно показать"))
+}
+
+/// Модель для 3D-просмотра.
+pub fn mesh(folder: &str, relative: &str, plate: Option<u32>) -> Result<Vec<u8>, ServiceError> {
+    Ok(lab_mesh::bytes(&triangles(folder, relative, plate)?))
 }
 
 /// Картинка из папки проекта и её MIME-тип.
@@ -242,6 +294,11 @@ pub fn image(folder: &str, relative: &str) -> Result<(&'static str, Vec<u8>), Se
         "webp" => "image/webp",
         "gif" => "image/gif",
         "svg" => "image/svg+xml",
+        "stl" => {
+            return lab_mesh::picture(&triangles(folder, relative, None)?)
+                .map(|picture| ("image/png", picture))
+                .ok_or_else(|| invalid("path", "модель не удалось нарисовать"));
+        }
         _ => return Err(invalid("path", "это не картинка")),
     };
     let path = inside(folder, relative)?;

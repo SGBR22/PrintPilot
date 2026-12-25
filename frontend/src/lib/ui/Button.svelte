@@ -9,7 +9,7 @@
     onclick,
     children,
   }: {
-    variant?: 'ghost' | 'solid';
+    variant?: 'ghost' | 'solid' | 'accent' | 'danger';
     type?: 'button' | 'submit';
     disabled?: boolean;
     title?: string;
@@ -58,6 +58,21 @@
   .btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+  }
+
+  .btn[data-variant='accent'] {
+    border-color: var(--pp-accent);
+    background: var(--pp-accent-soft);
+  }
+
+  .btn[data-variant='danger'] {
+    border-color: var(--pp-danger);
+    color: var(--pp-danger);
+  }
+
+  .btn[data-variant='danger']:hover:not(:disabled) {
+    border-color: var(--pp-danger);
+    background: color-mix(in srgb, var(--pp-danger) 12%, transparent);
   }
 
   .btn[data-variant='solid'] {
