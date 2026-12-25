@@ -90,6 +90,8 @@ pub const DESKTOP_ONLY: &[&str] = &[
     // Принимает путь к любой папке диска.
     "/assistant/search",
     "/app/shutdown",
+    // Телефон показывает собственную нагрузку.
+    "/meta/load",
     // Телефон не выдаёт доступ другим телефонам.
     "/mobile",
     "/mobile/invite",

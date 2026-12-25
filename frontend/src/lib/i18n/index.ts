@@ -42,6 +42,18 @@ export function t(key: TranslationKey, params?: Record<string, string | number>)
   });
 }
 
+const PLURAL_ORDER = ['one', 'few', 'many'];
+
+/**
+ * Подпись к числу. Формы в словаре идут через `|`: «один|два|пять»; если форма
+ * одна, она подходит любому числу.
+ */
+export function tn(key: TranslationKey, count: number, params?: Record<string, string | number>): string {
+  const forms = t(key, params).split('|');
+  const at = PLURAL_ORDER.indexOf(new Intl.PluralRules(getLocale()).select(count));
+  return forms[at] ?? forms[forms.length - 1] ?? key;
+}
+
 /** Элемент списка (для заглушек и подсказок). */
 export function tList(key: ListKey): readonly string[] {
   return LISTS[getLocale()][key] ?? LISTS.ru[key] ?? [];

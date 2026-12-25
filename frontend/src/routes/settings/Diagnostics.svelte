@@ -10,6 +10,8 @@
   import type { LocaleCode } from '$lib/api/types';
   import { formatDateTime, formatDuration, formatNumber, shortenPath } from '$lib/format';
   import { t } from '$lib/i18n';
+  import { loadState, showLoad } from '$lib/load/load.svelte';
+  import { rows } from '$lib/load/text';
   import { settingsState } from '$lib/stores/settings.svelte';
   import { refreshSystem, systemState } from '$lib/stores/system.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -134,6 +136,21 @@
     </Card>
   </div>
 
+  <Card label={t('diagnostics.system.label')} title={t('load.title')}>
+    <label class="switch">
+      <input type="checkbox" checked={loadState.on} onchange={() => showLoad(!loadState.on)} />
+      <span>{t('load.toggle')}<small>{t('load.toggle.hint')}</small></span>
+    </label>
+    {#if loadState.on}
+      <dl class="rows">
+        {#each rows(loadState.sample) as [name, value] (name)}
+          <div><dt>{name}</dt><dd class="pp-value">{value}</dd></div>
+        {/each}
+      </dl>
+    {/if}
+    <p class="empty">{t('load.hint.desktop')}</p>
+  </Card>
+
   <Card label={t('diagnostics.events.label')} title={t('diagnostics.events.title')}>
     {#if systemState.events.length === 0}
       <p class="empty">{t('diagnostics.events.empty')}</p>
@@ -198,6 +215,18 @@
   .offline__text p {
     color: var(--pp-ink-soft);
     font-size: var(--pp-text-small);
+  }
+
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: var(--pp-space-3);
+    cursor: pointer;
+  }
+
+  .switch small {
+    display: block;
+    color: var(--pp-ink-muted);
   }
 
   .rows {

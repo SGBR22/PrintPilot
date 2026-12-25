@@ -2,9 +2,18 @@ package dev.printpilot.mobile
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Debug
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -133,6 +142,33 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun alert(invoke: Invoke) = attempt(invoke) { PrintService.alert(activity, invoke.parseArgs(NoticeArgs::class.java)) }
+
+  /**
+   * Счётчики для показа нагрузки. Процессор — только этого процесса: страницу
+   * рисует отдельный процесс WebView, и его время Android не выдаёт.
+   */
+  @Command
+  fun load(invoke: Invoke) = answer(invoke) {
+    val battery = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    fun reading(name: String) = battery?.getIntExtra(name, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
+    val current = activity.getSystemService(BatteryManager::class.java)
+      .getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE && it != 0 }
+    val memory = ActivityManager.MemoryInfo()
+    (activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+    JSObject()
+      .put("cpu_ms", Process.getElapsedCpuTime())
+      .put("at_ms", SystemClock.elapsedRealtime())
+      .put("cores", Runtime.getRuntime().availableProcessors())
+      .put("app_memory", Debug.getPss() * 1024)
+      .put("system_memory", memory.totalMem - memory.availMem)
+      .put("total_memory", memory.totalMem)
+      .put("temperature_tenths", reading(BatteryManager.EXTRA_TEMPERATURE))
+      .put("voltage_mv", reading(BatteryManager.EXTRA_VOLTAGE))
+      .put("current", current)
+      .put("plugged", (reading(BatteryManager.EXTRA_PLUGGED) ?: 0) != 0)
+      .put("thermal", activity.getSystemService(PowerManager::class.java).currentThermalStatus)
+      .toString()
+  }
 
   /** Отступы от вырезов, системных полос и клавиатуры, в точках CSS. */
   @Command

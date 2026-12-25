@@ -234,6 +234,12 @@ fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), LinkError> {
     native::run(&app, "keepAwake", serde_json::json!({ "on": on })).map_err(device)
 }
 
+/// Нагрузка приложения и состояние батареи, JSON.
+#[tauri::command(async)]
+fn load(app: tauri::AppHandle) -> Result<String, LinkError> {
+    native::call(&app, "load", "").map_err(device)
+}
+
 /// Отступы от системных полос и клавиатуры.
 #[tauri::command(async)]
 fn insets(app: tauri::AppHandle) -> Result<String, LinkError> {
@@ -416,6 +422,7 @@ pub fn run() {
             core_cancel,
             haptic,
             keep_awake,
+            load,
             insets,
             paint_bars,
             to_background,
