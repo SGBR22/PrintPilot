@@ -528,6 +528,32 @@
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 44px;
 }
 
+/* Все шесть вкладок проекта видны сразу, а не прячутся за краем. */
+:root[data-mobile] .lab-tabs.sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  justify-self: stretch;
+  align-self: stretch;
+  border-radius: 26px;
+}
+
+:root[data-mobile] .lab-tabs.sections button {
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding-inline: 4px;
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* Имена файлов часто отличаются только концом: показываем целиком. */
+:root[data-mobile] .file__name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 :root[data-mobile] .wizard__close {
   width: 44px;
 }

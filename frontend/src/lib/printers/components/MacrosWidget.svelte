@@ -2,6 +2,7 @@
   import { sendPrinterCommand } from '$lib/api/client';
   import type { PrinterSnapshot } from '$lib/api/printers';
   import { errorMessage } from '$lib/api/errors';
+  import { device } from '$lib/device';
   import { t, type TranslationKey } from '$lib/i18n';
   import { settingsState } from '$lib/stores/settings.svelte';
 
@@ -39,7 +40,8 @@
 
   $effect(() => {
     const node = list;
-    if (!node) return undefined;
+    // На телефоне высоту задаёт содержимое: прятать нечего.
+    if (!node || device.phone) return undefined;
     const measure = () => {
       const item = node.querySelector('li');
       if (!item) return;
@@ -189,6 +191,7 @@
 <style>
   .macros {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     overflow: hidden;
     height: 100%;
@@ -207,6 +210,7 @@
     font-family: var(--pp-font-data);
     font-size: 11px;
     letter-spacing: 0.04em;
+    overflow-wrap: anywhere;
     text-align: start;
   }
 
