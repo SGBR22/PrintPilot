@@ -307,6 +307,16 @@ impl LowStockThreshold {
     /// Порог по умолчанию: 20 % остатка.
     pub const DEFAULT_PERCENT: f64 = 20.0;
 
+    /// Заканчивается ли катушка с таким остатком.
+    #[must_use]
+    pub fn is_low(self, percent: f64, grams: i64) -> bool {
+        match self.unit {
+            ThresholdUnit::Percent => percent < self.value,
+            #[allow(clippy::cast_precision_loss)]
+            ThresholdUnit::Grams => (grams as f64) < self.value,
+        }
+    }
+
     fn validate(self) -> Result<(), DomainError> {
         if !self.value.is_finite() || self.value < 0.0 {
             return Err(invalid(
@@ -325,6 +335,15 @@ impl LowStockThreshold {
             ));
         }
         Ok(())
+    }
+}
+
+impl Default for LowStockThreshold {
+    fn default() -> Self {
+        Self {
+            value: Self::DEFAULT_PERCENT,
+            unit: ThresholdUnit::Percent,
+        }
     }
 }
 
@@ -678,6 +697,18 @@ pub struct DashboardLayout {
 }
 
 impl DashboardLayout {
+    /// Порог из виджета «Заканчивающиеся материалы» активного профиля или обычный.
+    #[must_use]
+    pub fn low_stock_threshold(&self) -> LowStockThreshold {
+        self.profiles
+            .iter()
+            .filter(|profile| profile.id == self.active_profile_id)
+            .flat_map(|profile| &profile.widgets)
+            .filter(|widget| widget.kind == WidgetKind::LowStock && !widget.hidden)
+            .find_map(|widget| widget.settings.threshold)
+            .unwrap_or_default()
+    }
+
     /// Приводит размеры виджетов к текущим пределам их типов.
     ///
     /// Виджет, которому новый размер не помещается на прежнем месте, переносится

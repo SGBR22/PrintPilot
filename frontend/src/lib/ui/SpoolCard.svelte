@@ -25,8 +25,9 @@
     locale: LocaleCode;
     /** Катушка открыта по ссылке из виджета главной страницы. */
     focused?: boolean;
-    onEdit: (spool: Spool) => void;
-    onDelete: (spool: Spool) => void;
+    /** Без обработчиков карточка только показывает катушку. */
+    onEdit?: (spool: Spool) => void;
+    onDelete?: (spool: Spool) => void;
   } = $props();
 
   const low = $derived(spool.remaining_percent <= LOW_STOCK_PERCENT);
@@ -37,6 +38,7 @@
   id="spool-{spool.id}"
   class="spool"
   class:spool--low={low}
+  class:spool--view={!onEdit}
   data-focused={focused ? 'true' : 'false'}
 >
   <header class="spool__head">
@@ -44,6 +46,7 @@
     <span class="spool__serial pp-label">#{spoolSerial(spool.id)}</span>
     <span class="spool__swatch" style="--swatch: {spool.color_hex}" aria-hidden="true"></span>
 
+    {#if onEdit && onDelete}
     <div class="spool__actions">
       <button
         type="button"
@@ -68,6 +71,7 @@
         </svg>
       </button>
     </div>
+    {/if}
   </header>
 
   <div class="spool__body">
@@ -78,6 +82,7 @@
       colorHex={spool.color_hex}
       {locale}
       {low}
+      size={onEdit ? undefined : 104}
     />
 
     <div class="spool__text">
@@ -88,6 +93,7 @@
         {spool.color_name ?? spool.color_hex.toUpperCase()}
       </p>
 
+      {#if onEdit}
       <dl class="spool__facts">
         <div>
           <dt>{t('spool.addedAt')}</dt>
@@ -106,6 +112,7 @@
           </div>
         {/if}
       </dl>
+      {/if}
     </div>
   </div>
 
@@ -218,6 +225,20 @@
     gap: var(--pp-space-4);
   }
 
+  /* В ответе помощника места мало: название важнее, переносим его. */
+  .spool--view {
+    padding: var(--pp-space-3);
+  }
+
+  .spool--view .spool__body {
+    gap: var(--pp-space-3);
+  }
+
+  .spool--view .spool__name {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .spool__text {
     display: flex;
     flex-direction: column;
@@ -261,6 +282,7 @@
 
   .spool__facts > div {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: var(--pp-space-2);
     font-size: 11px;
@@ -276,6 +298,7 @@
 
   dd {
     margin: 0;
+    white-space: nowrap;
     color: var(--pp-ink-soft);
     font-variant-numeric: tabular-nums;
   }

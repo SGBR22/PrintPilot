@@ -387,6 +387,7 @@ async fn motion_print_control_and_macros_are_not_tools() {
         names,
         [
             "get_inventory",
+            "show_spools",
             "get_printers",
             "get_filament_usage",
             "get_recent_events",
@@ -716,4 +717,110 @@ async fn long_history_is_trimmed_to_the_latest_turns() {
         fake.requests[0]["chat_template_kwargs"]["enable_thinking"],
         true
     );
+}
+
+/// Склад из трёх катушек: 80 %, 12 % и 5 %; возвращает их id от пустой к полной.
+async fn three_spools(harness: &Harness) -> Vec<String> {
+    for (name, left) in [("PETG", 120), ("ABS", 50)] {
+        let input = SpoolInput {
+            manufacturer: "eSun".into(),
+            name: name.into(),
+            material: MaterialType::Pla,
+            color_hex: "#ff0000".into(),
+            color_name: None,
+            nominal_weight_g: 1_000,
+            remaining_weight_g: left,
+            purchase_cost: None,
+            note: None,
+        };
+        harness.context.spools.create(input).await.expect("spool");
+    }
+    let mut items = harness.context.spools.list().await.expect("list").items;
+    items.sort_by_key(|view| view.spool.remaining_weight_g);
+    items.into_iter().map(|view| view.spool.id).collect()
+}
+
+fn cards(reply: &agent::ChatReply) -> Option<(Vec<&str>, bool)> {
+    reply.actions.iter().find_map(|action| match action {
+        UiAction::ShowSpools { spools, none_low } => {
+            Some((spools.iter().map(|it| it.id.as_str()).collect(), *none_low))
+        }
+        UiAction::Navigate { .. } => None,
+    })
+}
+
+#[tokio::test]
+async fn low_spools_get_cards_even_if_the_model_only_talks() {
+    let harness = harness(vec![
+        text("Заканчивается ABS."),
+        text("Через час."),
+        text("Заканчивается ABS."),
+    ])
+    .await;
+    let ids = three_spools(&harness).await;
+    let reply = run(&harness, "Какая катушка заканчивается?")
+        .await
+        .expect("reply");
+    assert_eq!(cards(&reply), Some((vec![&*ids[0], &*ids[1]], false)));
+    let reply = run(&harness, "Когда закончится печать?")
+        .await
+        .expect("reply");
+    assert_eq!(cards(&reply), None);
+
+    // Порог из виджета «Обзора» важнее обычного.
+    let mut widget = pp_domain::WidgetInstance::new(pp_domain::WidgetKind::LowStock, 0, 0);
+    widget.settings.threshold = Some(pp_domain::LowStockThreshold {
+        value: 60.0,
+        unit: pp_domain::ThresholdUnit::Grams,
+    });
+    let layout = pp_domain::DashboardLayout {
+        active_profile_id: "p".into(),
+        profiles: vec![pp_domain::DashboardProfile {
+            id: "p".into(),
+            name: String::new(),
+            position: 0,
+            widgets: vec![widget],
+        }],
+    };
+    pp_store::dashboard::replace(&harness.context.pool, &layout)
+        .await
+        .expect("layout");
+    let reply = run(&harness, "Какая катушка заканчивается?")
+        .await
+        .expect("reply");
+    assert_eq!(cards(&reply), Some((vec![&*ids[0]], false)));
+}
+
+#[tokio::test]
+async fn when_nothing_is_low_the_emptiest_spool_is_shown() {
+    let harness = harness(vec![text("Ничего."), text("Склад пуст.")]).await;
+    let id = harness.context.spools.list().await.expect("list").items[0]
+        .spool
+        .id
+        .clone();
+    let question = "какой пластик скоро закончится?";
+    let reply = run(&harness, question).await.expect("reply");
+    assert_eq!(cards(&reply), Some((vec![&*id], true)));
+    harness.context.spools.delete(&id).await.expect("delete");
+    let reply = run(&harness, question).await.expect("reply");
+    assert_eq!(cards(&reply), None);
+}
+
+#[tokio::test]
+async fn model_names_only_existing_spools() {
+    let harness = harness(vec![]).await;
+    let ids = three_spools(&harness).await;
+    let asked = json!({"ids": [&ids[2][..8], "deadbeef", ""]}).to_string();
+    harness.fake.lock().expect("lock").replies = VecDeque::from([
+        tool_call("show_spools", &asked),
+        text("800 г."),
+        tool_call("show_spools", r#"{"ids":["deadbeef"]}"#),
+        text("Не нашёл."),
+    ]);
+    let reply = run(&harness, "сколько осталось чёрного PLA?")
+        .await
+        .expect("reply");
+    assert_eq!(cards(&reply), Some((vec![&*ids[2]], false)));
+    let reply = run(&harness, "а синего?").await.expect("reply");
+    assert_eq!(cards(&reply), None);
 }

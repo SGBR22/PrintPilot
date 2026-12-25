@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { ChatReply, ChatTurn } from '$lib/api/client';
+  import type { ChatReply, ChatTurn, ShowSpools } from '$lib/api/client';
   import { confirmAssistant } from '$lib/api/client';
 
   export type Card = ChatReply['pending'][number] & {
@@ -9,6 +9,7 @@
   type Message = ChatTurn & {
     steps?: ChatReply['steps'];
     cards?: Card[];
+    spools?: ShowSpools;
     episode?: number | null;
     /** Оценка ответа; `asking` — ждём, как было правильно. */
     rating?: 'good' | 'asking' | 'bad';
@@ -67,6 +68,7 @@
     transcribeVoice,
   } from '$lib/api/client';
   import { pieces } from '$lib/assistant/reply';
+  import SpoolCards from '$lib/assistant/SpoolCards.svelte';
   import type { Recording } from '$lib/assistant/wav';
   import { VOICE_RATE, startRecording } from '$lib/assistant/wav';
   import { device } from '$lib/device';
@@ -171,6 +173,7 @@
         content: reply.reply,
         steps: reply.steps,
         cards: reply.pending.map((item) => ({ ...item, state: 'waiting' })),
+        spools: reply.actions.find((action) => action.kind === 'show_spools'),
         episode: reply.episode,
         fresh: true,
       });
@@ -387,7 +390,7 @@
             </div>
           {/if}
           {#each chat.messages as message, index (index)}
-            <div class="msg" data-role={message.role}>
+            <div class="msg" class:is-wide={message.spools} data-role={message.role}>
               {#if message.role === 'assistant'}
                 <p class:is-fresh={message.fresh}>
                   {#each pieces(message.content) as piece, order (order)}<span
@@ -399,6 +402,7 @@
               {:else}
                 <p>{message.content}</p>
               {/if}
+              {#if message.spools}<SpoolCards action={message.spools} />{/if}
               {#each message.cards ?? [] as card (card.id)}
                 <div class="card" data-state={card.state}>
                   <p class="card__summary">{card.summary}</p>
@@ -726,6 +730,11 @@
     border-bottom-left-radius: var(--pp-radius-sm);
     background: var(--pp-surface-2);
     animation: rise 320ms var(--pp-ease-out) both;
+  }
+
+  /* Карточкам нужна ширина, а короткий ответ сжал бы пузырь. */
+  .msg.is-wide {
+    width: 100%;
   }
 
   .msg[data-role='user'] {
@@ -1073,6 +1082,10 @@
   @media (max-width: 700px) {
     .msg {
       max-width: 92%;
+    }
+
+    .msg.is-wide {
+      max-width: 100%;
     }
   }
 </style>

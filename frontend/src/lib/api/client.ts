@@ -355,10 +355,18 @@ export interface ChatTurn {
 }
 
 /** Ответ помощника. */
+/** Карточки катушек под ответом; числа берутся со склада. */
+export interface ShowSpools {
+  kind: 'show_spools';
+  spools: { id: string; place: { printer: string; unit: number; slot: number } | null }[];
+  /** Спрашивали о заканчивающихся, но ниже порога никого нет. */
+  none_low: boolean;
+}
+
 export interface ChatReply {
   reply: string;
   steps: { tool: string; ok: boolean }[];
-  actions: { kind: 'navigate'; screen: string }[];
+  actions: ({ kind: 'navigate'; screen: string } | ShowSpools)[];
   pending: { id: string; summary: string }[];
   /** Разговор в опыте помощника: по нему отправляется оценка. */
   episode: number | null;
