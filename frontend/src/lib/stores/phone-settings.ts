@@ -9,7 +9,7 @@ const KEY = 'pp.view';
 const SHARED: readonly (keyof SettingsValues)[] = ['heat_presets'];
 
 /** Темы телефона в порядке показа; первая — по умолчанию. */
-export const PHONE_PALETTES: readonly PhonePalette[] = ['layers', 'resin', 'titan'];
+export const PHONE_PALETTES: readonly PhonePalette[] = ['layers', 'resin', 'titan', 'eclipse', 'dunes', 'malachite', 'marble', 'velvet', 'lava', 'vinyl'];
 
 function readOwn(): SettingsPatch {
   try {

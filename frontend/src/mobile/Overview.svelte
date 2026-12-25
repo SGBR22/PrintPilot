@@ -12,7 +12,7 @@
   import { formatDate, formatMoney, formatNumber } from '$lib/format';
   import JobCover from '$lib/history/JobCover.svelte';
   import JobDialog from '$lib/history/JobDialog.svelte';
-  import { t } from '$lib/i18n';
+  import { t, tn } from '$lib/i18n';
   import { duration, etaTime, stateLabel, temperature } from '$lib/printers/format';
   import { printersState } from '$lib/printers/store.svelte';
   import { revision } from '$lib/stores/changes.svelte';
@@ -109,7 +109,7 @@
                   <span class="hero__name">{snapshot.printer.name}</span>
                   <b><AnimatedNumber value={telemetry.progress_percent ?? 0} format={(value) => String(Math.round(value))} /><small>%</small></b>
                   <span class="hero__job">{telemetry.job ?? stateLabel(telemetry.state)}</span>
-                  <span class="track" aria-hidden="true"><i style:--share={(telemetry.progress_percent ?? 0) / 100}></i></span>
+                  <span class="m-track" aria-hidden="true"><i style:--share={(telemetry.progress_percent ?? 0) / 100}></i></span>
                   <span class="facts">
                     <span><small>{t('printers.left')}</small>{duration(telemetry.remaining_minutes)}</span>
                     <span><small>{t('printers.eta')}</small>{etaTime(telemetry.remaining_minutes)}</span>
@@ -130,7 +130,7 @@
         {/if}
       {:else if block === 'attention'}
         {#if attention.length > 0}
-          <h2>{t('dashboard.kind.attention.title')}</h2>
+          <h2 class="m-head">{t('dashboard.kind.attention.title')}</h2>
           <div class="m-list m-card">
             {#each attention.slice(0, 6) as item, at (at)}
               {@const row = describe(item)}
@@ -140,7 +140,7 @@
         {/if}
       {:else if block === 'fleet'}
         {#if printersState.snapshots.length > 0}
-          <h2>{t('nav.printers')}</h2>
+          <h2 class="m-head">{t('nav.printers')}</h2>
           <div class="m-card">
             <div class="m-list">
               {#each printersState.snapshots as snapshot (snapshot.printer.id)}
@@ -152,11 +152,11 @@
                 </a>
               {/each}
             </div>
-            <p class="muted sum">{fleet.printing} {t('overview.status.printing')} · {fleet.ready} {t('overview.status.ready')}{fleet.offline ? ` · ${fleet.offline} ${t('overview.status.offline')}` : ''}</p>
+            <p class="muted sum">{fleet.printing} {tn('overview.status.printing', fleet.printing)} · {fleet.ready} {tn('overview.status.ready', fleet.ready)}{fleet.offline ? ` · ${fleet.offline} ${t('overview.status.offline')}` : ''}</p>
           </div>
         {/if}
       {:else if block === 'stock'}
-        <h2>{t('nav.materials')}</h2>
+        <h2 class="m-head">{t('nav.materials')}</h2>
         <a class="m-card stock" href="#/materials">
           <span class="big"><AnimatedNumber value={spoolsState.summary.remaining_total_g} format={kilos} /><small>{t('m.kg')}</small></span>
           <span class="muted">{t('m.stock.of', { count: spoolsState.items.length, percent: Math.round(fillPercent(spoolsState.summary)) })}</span>
@@ -168,12 +168,12 @@
           </span>
         </a>
       {:else if block === 'usage'}
-        <h2>{t('m.usage', { days: USAGE_DAYS })}</h2>
+        <h2 class="m-head">{t('m.usage', { days: USAGE_DAYS })}</h2>
         <div class="m-card usage">
           {#each spent.slice(0, 5) as item (item.material)}
             <div>
               <span>{t(`material.${item.material}`)}</span>
-              <span class="track" aria-hidden="true"><i style:--share={item.grams / spentMax}></i></span>
+              <span class="m-track" aria-hidden="true"><i style:--share={item.grams / spentMax}></i></span>
               <b>{formatNumber(Math.round(item.grams), locale)} {t('m.g')}{item.costMinor !== null && item.currency ? ` · ${formatMoney(item.costMinor, item.currency, locale)}` : ''}</b>
             </div>
           {:else}
@@ -181,7 +181,7 @@
           {/each}
         </div>
       {:else if recent.length > 0}
-        <h2><a href="#/history">{t('m.recent')}</a></h2>
+        <h2 class="m-head"><a href="#/history">{t('m.recent')}</a></h2>
         <div class="reel small">
           {#each recent as job (job.id)}
             <button type="button" class="m-card past" onclick={() => (opened = job)}>
@@ -216,11 +216,6 @@
 
   .block:empty {
     display: none;
-  }
-
-  h2 {
-    margin: 4px 4px 0;
-    font-size: 17px;
   }
 
   .muted {
@@ -303,25 +298,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .track {
-    display: block;
-    overflow: hidden;
-    height: 6px;
-    margin-block: 8px;
-    border-radius: 3px;
-    background: var(--pp-surface-2);
-  }
-
-  .track i {
-    display: block;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--pp-accent);
-    transform: scaleX(var(--share));
-    transform-origin: left;
-    transition: transform 600ms var(--pp-ease-out);
   }
 
   .facts {
@@ -436,7 +412,7 @@
     font-size: 14px;
   }
 
-  .usage .track {
+  .usage .m-track {
     grid-area: 2 / 1 / auto / -1;
     margin-block: 4px 0;
   }

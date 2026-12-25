@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PrinterSnapshot, PrinterWidgetSettings } from '$lib/api/printers';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
 
   import {
@@ -40,7 +41,7 @@
   // Ось реального времени: «сейчас» справа, график сдвигается каждую секунду.
   let now = $state(Date.now());
   $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), 1_000);
+    const timer = setInterval(() => (now = Date.now()), device.phone ? 5_000 : 1_000);
     return () => clearInterval(timer);
   });
   const range = $derived({ from: now - windowMin * 60_000, to: now });

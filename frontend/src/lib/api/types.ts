@@ -9,7 +9,7 @@
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LocaleCode = 'ru' | 'en';
 /** Темы телефона: живут только в мобильном приложении, ядро их не знает. */
-export type PhonePalette = 'layers' | 'resin' | 'titan';
+export type PhonePalette = 'layers' | 'resin' | 'titan' | 'eclipse' | 'dunes' | 'malachite' | 'marble' | 'velvet' | 'lava' | 'vinyl';
 export type Palette = PhonePalette | DesktopPalette;
 export type DesktopPalette = 'atlas' | 'nothing' | 'glass' | 'blueprint' | 'terminal' | 'concrete' | 'carbon' | 'clay' | 'sumi' | 'toon' | 'hideout' | 'horizon' | 'abyss' | 'rain' | 'polar' | 'caliber';
 
