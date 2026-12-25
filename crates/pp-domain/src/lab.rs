@@ -119,6 +119,30 @@ impl Default for Part {
     }
 }
 
+/// Файл, который пользователь убрал из проекта: снова его не предлагают.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HiddenFile {
+    /// Путь от папки проекта.
+    pub file: String,
+    /// Номер пластины.
+    pub plate: Option<u32>,
+}
+
+/// Место детали в 3D-сборке. Целые десятые доли: миллиметра и градуса.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScenePart {
+    /// Деталь плана печати (`PlanItem::id`).
+    pub item: String,
+    /// Какая по счёту из одинаковых, с нуля.
+    pub copy: u32,
+    /// Положение X, Y, Z.
+    pub position: [i32; 3],
+    /// Поворот вокруг X, Y, Z.
+    pub rotation: [i32; 3],
+}
+
 /// Содержание проекта: всё, что нужно, чтобы собрать вещь ещё раз.
 ///
 /// Файлы не копируются: папка остаётся у пользователя, здесь лежат пути
@@ -140,6 +164,10 @@ pub struct ProjectDetails {
     pub wires: Vec<Wire>,
     /// Детали.
     pub parts: Vec<Part>,
+    /// Убранные файлы.
+    pub hidden: Vec<HiddenFile>,
+    /// 3D-сборка: детали, которые пользователь поставил сам.
+    pub scene: Vec<ScenePart>,
 }
 
 impl ProjectDetails {
@@ -152,7 +180,12 @@ impl ProjectDetails {
 
     fn checked(self, sets: u32) -> Result<Self, DomainError> {
         let file = |value: &str| text("details", value, 0, 500);
-        if self.steps.len() > 200 || self.wires.len() > 300 || self.parts.len() > 300 {
+        if self.steps.len() > 200
+            || self.wires.len() > 300
+            || self.parts.len() > 300
+            || self.hidden.len() > 1_000
+            || self.scene.len() > 500
+        {
             return Err(invalid("details", "слишком длинный список".into()));
         }
         Ok(Self {
@@ -224,6 +257,25 @@ impl ProjectDetails {
                     })
                 })
                 .collect::<Result<_, DomainError>>()?,
+            hidden: self
+                .hidden
+                .into_iter()
+                .map(|hidden| {
+                    Ok(HiddenFile {
+                        file: text("details", &hidden.file, 1, 500)?,
+                        ..hidden
+                    })
+                })
+                .collect::<Result<_, DomainError>>()?,
+            scene: self
+                .scene
+                .into_iter()
+                .map(|part| ScenePart {
+                    position: part.position.map(|value| value.clamp(-100_000, 100_000)),
+                    rotation: part.rotation.map(|value| value.clamp(-3_600, 3_600)),
+                    ..part
+                })
+                .collect(),
         })
     }
 }
@@ -356,6 +408,11 @@ impl Project {
         previous: &PrintPlan,
     ) -> Result<Self, DomainError> {
         let plan = input.plan.unwrap_or_default().checked(previous)?;
+        let mut details = input.details.unwrap_or_default();
+        // Деталь удалили — из сборки она уходит сама.
+        details
+            .scene
+            .retain(|part| plan.items.iter().any(|item| item.id == part.item));
         Ok(Self {
             id,
             name: text("name", &input.name, 1, 120)?,
@@ -365,7 +422,7 @@ impl Project {
             tags: tags(input.tags)?,
             files: list("files", input.files, 20, 500)?,
             spool_ids: list("spool_ids", input.spool_ids, 50, 64)?,
-            details: input.details.unwrap_or_default().checked(plan.sets)?,
+            details: details.checked(plan.sets)?,
             plan,
             created_at,
             updated_at,

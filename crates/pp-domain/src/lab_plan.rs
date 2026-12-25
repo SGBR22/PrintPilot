@@ -28,6 +28,9 @@ pub struct PlanItem {
     pub qty: u32,
     /// Сколько уже есть помимо печатей из истории.
     pub have: u32,
+    /// Файл 3D-модели в папке проекта, пусто — модели нет. `None` присылает
+    /// приложение 0.10.0, которое о поле не знает: остаётся прежнее значение.
+    pub model: Option<String>,
 }
 
 /// Сколько штук одной детали.
@@ -123,7 +126,13 @@ impl PrintPlan {
             .items
             .into_iter()
             .map(|item| {
+                let known = previous.items.iter().find(|old| old.id == item.id);
+                let model = item
+                    .model
+                    .or_else(|| known?.model.clone())
+                    .unwrap_or_default();
                 Ok(PlanItem {
+                    model: Some(text("plan", &model, 0, 500)?),
                     id: text("plan", &item.id, 1, 64)?,
                     name: text("plan", &item.name, 0, 200)?,
                     qty: quantity(item.qty, 1)?,
@@ -898,7 +907,28 @@ mod tests {
             name: id.into(),
             qty,
             have: 0,
+            model: None,
         }
+    }
+
+    #[test]
+    fn a_client_without_models_keeps_them() {
+        let mut before = lamp();
+        before.items[0].model = Some("base.stl".into());
+        let before = before.checked(&PrintPlan::default()).expect("plan");
+        // Приложение 0.10.0 присылает деталь без поля `model`.
+        let mut sent = serde_json::to_value(&before).expect("json");
+        for item in sent["items"].as_array_mut().expect("items") {
+            item.as_object_mut().expect("item").remove("model");
+        }
+        let sent: PrintPlan = serde_json::from_value(sent).expect("old client");
+        let after = sent.checked(&before).expect("plan");
+        assert_eq!(after.items[0].model.as_deref(), Some("base.stl"));
+
+        let mut cleared = after.clone();
+        cleared.items[0].model = Some(String::new());
+        let cleared = cleared.checked(&after).expect("plan");
+        assert_eq!(cleared.items[0].model.as_deref(), Some(""));
     }
 
     fn plate(id: &str, items: Vec<ItemCount>, grams: f64) -> PlanPlate {

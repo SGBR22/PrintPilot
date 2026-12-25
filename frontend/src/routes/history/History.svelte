@@ -403,6 +403,12 @@
     font-size: 14px;
   }
 
+  /* У краёв подсказка растёт внутрь карточки. */
+  .column:nth-child(-n + 3) .tip {
+    left: 0;
+    transform: none;
+  }
+
   .column:nth-last-child(-n + 3) .tip {
     right: 0;
     left: auto;

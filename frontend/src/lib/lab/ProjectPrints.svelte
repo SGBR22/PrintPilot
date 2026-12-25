@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Печати проекта: что привязано, сколько вышло годных, поиск прошлых. */
-  import type { LinkedPrint, PrintPlan, ProjectPrints } from '$lib/api/client';
+  import type { ItemCount, LinkedPrint, PrintPlan, ProjectPrints } from '$lib/api/client';
   import { getProjectPrints, setPrint } from '$lib/api/client';
   import { errorMessage, isApiError } from '$lib/api/errors';
   import type { LocaleCode } from '$lib/api/types';
@@ -19,11 +19,14 @@
     projectId,
     plan,
     flush,
+    oncounted,
   }: {
     projectId: string;
     plan: PrintPlan;
     /** Записывает правки проекта: ядро должно знать пластину, к которой привязывают. */
     flush: () => Promise<boolean>;
+    /** Детали привязанных печатей уже стояли в «напечатано раньше». */
+    oncounted: (made: ItemCount[]) => void;
   } = $props();
 
   const STEP = 20;
@@ -38,6 +41,7 @@
   let marked = $state<Record<string, boolean>>({});
   let chosen = $state<Record<string, string>>({});
   let busy = $state(false);
+  let included = $state(true);
   let error = $state<string | null>(null);
   let loadError = $state<string | null>(null);
 
@@ -92,8 +96,28 @@
       editing = null;
     });
 
+  /** Среди отмеченных есть детали, которые уже посчитаны руками. */
+  const twice = $derived(
+    ready.some((entry) =>
+      plan.plates
+        .find((plate) => plate.id === plateOf(entry))
+        ?.items.some(({ item }) => (plan.items.find((known) => known.id === item)?.have ?? 0) > 0),
+    ),
+  );
+
+  /** Что вычли при привязке: отвязали здесь же — вернём. shortcut: до ухода со страницы, дольше — хранить в связи. */
+  const taken = new Map<string, ItemCount[]>();
+
+  const unlink = (print: LinkedPrint) =>
+    run(async () => {
+      await setPrint(print.job.id, { project_id: null, plate_id: null, good: null }, print.link.updated_at);
+      oncounted((taken.get(print.job.id) ?? []).map(({ item, qty }) => ({ item, qty: -qty })));
+      taken.delete(print.job.id);
+    });
+
   const linkMarked = () =>
     run(async () => {
+      const subtract = twice && included;
       for (const entry of ready) {
         await setPrint(
           entry.job.id,
@@ -101,6 +125,15 @@
           entry.updated_at ?? undefined,
         );
         delete marked[entry.job.id];
+        const plate = plan.plates.find((known) => known.id === plateOf(entry));
+        if (subtract && plate && entry.job.result === 'finished') {
+          const made = plate.items.map(({ item, qty }) => ({
+            item,
+            qty: Math.min(qty, plan.items.find((known) => known.id === item)?.have ?? 0),
+          }));
+          taken.set(entry.job.id, made);
+          oncounted(made);
+        }
       }
     });
 
@@ -162,7 +195,7 @@
             {#if print.job.result !== 'running' && print.link.contents.length > 0}
               <Button disabled={busy} onclick={() => (editing = print.job.id)}>{t('lab.print.correct')}</Button>
             {/if}
-            <Button disabled={busy} onclick={() => void change(print, { project_id: null, plate_id: null })}>{t('lab.print.nobody')}</Button>
+            <Button disabled={busy} onclick={() => void unlink(print)}>{t('lab.print.nobody')}</Button>
           </div>
         {/if}
       </li>
@@ -211,6 +244,9 @@
           </li>
         {/each}
       </ul>
+      {#if twice}
+        <label class="lab-check twice"><input type="checkbox" bind:checked={included} /><span>{t('lab.prints.counted')}</span></label>
+      {/if}
       <div class="lab-row">
         <Button disabled={busy || ready.length === 0} onclick={() => void linkMarked()}>{t('lab.prints.link', { count: ready.length })}</Button>
         {#if found.length > foundShown}
@@ -258,6 +294,10 @@
   .lab-row select {
     flex: 1 1 100%;
     min-width: 0;
+  }
+
+  .twice {
+    margin-bottom: var(--pp-space-3);
   }
 
   .found {

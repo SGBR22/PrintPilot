@@ -10,7 +10,6 @@
   import type { Heater, PrinterCommand, PrinterSnapshot, PrinterWidgetSettings } from '$lib/api/printers';
   import { t } from '$lib/i18n';
   import AmsWidget from '$lib/printers/components/AmsWidget.svelte';
-  import CameraWidget from '$lib/printers/components/CameraWidget.svelte';
   import ChartWidget from '$lib/printers/components/ChartWidget.svelte';
   import ControlsWidget from '$lib/printers/components/ControlsWidget.svelte';
   import FansWidget from '$lib/printers/components/FansWidget.svelte';
@@ -23,6 +22,7 @@
   import { historyFor } from '$lib/printers/store.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
+  import PrinterCamera from './PrinterCamera.svelte';
   import HoldButton from './HoldButton.svelte';
   import { haptic, keepAwake } from './native';
   import Sheet from './Sheet.svelte';
@@ -58,6 +58,8 @@
   const paused = $derived((telemetry.state ?? '').toUpperCase() === 'PAUSE');
   const connected = $derived(canControl(snapshot));
   const problem = $derived(linkProblem(snapshot, online));
+  // Без связи камера остаётся на месте: иначе кнопки прыгнут под пальцем.
+  const camera = $derived(part !== 'data' && snapshot.capabilities.camera);
   const heaters = $derived([
     { id: 'nozzle' as const, label: t('printers.nozzle'), now: telemetry.nozzle_celsius, target: telemetry.nozzle_target_celsius },
     { id: 'bed' as const, label: t('printers.bed'), now: telemetry.bed_celsius, target: telemetry.bed_target_celsius },
@@ -94,7 +96,7 @@
   }
 </script>
 
-<section class="pp-page printer">
+<section class="pp-page printer" class:beside={camera}>
   <header>
     <a class="m-round" href="#/printers" aria-label={t('printers.back')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></a>
     <div>
@@ -107,7 +109,6 @@
   {#if snapshot.connection === 'authentication_required'}
     <button type="button" class="m-button is-main" onclick={onreauth}>{t('m.printer.reauth')}</button>
   {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <div class="m-seg" role="tablist" style:--at={PARTS.indexOf(part)} style:--of={PARTS.length}>
     {#each PARTS as item (item)}
@@ -115,10 +116,17 @@
     {/each}
   </div>
 
+  <!-- Вне вкладок: переход между ними не создаёт камеру заново. Ошибка рядом, чтобы её было видно при прокрутке. -->
+  {#if camera || error}
+    <div class="pinned">
+      {#if camera}<PrinterCamera {snapshot} small={part === 'control'} />{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </div>
+  {/if}
+
   {#key part}
     <div class="blocks">
       {#if part === 'print'}
-        {#if widgetAvailable('camera', snapshot)}<div class="m-card camera"><CameraWidget {snapshot} /></div>{/if}
         <div class="m-card job"><JobWidget {snapshot} /></div>
         <div class="heat">
           {#each heaters as item (item.id)}
@@ -257,10 +265,30 @@
     animation: m-rise 320ms var(--pp-ease-out);
   }
 
-  .camera {
-    overflow: hidden;
-    aspect-ratio: 16 / 9;
-    padding: 0;
+  .pinned {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: grid;
+    gap: 8px;
+  }
+
+  /* Телефон лежит: камера слева на всю высоту, управление справа. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .beside {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: start;
+      max-width: none;
+    }
+
+    .beside > :global(*) {
+      grid-column: 2;
+    }
+
+    .beside > .pinned {
+      grid-area: 1 / 1 / span 5;
+    }
   }
 
   .heat {
@@ -299,6 +327,9 @@
   }
 
   .error {
+    padding: 10px 14px;
+    border-radius: var(--pp-radius);
+    background: var(--pp-surface);
     color: var(--pp-danger);
   }
 </style>

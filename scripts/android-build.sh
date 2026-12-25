@@ -31,4 +31,13 @@ if ! (cd mobile && ../node_modules/.bin/tauri android build "${flags[@]}"); then
   cp "$lib" "$android/app/src/main/jniLibs/$abi/"
   (cd "$android" && ./gradlew --console=plain ":app:assemble$flavor$variant" -x ":app:rustBuild$flavor$variant")
 fi
+# Отладочная сборка кода не удаляет, поэтому такую поломку сканера видно только здесь.
+if [ "$profile" = release ]; then
+  usage=$android/app/build/outputs/mapping/${flavor,}Release/usage.txt
+  [ -f "$usage" ] || { echo "нет отчёта R8: $usage" >&2; exit 1; }
+  if lost=$(awk '/^[^ ].*:$/ { name = $0 } /void <init>\(\)$/ && name ~ /Registrar:$/ { print name }' "$usage") && [ -n "$lost" ]; then
+    printf 'R8 удалил конструкторы, без них сканер закроет приложение:\n%s\n' "$lost" >&2
+    exit 1
+  fi
+fi
 find "$android/app/build/outputs/apk" -name '*.apk' -exec ls -la {} \;

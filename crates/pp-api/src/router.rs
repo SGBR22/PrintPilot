@@ -217,6 +217,7 @@ fn fast_routes() -> Router<ApiState> {
         )
         .route("/lab/projects/{id}/files", get(routes::lab::files))
         .route("/lab/projects/{id}/image", get(routes::lab::image))
+        .route("/lab/projects/{id}/mesh", get(routes::lab::mesh))
         .route("/lab/projects/{id}/open", post(routes::lab::open))
         .route("/lab/projects/{id}/plates", get(routes::lab::plates))
         .route(

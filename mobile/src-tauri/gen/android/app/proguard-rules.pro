@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# ML Kit (сканер QR-кода) создаёт эти классы по имени из манифеста. Без явного
+# конструктора R8 его удаляет, и приложение закрывается при открытии камеры.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

@@ -3,8 +3,8 @@
   import { onDestroy, onMount, untrack } from 'svelte';
 
   import { labHref } from '$app/router';
-  import type { FolderView, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus, Usage } from '$lib/api/client';
-  import { copyProject, getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
+  import type { FolderView, FoundPlate, ItemCount, LabNote, LabProject, NoteInput, ProjectFile, ProjectInput, ProjectStatus, Usage } from '$lib/api/client';
+  import { copyProject, findPlates, getNotes, getProjectFiles, getProjects, getSpools, openProject, removeProject, saveProject } from '$lib/api/client';
   import { errorMessage, isApiError } from '$lib/api/errors';
   import type { Spool } from '$lib/api/types';
   import { formatMoney, formatNumber } from '$lib/format';
@@ -17,13 +17,29 @@
   import NoteCard from '$lib/lab/NoteCard.svelte';
   import NoteDialog from '$lib/lab/NoteDialog.svelte';
   import PrintInbox from '$lib/lab/PrintInbox.svelte';
-  import PrintPlan from '$lib/lab/PrintPlan.svelte';
+  import Model3D from '$lib/lab/Model3D.svelte';
+  import Parts from '$lib/lab/Parts.svelte';
   import ProjectPrints from '$lib/lab/ProjectPrints.svelte';
   import Scheme from '$lib/lab/Scheme.svelte';
   import ShopLink from '$lib/lab/ShopLink.svelte';
   import { spoolName } from '$lib/lab/labels';
   import { blankNote, errorText, fileName, guessRoles, isImage, savesDone, toInput, trackSave } from '$lib/lab/model';
-  import { allPrinted, lacking, MAX_OWNED, needed, owned, shopUrl, timeText, weightText, whole } from '$lib/lab/plan';
+  import {
+    allPrinted,
+    itemImage,
+    lacking,
+    MAX_OWNED,
+    needed,
+    owned,
+    planSummary,
+    printed,
+    refreshPlates,
+    shopUrl,
+    timeText,
+    uncount,
+    weightText,
+    whole,
+  } from '$lib/lab/plan';
   import { list } from '$lib/lab/text';
   import { startPrinterStream } from '$lib/printers/store.svelte';
   import { revision } from '$lib/stores/changes.svelte';
@@ -37,7 +53,14 @@
 
   const STATUSES: ProjectStatus[] = ['idea', 'active', 'done', 'archived'];
   const GROUPS: ProjectFile['kind'][] = ['model', 'scheme', 'document', 'image', 'other'];
+  const TABS = ['parts', 'model', 'assembly', 'buy', 'prints', 'files'] as const;
   const locale = $derived(settingsState.values.locale as LocaleCode);
+
+  let tab = $state<(typeof TABS)[number]>('parts');
+  let adding = $state(false);
+  let found = $state.raw<FoundPlate[]>([]);
+  /** Пустую электрику показываем, только когда её попросили. */
+  let wiring = $state(false);
 
   let project = $state<LabProject | null>(null);
   let projects = $state<LabProject[]>([]);
@@ -66,6 +89,19 @@
   const steps = $derived(project?.details.steps ?? []);
   const parts = $derived(project?.details.parts ?? []);
   const sets = $derived(whole(project?.plan.sets, 1));
+  const total = $derived(project ? printed(project.progress) : { done: 0, need: 0 });
+  const hasWiring = $derived(wiring || (project !== null && (project.details.wires.length > 0 || project.details.wiring_file !== '')));
+  const before = $derived(project?.plan.items.some((item) => item.have > 0) ?? false);
+  const cover = $derived.by((): { path: string; plate?: number | null } => {
+    if (!project || project.details.cover) return { path: project?.details.cover ?? '' };
+    return project.plan.items.map((item) => itemImage(project!.plan, item)).find(({ path }) => path !== '') ?? { path: '' };
+  });
+  const badges = $derived<Partial<Record<(typeof TABS)[number], string>>>({
+    parts: total.need > 0 ? `${total.done}/${total.need}` : '',
+    assembly: steps.length > 0 ? `${steps.filter((step) => step.done).length}/${steps.length}` : '',
+    buy: parts.length > 0 ? `${parts.filter((part) => lacking(part, sets) === 0).length}/${parts.length}` : '',
+    prints: project && project.totals.prints > 0 ? String(project.totals.prints) : '',
+  });
   const text = $derived(project ? JSON.stringify(toInput(project)) : '');
   const printing = $derived(project?.progress.plates.some((plate) => plate.running !== null) ?? false);
   const finished = $derived(
@@ -199,9 +235,23 @@
 
   const loadFiles = () =>
     run(async () => {
-      view = await getProjectFiles(id);
-      folder = project?.details.folder ?? '';
+      const path = project?.details.folder ?? '';
+      const [next, plates] = await Promise.all([getProjectFiles(id), path ? findPlates(id).catch(() => []) : []]);
+      view = next;
+      found = plates;
+      folder = path;
+      // Файл нарезали заново: вес и время пластин берутся из него.
+      if (project) project.plan = refreshPlates(project.plan, plates);
     });
+
+  /** Старую печать привязали, а её детали уже отмечены руками. */
+  function counted(made: ItemCount[]): void {
+    if (project) project.plan = uncount(project.plan, made);
+  }
+
+  function moneyText(money: Usage['spent']): string {
+    return money.map(({ amount_minor, currency }) => formatMoney(amount_minor, currency, locale)).join(' + ');
+  }
 
   async function copy(): Promise<void> {
     if (copying) return;
@@ -219,7 +269,7 @@
       used_g > 0 || !partial ? weightText(used_g, locale) : t('lab.print.weight.unknown'),
       timeText(seconds),
       spent.length > 0
-        ? spent.map((money) => formatMoney(money.amount_minor, money.currency, locale)).join(' + ')
+        ? moneyText(spent)
         : partial && t('lab.results.noPrice'),
     ]
       .filter(Boolean)
@@ -297,11 +347,19 @@
   });
 </script>
 
+{#snippet actions()}
+  <div class="actions">
+    <Button variant="accent" disabled={copying} title={t('lab.copy.hint')} onclick={() => void copy()}>{t('lab.copy')}</Button>
+    <Button variant="danger" onclick={() => (removing = true)}>{t('lab.remove')}</Button>
+  </div>
+{/snippet}
+
 <div class="pp-page" onfocusout={() => project?.name.trim() && void flush()}>
   <div class="top">
-    <a class="back" href="#/lab"><Icon name="back" />{t('lab.back')}</a>
+    <a class="back" href="#/lab"><Icon name="back" /><span class="back__text">{t('lab.back')}</span></a>
     {#if project}
-      <span class="lab-hint" role="status">
+      <span class="where">{project.name}</span>
+      <span class="state" class:quiet={!saveError && !saving && text === stored} role="status">
         {#if saveError}
           <span class="lab-error">{t('lab.unsaved')}: {saveError}</span>
           <Button onclick={() => void (conflict ? reload() : flush())}>{t(conflict ? 'lab.reload' : 'lab.retry')}</Button>
@@ -309,6 +367,7 @@
           {saving || text !== stored ? t('lab.saving') : t('lab.saved')}
         {/if}
       </span>
+      {@render actions()}
     {/if}
   </div>
 
@@ -318,7 +377,7 @@
   {#if project}
     <header class="lab-panel hero">
       <div class="hero__cover">
-        <LabImage projectId={id} path={project.details.cover} seed={project.name} />
+        <LabImage projectId={id} path={cover.path} plate={cover.plate} seed={project.name} fit={project.details.cover ? 'cover' : 'contain'} />
         {#if images.length > 0}
           <select class="lab-input" bind:value={project.details.cover} aria-label={t('lab.cover')}>
             <option value="">{t('lab.cover.none')}</option>
@@ -362,13 +421,32 @@
             <Button variant="solid" disabled={view?.exists === false} onclick={() => run(() => openProject(id))}>
               <Icon name="folder" />{t('lab.folder.open')}
             </Button>
-            <button type="button" class="path__text" title={t('lab.folder.pick')} onclick={() => (changingFolder = true)}>{project.details.folder}</button>
+            <button type="button" class="path__text" title={`${project.details.folder}\n${t('lab.folder.pick')}`} onclick={() => (changingFolder = true)}>{project.details.folder}</button>
           {:else}
             <FolderField value={project.details.folder} onchange={(folder) => void changeFolder(folder)} />
           {/if}
         </div>
         {#if project.details.folder && view?.exists === false}<p class="lab-error" role="alert">{t('lab.folder.missing')}</p>{/if}
       </div>
+      {#if total.need > 0}
+        <dl class="stats">
+          <div class="stats__main">
+            <dt>{t('lab.stat.ready')}</dt>
+            <dd>{Math.floor((total.done / total.need) * 100)}%</dd>
+            <span class="lab-bar" aria-hidden="true"><i style:--share={total.done / total.need}></i></span>
+          </div>
+          <div><dt>{t('lab.stat.parts')}</dt><dd>{total.done} <small>{t('lab.of', { total: total.need })}</small></dd></div>
+          <div>
+            <dt>{t('lab.stat.time')}</dt>
+            <dd title={planSummary(project.progress)}>{project.progress.prints_left === 0 || project.progress.seconds_left === null ? '—' : timeText(project.progress.seconds_left)}</dd>
+          </div>
+          <div>
+            <dt>{t('lab.stat.plastic')}</dt>
+            <dd>{project.materials.length > 0 ? weightText(project.materials.reduce((sum, check) => sum + check.need_g, 0), locale) : '—'}</dd>
+          </div>
+          <div><dt>{t('lab.stat.spent')}</dt><dd>{moneyText(project.totals.spent) || '—'}</dd></div>
+        </dl>
+      {/if}
     </header>
 
     {#if finished}
@@ -379,10 +457,41 @@
     {/if}
 
     <PrintInbox projects={[project]} projectId={id} />
-    <PrintPlan projectId={id} {folder} bind:plan={project.plan} computed={project} {spools} flush={settled} />
 
-    <div class="layout">
-      <div class="main">
+    <div class="lab-tabs sections" role="tablist" aria-label={t('lab.sections')}>
+      {#each TABS as name (name)}
+        <button type="button" role="tab" id={`lab-tab-${name}`} aria-selected={tab === name} aria-controls="lab-section" onclick={() => (tab = name)}
+          >{t(`lab.tab.${name}`)}{#if badges[name]}<small>{badges[name]}</small>{/if}</button
+        >
+      {/each}
+    </div>
+
+    <div class="section" id="lab-section" role="tabpanel" aria-labelledby={`lab-tab-${tab}`}>
+    {#if tab === 'parts'}
+      <Parts
+        projectId={id}
+        {folder}
+        bind:plan={project.plan}
+        bind:hidden={() => project?.details.hidden ?? [], (hidden) => project && (project.details.hidden = hidden)}
+        bind:adding
+        computed={project}
+        {spools}
+        {found}
+        files={files.map((file) => file.path)}
+        onfolder={device.phone ? undefined : (path) => void changeFolder(path)}
+      />
+    {:else if tab === 'model'}
+      <Model3D
+        projectId={id}
+        plan={project.plan}
+        progress={project.progress}
+        bind:scene={() => project?.details.scene ?? [], (scene) => project && (project.details.scene = scene)}
+        onadd={() => {
+          tab = 'parts';
+          adding = true;
+        }}
+      />
+    {:else if tab === 'assembly'}
       <section class="lab-panel" aria-labelledby="lab-assembly">
         <div class="lab-panel__head">
           <h2 id="lab-assembly">{t('lab.assembly')}</h2>
@@ -437,7 +546,9 @@
         <Button onclick={(event) => add('steps', event)}>{t('lab.assembly.add')}</Button>
       </section>
 
-      <div class="column">
+      {#if !hasWiring}
+        <div class="lab-row"><Button onclick={() => (wiring = true)}>{t('lab.wiring.show')}</Button></div>
+      {:else}
         <section class="lab-panel" aria-labelledby="lab-wiring">
           <div class="lab-panel__head"><h2 id="lab-wiring">{t('lab.wiring')}</h2></div>
           <Scheme
@@ -470,6 +581,8 @@
           <Button onclick={(event) => add('wires', event)}>{t('lab.wiring.add')}</Button>
         </section>
 
+      {/if}
+    {:else if tab === 'buy'}
         <section class="lab-panel" aria-labelledby="lab-parts">
           <div class="lab-panel__head">
             <h2 id="lab-parts">{t('lab.parts')}</h2>
@@ -531,54 +644,27 @@
           </div>
           <Button onclick={(event) => add('parts', event)}>{t('lab.parts.add')}</Button>
         </section>
-      </div>
-      </div>
-
-      <aside class="column side">
-        <ProjectPrints projectId={id} plan={project.plan} flush={settled} />
-
-        <section class="lab-panel" aria-labelledby="lab-files">
-          <div class="lab-panel__head">
-            <h2 id="lab-files">{t('lab.files')}</h2>
-            <button type="button" class="lab-icon" title={t('lab.folder.refresh')} aria-label={t('lab.folder.refresh')} onclick={() => void loadFiles()}><Icon name="refresh" /></button>
-          </div>
-          {#if !project.details.folder}
-            <p class="lab-hint">{t('lab.folder.none')}</p>
-          {:else if view?.exists && files.length === 0}
-            <p class="lab-hint">{t('lab.folder.empty')}</p>
-          {/if}
-          <div class="files">
-            {#each GROUPS as group (group)}
-              {@const items = files.filter((file) => file.kind === group)}
-              {#if items.length > 0}
-                <h3>{t(`lab.files.${group}`)}</h3>
-                {#each items as file (file.path)}
-                  <button type="button" class="file" disabled={device.phone} title={file.path} onclick={() => run(() => openProject(id, file.path))}>
-                    <Icon name={file.kind} /><span>{fileName(file.path)}</span><small>{size(file.size)}</small>
-                  </button>
-                {/each}
+    {:else if tab === 'prints'}
+      <div class="two">
+        <ProjectPrints projectId={id} plan={project.plan} flush={settled} oncounted={counted} />
+        <div class="column">
+        <section class="lab-panel" aria-labelledby="lab-results">
+          <div class="lab-panel__head"><h2 id="lab-results">{t('lab.results')}</h2></div>
+          {#if project.totals.prints === 0}
+            <p class="lab-hint">{t('lab.results.empty')}</p>
+          {:else}
+            <dl>
+              <div><dt>{t('lab.results.prints')}</dt><dd>{formatNumber(project.totals.prints, locale)}</dd></div>
+              <div><dt>{t('lab.results.total')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals, project.totals.partial)}</dd></div>
+              {#if project.totals.waste.used_g > 0 || project.totals.waste.seconds > 0}
+                <div><dt>{t('lab.results.waste')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals.waste, project.totals.partial)}</dd></div>
               {/if}
-            {/each}
-          </div>
-          {#if view?.truncated}<p class="lab-hint">{t('lab.folder.truncated', { count: files.length })}</p>{/if}
-          {#if project.files.length > 0}
-            <h3>{t('lab.files.old')}</h3>
-            {#each project.files as path (path)}<p class="lab-hint old">{path}</p>{/each}
+            </dl>
+            {#if before}<p class="lab-hint">{t('lab.results.before')}</p>{/if}
+            {#if project.totals.partial}<p class="lab-hint">{t('lab.results.partial')}</p>{/if}
+            {#if project.totals.estimated}<p class="lab-hint">{t('lab.results.estimated')}</p>{/if}
           {/if}
         </section>
-
-        <section class="lab-panel" aria-labelledby="lab-records">
-          <div class="lab-panel__head"><h2 id="lab-records">{t('lab.records')}</h2></div>
-          {#if notes.length === 0}<p class="lab-hint">{t('lab.records.empty')}</p>{/if}
-          <div class="records">
-            {#each notes as note (note.id)}<NoteCard {note} onopen={() => (editing = note)} />{/each}
-          </div>
-          <div class="lab-row">
-            <Button onclick={() => (editing = blankNote('note', id))}>{t('lab.add.note')}</Button>
-            <Button onclick={() => (editing = blankNote('experiment', id))}>{t('lab.add.experiment')}</Button>
-          </div>
-        </section>
-
         <section class="lab-panel" aria-labelledby="lab-materials">
           <div class="lab-panel__head"><h2 id="lab-materials">{t('lab.materials')}</h2></div>
           {#each project.spool_ids as spoolId, index (spoolId)}
@@ -608,30 +694,60 @@
             {/each}
           </select>
         </section>
-
-        <section class="lab-panel" aria-labelledby="lab-results">
-          <div class="lab-panel__head"><h2 id="lab-results">{t('lab.results')}</h2></div>
-          {#if project.totals.prints === 0}
-            <p class="lab-hint">{t('lab.results.empty')}</p>
-          {:else}
-            <dl>
-              <div><dt>{t('lab.results.prints')}</dt><dd>{formatNumber(project.totals.prints, locale)}</dd></div>
-              <div><dt>{t('lab.results.total')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals, project.totals.partial)}</dd></div>
-              {#if project.totals.waste.used_g > 0 || project.totals.waste.seconds > 0}
-                <div><dt>{t('lab.results.waste')}</dt><dd>{project.totals.estimated ? '≈ ' : ''}{usage(project.totals.waste, project.totals.partial)}</dd></div>
+        </div>
+      </div>
+    {:else}
+      <div class="two">
+        <section class="lab-panel" aria-labelledby="lab-files">
+          <div class="lab-panel__head">
+            <h2 id="lab-files">{t('lab.files')}</h2>
+            <button type="button" class="lab-icon" title={t('lab.folder.refresh')} aria-label={t('lab.folder.refresh')} onclick={() => void loadFiles()}><Icon name="refresh" /></button>
+          </div>
+          {#if !project.details.folder}
+            <p class="lab-hint">{t('lab.folder.none')}</p>
+          {:else if view?.exists && files.length === 0}
+            <p class="lab-hint">{t('lab.folder.empty')}</p>
+          {/if}
+          <div class="files">
+            {#each GROUPS as group (group)}
+              {@const items = files.filter((file) => file.kind === group)}
+              {#if items.length > 0}
+                <h3>{t(`lab.files.${group}`)}</h3>
+                {#each items as file (file.path)}
+                  <button type="button" class="file" disabled={device.phone} title={file.path} onclick={() => run(() => openProject(id, file.path))}>
+                    {#if /\.(stl|3mf|png|jpe?g|webp)$/i.test(file.path)}
+                      <span class="thumb"><LabImage projectId={id} path={file.path} plate={/3mf$/i.test(file.path) ? 1 : undefined} seed={file.path} fit="contain" /></span>
+                    {:else}
+                      <span class="thumb"><Icon name={file.kind} size={22} /></span>
+                    {/if}
+                    <span class="file__name">{fileName(file.path)}</span><small>{size(file.size)}</small>
+                  </button>
+                {/each}
               {/if}
-            </dl>
-            {#if project.totals.partial}<p class="lab-hint">{t('lab.results.partial')}</p>{/if}
-            {#if project.totals.estimated}<p class="lab-hint">{t('lab.results.estimated')}</p>{/if}
+            {/each}
+          </div>
+          {#if view?.truncated}<p class="lab-hint">{t('lab.folder.truncated', { count: files.length })}</p>{/if}
+          {#if project.files.length > 0}
+            <h3>{t('lab.files.old')}</h3>
+            {#each project.files as path (path)}<p class="lab-hint old">{path}</p>{/each}
           {/if}
         </section>
-
-        <div class="lab-row">
-          <Button disabled={copying} title={t('lab.copy.hint')} onclick={() => void copy()}>{t('lab.copy')}</Button>
-          <Button onclick={() => (removing = true)}>{t('lab.remove')}</Button>
-        </div>
-      </aside>
+        <section class="lab-panel" aria-labelledby="lab-records">
+          <div class="lab-panel__head"><h2 id="lab-records">{t('lab.records')}</h2></div>
+          {#if notes.length === 0}<p class="lab-hint">{t('lab.records.empty')}</p>{/if}
+          <div class="records">
+            {#each notes as note (note.id)}<NoteCard {note} onopen={() => (editing = note)} />{/each}
+          </div>
+          <div class="lab-row">
+            <Button onclick={() => (editing = blankNote('note', id))}>{t('lab.add.note')}</Button>
+            <Button onclick={() => (editing = blankNote('experiment', id))}>{t('lab.add.experiment')}</Button>
+          </div>
+        </section>
+      </div>
+    {/if}
     </div>
+
+    <footer>{@render actions()}</footer>
   {/if}
 </div>
 
@@ -650,31 +766,130 @@
 {/if}
 
 <style>
-  /* Состояние записи видно и внизу длинной страницы. */
+  /* Цельная полоса от края до края: страница уходит под неё, а не под кнопки. */
   .top {
     position: sticky;
-    top: var(--pp-space-3);
+    top: 0;
     z-index: 20;
-    pointer-events: none;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--pp-space-4);
-    min-height: 32px;
-  }
-
-  .top > * {
-    padding: 5px 12px;
-    border: 1px solid var(--pp-line);
-    border-radius: var(--pp-radius-control);
+    min-height: 56px;
+    margin: calc(var(--pp-space-6) * -1) calc(var(--pp-space-6) * -1) 0;
+    padding: 8px var(--pp-space-6);
+    border-bottom: 1px solid var(--pp-line);
     background: var(--pp-surface-opaque, var(--pp-surface));
-    pointer-events: auto;
   }
 
-  .top > [role='status'] {
+  .where {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .state {
     display: flex;
+    flex: 1;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 4px 10px;
+    min-width: 0;
+    color: var(--pp-ink-soft);
+    font-size: 13px;
+    transition: opacity 400ms var(--pp-ease);
+  }
+
+  /* Записано — подпись тихая, глаз за неё не цепляется. */
+  .state.quiet {
+    opacity: 0.6;
+  }
+
+  .actions {
+    display: flex;
+    flex: none;
+    gap: var(--pp-space-3);
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: var(--pp-space-4);
+    border-top: 1px solid var(--pp-line);
+  }
+
+  .sections {
+    justify-self: start;
+    align-self: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .sections button {
+    display: inline-flex;
+    flex: none;
+    align-items: baseline;
+    gap: 7px;
+    padding: 9px 16px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .sections small {
+    opacity: 0.65;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .section {
+    display: grid;
+    gap: var(--pp-space-5);
+    min-width: 0;
+  }
+
+  .stats {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(200px, 1.5fr) repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    border-top: 1px solid var(--pp-line);
+  }
+
+  .stats > div {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+    padding: var(--pp-space-4) var(--pp-space-5);
+  }
+
+  .stats > div + div {
+    border-left: 1px solid var(--pp-line);
+  }
+
+  .stats dd {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .stats__main dd {
+    font-size: 34px;
+    line-height: 1;
+  }
+
+  .stats small {
+    color: var(--pp-ink-muted);
+    font-size: 14px;
+    font-weight: 400;
   }
 
   .back {
@@ -699,6 +914,7 @@
   .hero__cover {
     position: relative;
     min-height: 270px;
+    background: radial-gradient(65% 75% at 50% 46%, var(--pp-surface-opaque, var(--pp-surface)), var(--pp-surface-2));
   }
 
   .hero__cover > :global(img),
@@ -780,11 +996,12 @@
   .path__text.path__text {
     flex: 0 1 auto;
     min-width: 0;
-    white-space: normal;
+    overflow: hidden;
     color: var(--pp-ink-soft);
     font-size: 13px;
     text-align: left;
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .path__text:hover {
@@ -793,28 +1010,17 @@
     text-underline-offset: 3px;
   }
 
-  .layout,
-  .main {
+  .column,
+  .two {
     display: grid;
     gap: var(--pp-space-5);
     align-items: start;
-  }
-
-  .column {
-    display: grid;
-    gap: var(--pp-space-5);
     min-width: 0;
   }
 
   @media (min-width: 1180px) {
-    .layout {
-      grid-template-columns: minmax(0, 1fr) 360px;
-    }
-  }
-
-  @media (min-width: 1750px) {
-    .main {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    .two {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     }
   }
 
@@ -1059,10 +1265,8 @@
   }
 
   .files {
-    max-height: 520px;
     margin: 0 -8px;
     padding: 0 8px;
-    overflow-y: auto;
   }
 
   .files > h3:first-child {
@@ -1080,11 +1284,22 @@
     text-align: left;
   }
 
+  .thumb.thumb {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 52px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--pp-surface-2);
+  }
+
   .file:hover {
     background: var(--pp-surface-2);
   }
 
-  .file span {
+  .file__name {
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -1126,7 +1341,56 @@
 
   @media (max-width: 900px) {
     .hero {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stats {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .stats > div + div {
+      border-left: 0;
+    }
+
+    .stats__main {
+      grid-column: 1 / -1;
+    }
+
+    .stats > div:not(.stats__main) {
+      padding-top: 0;
+    }
+
+    .where {
+      display: none;
+    }
+  }
+
+  /* Телефон: одна строка. Второй она становится, только когда запись не удалась. */
+  @media (max-width: 620px) {
+    .top {
+      gap: var(--pp-space-3);
+    }
+
+    .top:has(.lab-error) {
+      flex-wrap: wrap;
+    }
+
+    .state:not(:has(.lab-error)) {
+      overflow: hidden;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+
+    .back__text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .top .state.quiet {
+      visibility: hidden;
     }
   }
 </style>

@@ -1,18 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class { onmessage: unknown } }));
 
 import { createSpool, getJobPreview, updateSpool } from '$lib/api/client';
+import type { PrinterSnapshot } from '$lib/api/printers';
 import { setTransport } from '$lib/api/transport';
 import { DEFAULT_SETTINGS } from '$lib/api/types';
 import { changedTopics } from '$lib/stores/changes.svelte';
 import { keepOwn, PHONE_PALETTES, phoneValues } from '$lib/stores/phone-settings';
 
 import { backStep, DEFAULT_TABS, readOrder, readTabs, shift, toggleTab } from './tabs';
+import PrinterScreen from './PrinterScreen.svelte';
 import { phoneTransport } from './transport';
 
 const SPOOL = {} as Parameters<typeof createSpool>[0];
@@ -97,6 +100,32 @@ it('после перезапуска ядра перечитываются вс
   expect(changedTopics(null, at('a', 1))).toEqual([]);
   expect(changedTopics(at('a', 1), at('a', 2))).toEqual(['spools']);
   expect(changedTopics(at('a', 1), at('b', 1))).toEqual(['spools', 'lab']);
+});
+
+describe('камера на экране принтера', () => {
+  const source = readFileSync(fileURLToPath(new URL('./PrinterScreen.svelte', import.meta.url)), 'utf-8');
+  const screen = (camera: boolean) => {
+    const snapshot = {
+      printer: { id: 'p', name: 'P', serial: 's', model: null, connection: { type: 'cloud', account_id: 'a' } },
+      connection: 'connected',
+      stale: false,
+      telemetry: { state: 'IDLE', ams: null, fans: [], lights: [], chamber_celsius: null, nozzle_celsius: 20, nozzle_target_celsius: 0, bed_celsius: 20, bed_target_celsius: 0 },
+      capabilities: { camera, camera_mode: camera ? 'local' : 'none', macros: [], controls: true, jog: true, ams: false },
+    } as unknown as PrinterSnapshot;
+    const noop = () => {};
+    return render(PrinterScreen, { props: { snapshot, online: true, onedit: noop, ondelete: noop, onreauth: noop } }).body;
+  };
+
+  it('одна и живёт вне вкладок, поэтому переход её не пересоздаёт', () => {
+    expect(source.match(/<PrinterCamera /g)).toHaveLength(1);
+    expect(source).not.toContain('<CameraWidget');
+    expect(source.indexOf('<PrinterCamera ')).toBeLessThan(source.indexOf('{#key part}'));
+    expect(screen(true)).toContain('class="pinned');
+  });
+
+  it('у принтера без камеры пустого места нет', () => {
+    expect(screen(false)).not.toContain('class="pinned');
+  });
 });
 
 describe('темы телефона', () => {

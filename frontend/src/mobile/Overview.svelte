@@ -105,7 +105,7 @@
               {@const paused = telemetry.state === 'PAUSE'}
               <article class="m-card hero">
                 <a class="hero__main" href={printerHref(snapshot.printer.id)}>
-                  <span class="cover">{#if job}<JobCover {job} />{/if}</span>
+                  {#if job}<span class="cover"><JobCover {job} /></span>{/if}
                   <span class="hero__name">{snapshot.printer.name}</span>
                   <b><AnimatedNumber value={telemetry.progress_percent ?? 0} format={(value) => String(Math.round(value))} /><small>%</small></b>
                   <span class="hero__job">{telemetry.job ?? stateLabel(telemetry.state)}</span>
@@ -448,6 +448,7 @@
 
   .past {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     padding: 8px 8px 12px;
     text-align: left;

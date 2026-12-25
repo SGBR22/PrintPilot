@@ -355,10 +355,18 @@ export interface ChatTurn {
 }
 
 /** Ответ помощника. */
+/** Карточки катушек под ответом; числа берутся со склада. */
+export interface ShowSpools {
+  kind: 'show_spools';
+  spools: { id: string; place: { printer: string; unit: number; slot: number } | null }[];
+  /** Спрашивали о заканчивающихся, но ниже порога никого нет. */
+  none_low: boolean;
+}
+
 export interface ChatReply {
   reply: string;
   steps: { tool: string; ok: boolean }[];
-  actions: { kind: 'navigate'; screen: string }[];
+  actions: ({ kind: 'navigate'; screen: string } | ShowSpools)[];
   pending: { id: string; summary: string }[];
   /** Разговор в опыте помощника: по нему отправляется оценка. */
   episode: number | null;
@@ -637,6 +645,8 @@ export interface PlanItem {
   name: string;
   qty: number;
   have: number;
+  /** Файл 3D-модели; поля нет у ядра до 0.10.1, и ему его не присылают. */
+  model?: string | null;
 }
 
 /** Одна печать: файл, пластина и что на ней лежит. */
@@ -717,6 +727,10 @@ export interface FoundPlate {
   sliced: boolean;
   seconds: number | null;
   filaments: PlanPlate['filaments'];
+  /** Название пластины или единственной модели на ней. */
+  name?: string | null;
+  /** Сколько одинаковых моделей на пластине. */
+  copies?: number;
 }
 
 export interface ProjectPrints {
@@ -763,6 +777,23 @@ export interface ProjectDetails {
   wires: { from: string; to: string; color: string; note: string }[];
   /** `have_qty` — сколько есть на все комплекты; `have` ядро и старый телефон понимают как «есть всё». */
   parts: { name: string; qty: number; note: string; have: boolean; have_qty: number | null; url: string }[];
+  /** Убранные файлы и 3D-сборка; ядро до 0.10.1 этих полей не знает. */
+  hidden?: HiddenFile[];
+  scene?: ScenePart[];
+}
+
+/** Файл, который больше не предлагают. */
+export interface HiddenFile {
+  file: string;
+  plate: number | null;
+}
+
+/** Место детали в 3D: десятые доли миллиметра и градуса. */
+export interface ScenePart {
+  item: string;
+  copy: number;
+  position: [number, number, number];
+  rotation: [number, number, number];
 }
 
 export interface ProjectFile {
@@ -842,6 +873,13 @@ export function getProjectImage(id: string, path: string): Promise<Blob> {
 /** Картинка пластины из файла печати в папке проекта; у ненарезанного её может не быть. */
 export function getPlateImage(id: string, path: string, plate: number | null): Promise<Blob> {
   return fetchBlob(`/lab/projects/${encodeURIComponent(id)}/image?path=${encodeURIComponent(path)}&plate=${plate ?? 1}`);
+}
+
+/** Модель для 3D: координаты вершин, по девять чисел на треугольник. */
+export async function getMesh(id: string, path: string, plate?: number | null): Promise<Float32Array<ArrayBuffer>> {
+  const query = `path=${encodeURIComponent(path)}${plate ? `&plate=${plate}` : ''}`;
+  const blob = await fetchBlob(`/lab/projects/${encodeURIComponent(id)}/mesh?${query}`);
+  return new Float32Array(await blob.arrayBuffer());
 }
 
 /** Файлы печати в папке проекта, разложенные по пластинам. */
