@@ -2,6 +2,7 @@
   import { sendPrinterCommand } from '$lib/api/client';
   import { errorMessage } from '$lib/api/errors';
   import type { PrinterCommand, PrinterSnapshot } from '$lib/api/printers';
+  import { device } from '$lib/device';
   import { t } from '$lib/i18n';
   import { settingsState, updateSetting } from '$lib/stores/settings.svelte';
 
@@ -57,7 +58,8 @@
   let fit = $state(Number.POSITIVE_INFINITY);
   $effect(() => {
     const el = gridEl;
-    if (!el) return;
+    // На телефоне высоту задаёт содержимое: прятать нечего.
+    if (!el || device.phone) return;
     const measure = () => {
       const card = el.querySelector<HTMLElement>('.card');
       if (!card) return;

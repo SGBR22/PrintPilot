@@ -310,6 +310,10 @@
   grid-template-columns: 1fr 1fr;
 }
 
+:root[data-mobile] .job__stats dt {
+  white-space: normal;
+}
+
 :root[data-mobile] .job__stats dd {
   font-size: 15px;
 }
@@ -336,6 +340,202 @@
 :root[data-mobile] .periods button {
   flex: 1 0 auto;
   padding-inline: 12px;
+}
+
+/* Подсветка, пресеты и макросы: без обрезки и внутренней прокрутки. */
+:root[data-mobile] :is(.lights, .presets, .macros) :is(.groups, .grid, .macros) {
+  height: auto;
+  overflow: visible;
+}
+
+:root[data-mobile] .lights:has(.level) {
+  /* До 88 точек подпись плитки стоит рядом с иконкой. */
+  grid-auto-rows: 88px;
+}
+
+:root[data-mobile] .level {
+  height: 36px;
+}
+
+:root[data-mobile] .macros {
+  gap: 8px;
+}
+
+:root[data-mobile] :is(.macros__run, .ghost, .card--more) {
+  font-size: 14px;
+}
+
+:root[data-mobile] .chart__windows button {
+  min-width: 52px;
+  border-radius: 999px;
+}
+
+:root[data-mobile] .panel__unit {
+  line-height: 44px;
+}
+
+:root[data-mobile] .panel__head {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+:root[data-mobile] .panel__legend {
+  gap: 0 12px;
+}
+
+:root[data-mobile] .panel__legend button {
+  font-size: 13px;
+}
+
+/* Процент стоит на одной линии с названием. */
+:root[data-mobile] .slice {
+  align-content: center;
+  align-items: center;
+}
+
+:root[data-mobile] .chip {
+  min-width: 48px;
+}
+
+/* Вкладки лаборатории 2 × 2, фильтры — ровной сеткой вместо лесенки. */
+:root[data-mobile] .lab .bar .lab-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  border-radius: 26px;
+}
+
+:root[data-mobile] .history .filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+:root[data-mobile] .history .filters select {
+  min-width: 0;
+  padding-inline: 10px 4px;
+  font-size: 15px;
+}
+
+:root[data-mobile] .lab .bar > :is(.status, button) {
+  flex: 1 1 0;
+}
+
+:root[data-mobile] .history .filters .periods {
+  grid-column: 1 / -1;
+}
+
+:root[data-mobile] .history dl {
+  align-items: end;
+}
+
+/* Подробности слота встают вместо отсеков и сами задают высоту: поверх они
+   вылезали из карточки и ложились на аварийный стоп. */
+:root[data-mobile] .ams__body:has(.detail) {
+  height: auto;
+}
+
+:root[data-mobile] .ams__body:has(.detail) > :is(.ams__bays, .ams__rail) {
+  display: none;
+}
+
+:root[data-mobile] .ams__body > .detail {
+  position: static;
+  padding: 12px 0;
+}
+
+:root[data-mobile] .detail :is(dl, .detail__stub, .detail__catalog, .detail__hint, .action) {
+  font-size: 13px;
+}
+
+:root[data-mobile] .detail .action {
+  flex: 1;
+}
+
+:root[data-mobile] .ams__import {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 0;
+}
+
+/* Карточка проекта: поля, вкладки и цифры начинаются с одной линии. */
+:root[data-mobile] .hero__body {
+  padding: 16px 14px;
+}
+
+:root[data-mobile] .hero__body .lab-tabs {
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
+:root[data-mobile] .hero__body .lab-tabs button {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+}
+
+:root[data-mobile] .hero__body .meta > .lab-input {
+  margin-left: -10px;
+}
+
+:root[data-mobile] .lab .bar > button {
+  justify-content: center;
+}
+
+:root[data-mobile] .section .bar > button {
+  flex: 1 1 100%;
+  justify-content: center;
+}
+
+:root[data-mobile] :is(.project h2 a, .overview h2 a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+:root[data-mobile] .lab .bar .search {
+  flex-basis: 100%;
+}
+
+:root[data-mobile] .toolbar > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-mobile] .sort select {
+  min-width: 0;
+}
+
+:root[data-mobile] .memory {
+  min-width: 0;
+}
+
+:root[data-mobile] .memory__add {
+  flex-wrap: wrap;
+}
+
+:root[data-mobile] .memory__add input {
+  flex-basis: 100%;
+}
+
+@media (max-width: 340px) {
+  :root[data-mobile] .job__stats dt {
+    font-size: 11px;
+  }
+}
+
+:root[data-mobile] .editor .row {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 44px;
+}
+
+:root[data-mobile] .wizard__close {
+  width: 44px;
+}
+
+:root[data-mobile] .back {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
 }
 
 /* Мелкие кнопки компьютера под палец. */

@@ -79,8 +79,9 @@ export function fanLabel(fan: { id: string; name?: string | null }): string {
 
 /** Подпись температурного датчика. */
 export function sensorLabel(sensor: { id: string; name?: string | null }): string {
-  if (sensor.name) return sensor.name;
-  if (sensor.id === 'chamber') return t('printers.chamber');
+  // Имя, которое дал сам пользователь в прошивке, важнее; служебное переводим.
+  if (sensor.name && sensor.name !== sensor.id) return sensor.name;
+  if (sensor.id === 'nozzle' || sensor.id === 'bed' || sensor.id === 'chamber') return t(`printers.${sensor.id}`);
   if (sensor.id.startsWith('ams.')) {
     return `${t('printers.ams_short')} ${Number.parseInt(sensor.id.slice(4), 10) + 1}`;
   }

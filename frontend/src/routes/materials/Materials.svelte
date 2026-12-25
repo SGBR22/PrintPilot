@@ -567,7 +567,7 @@
 
   .spools {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(316px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(316px, 100%), 1fr));
     gap: var(--pp-space-4);
   }
 

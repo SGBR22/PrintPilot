@@ -158,8 +158,10 @@
         {#each [...prefs.tabs, ...spare] as tab (tab)}
           {@const at = prefs.tabs.indexOf(tab)}
           <div class="row">
-            <input type="checkbox" checked={at >= 0} aria-label={label(tab)} disabled={toggleTab(prefs.tabs, tab) === null} onchange={() => flipTab(tab)} />
-            <span class="grow">{label(tab)}</span>
+            <label class="grow">
+              <input type="checkbox" checked={at >= 0} disabled={toggleTab(prefs.tabs, tab) === null} onchange={() => flipTab(tab)} />
+              {label(tab)}
+            </label>
             {#if at >= 0}{@render arrows(label(tab), at === 0, at === prefs.tabs.length - 1, (by) => setPref('tabs', shift(prefs.tabs, tab, by)))}{/if}
           </div>
         {/each}
@@ -170,8 +172,10 @@
       <div class="m-card rows">
         {#each prefs.order as block, at (block)}
           <div class="row">
-            <input type="checkbox" checked={!prefs.hidden.includes(block)} aria-label={t(`m.block.${block}`)} onchange={() => flipBlock(block)} />
-            <span class="grow">{t(`m.block.${block}`)}</span>
+            <label class="grow">
+              <input type="checkbox" checked={!prefs.hidden.includes(block)} onchange={() => flipBlock(block)} />
+              {t(`m.block.${block}`)}
+            </label>
             {@render arrows(t(`m.block.${block}`), at === 0, at === prefs.order.length - 1, (by) => setPref('order', shift(prefs.order, block, by)))}
           </div>
         {/each}
@@ -324,6 +328,14 @@
     gap: 8px;
     min-height: 60px;
     padding-block: 6px;
+  }
+
+  /* Нажимается вся строка с названием, а не один квадратик. */
+  label.grow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
   }
 
   .row + .row {
