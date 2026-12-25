@@ -89,7 +89,11 @@
   <div class="scan">
     <p>{t('m.pair.aim')}</p>
     <div class="frame" aria-hidden="true"><i></i></div>
-    <button type="button" class="m-button" onclick={cancelScan}>{t('printers.cancel')}</button>
+    <!-- Камера занята или её нет: плагин об этом молчит, поэтому выход всегда на виду. -->
+    <div class="ways">
+      <button type="button" class="m-button" onclick={() => (cancelScan(), (step = 'manual'))}>{t('m.pair.manual')}</button>
+      <button type="button" class="m-button" onclick={cancelScan}>{t('printers.cancel')}</button>
+    </div>
   </div>
 {:else}
   <main class="pair">
@@ -317,6 +321,13 @@
     height: 2px;
     background: var(--pp-accent);
     animation: sweep 2.2s ease-in-out infinite alternate;
+  }
+
+  .ways {
+    z-index: 1;
+    display: grid;
+    gap: 10px;
+    width: min(100%, 320px);
   }
 
   .scan p,
