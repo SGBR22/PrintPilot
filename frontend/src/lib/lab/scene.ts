@@ -204,7 +204,7 @@ export function createScene(
     }
     for (const piece of pieces) {
       // Без цвета пластика деталь серая: тёмная на светлой теме, светлая на тёмной.
-      piece.material.color.set((piece.userData.color as string | null) ?? (line.getHSL({ h: 0, s: 0, l: 0 }).l < 0.35 ? '#7d8590' : '#c3c8d0'));
+      piece.material.color.set((piece.userData.color as string | null) ?? (document.documentElement.dataset.theme === 'dark' ? '#c3c8d0' : '#7d8590'));
       if (piece === selected) piece.material.color.lerp(accent, 0.55);
       piece.material.emissive.copy(accent);
       piece.material.emissiveIntensity = piece === selected ? 0.35 : 0;

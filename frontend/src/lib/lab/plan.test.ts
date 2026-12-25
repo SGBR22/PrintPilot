@@ -202,6 +202,22 @@ describe('файлы деталей', () => {
     expect(newModels(emptyPlan(), ['ручка.STL'], [], [{ file: 'ручка.STL', plate: null }])).toEqual([]);
   });
 
+  it('файл, добавленный в 0.10.0 целиком, не предлагается по пластинам', () => {
+    const plates = [found('4_Columns.3mf', 1, null), found('4_Columns.3mf', 2, null), found('4_Columns.3mf', 3, null)];
+    const old = addPlates(emptyPlan(), [found('4_Columns.3mf', null, null)]);
+    expect(newPlates(old, plates)).toEqual([]);
+    expect(refreshPlates(old, plates)).toEqual(old);
+    const { plan, hidden } = dropItem(old, old.items[0]!.id);
+    expect(newPlates(plan, plates, hidden)).toEqual([]);
+    // Возвращённый файл предлагается уже по пластинам.
+    expect(newPlates(plan, plates)).toHaveLength(3);
+  });
+
+  it('вместе с 3MF скрывается STL той же детали', () => {
+    const hidden = [{ file: 'corner Mount.3mf', plate: null }];
+    expect(newModels(emptyPlan(), ['corner_Mount.stl'], [found('corner Mount.3mf', null)], hidden)).toEqual([]);
+  });
+
   it('привязанная печать не считается второй раз', () => {
     const plan = addPlates(emptyPlan(), [found('a.3mf', null)]);
     const [item] = plan.items;

@@ -9,6 +9,7 @@
   import { t } from '$lib/i18n';
   import { settingsState } from '$lib/stores/settings.svelte';
   import Button from '$lib/ui/Button.svelte';
+  import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
   import { itemMesh, platesOf } from './plan';
   import type { createScene, ScenePiece, Selected } from './scene';
@@ -102,7 +103,11 @@
     scene = [...scene.filter((other) => other.item !== part.item || other.copy !== part.copy), part];
   }
 
+  /** Собранное руками одним промахом не теряется. */
+  let resetting = $state(false);
+
   function reset(): void {
+    resetting = false;
     scene = [];
     setExplode(0);
     view?.show(pieces.map((piece) => ({ ...piece, place: undefined })), true);
@@ -195,13 +200,23 @@
             oninput={(event) => setExplode(event.currentTarget.valueAsNumber)}
           /></label
         >
-        <Button onclick={reset}>{t('lab.3d.reset')}</Button>
+        <Button onclick={() => (scene.length > 0 ? (resetting = true) : reset())}>{t('lab.3d.reset')}</Button>
       </div>
     </div>
     {#if total > MAX_PIECES}<p class="lab-hint note">{t('lab.3d.limit', { shown: MAX_PIECES, total })}</p>{/if}
     {#if without.length > 0}<p class="lab-hint note">{t('lab.3d.without', { list: without.map(nameOf).join(', ') })}</p>{/if}
   {/if}
 </section>
+
+{#if resetting}
+  <ConfirmDialog
+    title={t('lab.3d.reset.title')}
+    message={t('lab.3d.reset.text')}
+    confirmLabel={t('lab.3d.reset')}
+    onconfirm={reset}
+    oncancel={() => (resetting = false)}
+  />
+{/if}
 
 <style>
   .viewer {

@@ -105,6 +105,16 @@
     ),
   );
 
+  /** Что вычли при привязке: отвязали здесь же — вернём. shortcut: до ухода со страницы, дольше — хранить в связи. */
+  const taken = new Map<string, ItemCount[]>();
+
+  const unlink = (print: LinkedPrint) =>
+    run(async () => {
+      await setPrint(print.job.id, { project_id: null, plate_id: null, good: null }, print.link.updated_at);
+      oncounted((taken.get(print.job.id) ?? []).map(({ item, qty }) => ({ item, qty: -qty })));
+      taken.delete(print.job.id);
+    });
+
   const linkMarked = () =>
     run(async () => {
       const subtract = twice && included;
@@ -116,7 +126,14 @@
         );
         delete marked[entry.job.id];
         const plate = plan.plates.find((known) => known.id === plateOf(entry));
-        if (subtract && plate && entry.job.result === 'finished') oncounted(plate.items);
+        if (subtract && plate && entry.job.result === 'finished') {
+          const made = plate.items.map(({ item, qty }) => ({
+            item,
+            qty: Math.min(qty, plan.items.find((known) => known.id === item)?.have ?? 0),
+          }));
+          taken.set(entry.job.id, made);
+          oncounted(made);
+        }
       }
     });
 
@@ -178,7 +195,7 @@
             {#if print.job.result !== 'running' && print.link.contents.length > 0}
               <Button disabled={busy} onclick={() => (editing = print.job.id)}>{t('lab.print.correct')}</Button>
             {/if}
-            <Button disabled={busy} onclick={() => void change(print, { project_id: null, plate_id: null })}>{t('lab.print.nobody')}</Button>
+            <Button disabled={busy} onclick={() => void unlink(print)}>{t('lab.print.nobody')}</Button>
           </div>
         {/if}
       </li>

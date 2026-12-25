@@ -40,6 +40,9 @@ export function emptyPlan(): PrintPlan {
 /** Одна пластина — одна запись; у файла с единственной пластиной номера может не быть. */
 const plateKey = ({ file, plate }: Pick<PlanPlate, 'file' | 'plate'>) => `${file}\n${plate ?? 1}`;
 
+/** Запись без номера — весь файл: так 0.10.0 добавляла ненарезанный 3MF из нескольких пластин. */
+const covers = (a: HiddenFile, b: HiddenFile) => a.file === b.file && (a.plate === null || b.plate === null || a.plate === b.plate);
+
 const copyFilaments = (filaments: PlanPlate['filaments']): PlanPlate['filaments'] =>
   filaments.map(({ material, color_hex, grams }) => ({ material, color_hex, grams }));
 
@@ -57,18 +60,15 @@ export function stem(file: string): string {
 }
 
 export function isHidden(hidden: HiddenFile[], file: Pick<PlanPlate, 'file' | 'plate'>): boolean {
-  return hidden.some((entry) => plateKey(entry) === plateKey(file));
+  return hidden.some((entry) => covers(entry, file));
 }
 
 /** Найденные пластины, которых в плане ещё нет, которые не убраны и поместятся в план. */
 export function newPlates(plan: PrintPlan, found: FoundPlate[], hidden: HiddenFile[] = []): FoundPlate[] {
-  const known = new Set([...plan.plates, ...hidden].map(plateKey));
+  const known: HiddenFile[] = [...plan.plates, ...hidden];
   const room = Math.max(0, MAX_ROWS - Math.max(plan.items.length, plan.plates.length));
   return found
-    .filter((plate) => {
-      const key = plateKey(plate);
-      return !known.has(key) && known.add(key);
-    })
+    .filter((plate) => !isHidden(known, plate) && known.push(plate))
     .slice(0, room);
 }
 
@@ -80,9 +80,11 @@ export function newModels(
   hidden: HiddenFile[] = [],
 ): { file: string; printable: boolean }[] {
   const used = new Set(plan.items.map((item) => item.model));
+  // Убрали 3MF — не нужен и STL той же детали.
+  const dropped = new Set(hidden.map(({ file }) => stem(file)));
   const printable = new Set(found.flatMap((plate) => [stem(plate.file), ...(plate.name ? [stem(plate.name)] : [])]));
   return files
-    .filter((file) => /\.stl$/i.test(file) && !used.has(file) && !isHidden(hidden, { file, plate: null }))
+    .filter((file) => /\.stl$/i.test(file) && !used.has(file) && !dropped.has(stem(file)))
     .map((file) => ({ file, printable: printable.has(stem(file)) }));
 }
 

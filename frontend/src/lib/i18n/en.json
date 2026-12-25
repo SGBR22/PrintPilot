@@ -1543,6 +1543,8 @@
     "lab.3d.land": "Put on the table",
     "lab.3d.explode": "Explode",
     "lab.3d.reset": "Lay out again",
+    "lab.3d.reset.title": "Lay the parts out again?",
+    "lab.3d.reset.text": "Your arrangement will be lost.",
     "lab.3d.limit": "Showing {shown} of {total} parts.",
     "lab.3d.without": "No model: {list}. Choose an STL or 3MF in the part window."
   },
